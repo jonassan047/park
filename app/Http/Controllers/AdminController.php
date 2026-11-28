@@ -51,17 +51,16 @@ class AdminController extends Controller
         $sesRows = DB::table('ses_companies')->get(['id', 'rep_user_id'])->keyBy('id');
         foreach (DB::table('users')->whereIn('role', ['admin', 'ses'])->orderBy('role')->orderBy('id')->get() as $u) {
             if ($u->left_at) continue; // 退会済の人は出さない
-            $state = user_state($u); $until = null;
-            if ($state === PARK_ST_PROVISIONAL) $until = date('n/j', strtotime($u->token_expires));
+            $state = user_state($u);
             $isAdmin = $u->role === 'admin';
             $rows[] = ['role' => ($u->role === 'ses' ? staff_kind($u, $sesRows[$u->ses_id] ?? null) : lbl('role', $u->role)).($u->engineer_id && W::isDual($u) ? '（エンジニア兼任）' : '').($u->role === 'admin' && $u->ses_id ? '（担当者兼任）' : ''),'name' => $u->name, 'org' => $isAdmin ? $u->company_name : ($sesNames[$u->ses_id] ?? null),
-                'state' => $state, 'until' => $until, 'mail' => account_mail($u), 'last_login' => $u->last_login,
+                'state' => $state, 'mail' => account_mail($u), 'last_login' => $u->last_login,
                 'resend' => is_provisional_state($state) ? $u->id : null, 'open' => $isAdmin ? null : $u->ses_id];
         }
         $noUser = DB::table('ses_companies as s')->where('s.kind', 'ses')->whereIn('s.status', ['active', 'pending'])
             ->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from('users')->whereColumn('users.ses_id', 's.id')->where('users.role', 'ses')->whereNull('users.left_at'))->orderBy('s.id')->get(['s.id', 's.name']);
         foreach ($noUser as $s) {
-            $rows[] = ['role' => Requirements::ROLE_NAMES['rep'], 'name' => '—', 'org' => $s->name, 'state' => '担当者が未登録', 'until' => null, 'last_login' => null, 'resend' => null, 'open' => $s->id];
+            $rows[] = ['role' => Requirements::ROLE_NAMES['rep'], 'name' => '—', 'org' => $s->name, 'state' => '担当者が未登録', 'last_login' => null, 'resend' => null, 'open' => $s->id];
         }
         return $rows;
     }

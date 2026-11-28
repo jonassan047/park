@@ -15,7 +15,7 @@ class AccountMailTest extends TestCase
 
     protected $seed = true;
 
-    // 期限切れの仮登録の人が、管理者の一覧で「有効期限切れ」と出る（画面まで通す）
+    // 期限切れの仮登録の人が、管理者の一覧で期限切れが重ねて出ない（画面まで通す）
     public function test_admin_list_shows_expired_provisional_engineer(): void
     {
         $eid = (int) DB::table('users')->where('email', 'eg1@park.example')->value('engineer_id');
@@ -26,7 +26,8 @@ class AccountMailTest extends TestCase
         $html = $this->actingAs($admin->fresh())->withSession([TwoFactor::SESSION_KEY => $admin->id])
             ->get('/admin/engineers')->assertOk()->getContent();
         $this->assertStringContainsString('eg1@park.example', $html);
-        $this->assertStringContainsString('有効期限切れ（2020-01-01 10:00 まで）', $html);
+        $this->assertStringContainsString('仮登録中（期限切れ）', $html);
+        $this->assertStringNotContainsString('有効期限切れ', $html);
         $this->assertGreaterThan(0, $eid);
     }
 
@@ -61,27 +62,27 @@ class AccountMailTest extends TestCase
         $this->assertStringNotContainsString('有効期限切れ', $s);
     }
 
-    public function test_provisional_with_expired_link_says_expired(): void
+    public function test_provisional_with_expired_link_shows_email_only(): void
     {
         $u = $this->user([
             'password' => null, 'registered_at' => null,
             'token' => 'abc', 'token_expires' => '2020-01-01 10:00:00',
         ]);
-        $this->assertSame('eg@example.com／有効期限切れ（2020-01-01 10:00 まで）', account_mail($u));
+        $this->assertSame('eg@example.com', account_mail($u));
     }
 
-    public function test_provisional_declined_says_link_is_void(): void
+    public function test_provisional_declined_shows_email_only(): void
     {
         $u = $this->user([
             'password' => null, 'registered_at' => null, 'token' => null, 'token_expires' => null,
             'reg_declined_at' => now_str(),
         ]);
-        $this->assertStringContainsString('リンクは無効', account_mail($u));
+        $this->assertSame('eg@example.com', account_mail($u));
     }
 
-    public function test_provisional_without_expiry_record_says_expired(): void
+    public function test_provisional_without_expiry_record_shows_email_only(): void
     {
         $u = $this->user(['password' => null, 'registered_at' => null, 'token' => null, 'token_expires' => null]);
-        $this->assertStringContainsString('有効期限切れ（期限の記録なし）', account_mail($u));
+        $this->assertSame('eg@example.com', account_mail($u));
     }
 }
