@@ -1,4 +1,4 @@
-@extends('layouts.app', ['title' => id_title($s->code, $s->name).' さま', 'wide' => true])
+@extends('layouts.app', ['title' => id_title($s->code, $s->name), 'wide' => true])
 @section('content')
 {{-- 構成は TEZZO の SESダッシュボード.xlsx（2026-11-27）：「稼働状況」の細い帯 → 企業内・グループ内の数 → 成約に近い順の5つの一覧。今までの帯と「今やること」は外した --}}
 <div class="role-hero slim" style="background-image:url('{{ asset('img/hero.jpg') }}')"><p>稼働状況</p></div>

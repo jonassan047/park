@@ -9,9 +9,10 @@
             ['エンジニア', [['/admin/engineers', 'エンジニア一覧']]],
             ['プロバイダー', [['/admin/providers', 'プロバイダー一覧']]],
             ['案件', [['/admin/cases', '案件一覧']]],
-            ['応募・選考', [['/admin/applications', '応募・選考一覧']]],
+            ['選考・応募', [['/admin/applications', '応募・選考一覧']]],
+            ['上位調整', [['/admin/inbound', '受信メール']]],
             ['契約', [['/admin/contracts', '契約一覧'], ['/admin/invoices', '請求一覧']]],
-            ['連絡・問合せ', [['/threads', '案件のやり取り'], ['/admin/messages', 'エンジニアとのやり取り'], ['/mails', '連絡メール'], ['/admin/mail', 'メール'], ['/admin/inbound', '受信メール']], 'contact'],
+            ['連絡・問合せ', [['/threads', '案件のやり取り'], ['/admin/messages', 'エンジニアとのやり取り'], ['/mails', '連絡メール'], ['/admin/mail', 'メール']], 'contact'],
         ],
         'ses' => [
             ['ダッシュボード', [['/ses', 'ダッシュボード']]],
@@ -19,9 +20,10 @@
             ['エンジニア', [['/ses/engineers', 'エンジニア一覧']]],
             ['プロバイダー', [['/ses/providers', 'プロバイダー一覧']]],
             ['案件', [['/ses/cases', '案件一覧']]],
-            ['応募・選考', [['/ses/applications', '応募・選考一覧']]],
+            ['選考・応募', [['/ses/applications', '応募・選考一覧']]],
+            ['上位調整', [['/inbound', '返信メール']]],
             ['契約', [['/ses/contracts', '契約一覧'], ['/ses/invoices', '請求一覧']]],
-            ['連絡・問合せ', [['/threads', '案件のやり取り'], ['/inbound', '返信メール'], ['/mails', '連絡メール']], 'contact'],
+            ['連絡・問合せ', [['/threads', '案件のやり取り'], ['/mails', '連絡メール']], 'contact'],
         ],
         'eg' => [
             ['ホーム', [['/eg', 'ホーム']]],
@@ -59,6 +61,8 @@
     if (($u->role ?? '') === 'admin' && str_starts_with($path, '/inbound')) $current = '/admin/inbound';
     if (($u->role ?? '') === 'eg' && str_starts_with($path, '/engineers/')) $current = str_ends_with($path, '/sheet') ? '/eg/sheet' : (str_ends_with($path, '/messages') ? '/eg/messages' : '/eg/profile');
     if (str_starts_with($path, '/ses/')) $current = $path;
+    // プロバイダーへの返信の画面は「上位調整」を選択中にする
+    if (str_starts_with($path, '/provider-mails')) $current = ($u->role ?? '') === 'admin' ? '/admin/inbound' : '/inbound';
     // 選択中の画面と、それを含むタブ
     $isOn = fn ($href) => $current === $href || (!in_array($href, $homes, true) && str_starts_with($current, $href.'/'));
     $activeTab = null;
@@ -89,38 +93,43 @@
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{{ asset('css/park.css') }}?v={{ filemtime(public_path('css/park.css')) }}">
 </head>
-<body class="{{ $print ? 'print' : '' }} role-{{ $u->role ?? 'guest' }}">
+<body class="{{ $print ? 'print' : '' }} role-{{ $u->role ?? 'guest' }} theme-{{ $u->role ?? 'guest' }}">
 @unless($print || ($noHeader ?? false))
-<header class="top"><div class="wrap">
-  <a class="logo" href="{{ url('/') }}"><img class="mark sprig" src="{{ asset('img/sprig.jpg') }}" alt=""><span class="name">{{ setting('app_name') }}<small>SES とエンジニアが集う庭</small></span></a>
+<header class="top {{ $u ? 'member' : '' }}"><div class="wrap">
   @if($u)
-    <nav class="tabs">@foreach($nav as $i => $tab)<a href="{{ url($tab[1][0][0]) }}" class="{{ implode(' ', array_filter(['tab', $tab[2] ?? '', $activeTab === $i ? 'on' : ''])) }}">{{ $tab[0] }}</a>@endforeach</nav>
-    <div class="me">
+    {{-- 2026-11-30 TEZZO のデザインテンプレート：左にロゴ（ドーム）と PARK、ベル、企業名・氏名・権限、8つのタブ、右に連絡・問合せと使い方・ログアウト --}}
+    <a class="logo" href="{{ url('/') }}"><span class="logodome"><img src="{{ asset('img/dome.png') }}" alt=""></span><span class="name">{{ setting('app_name') }}<small>SES とエンジニアが集う庭</small></span></a>
+    <div class="me who-box">
       @unless($noPersonal)
-      <a href="{{ url('/notifications') }}" class="bell" title="通知">🔔@if($unread)<b>{{ $unread }}</b>@endif</a>
+      <a href="{{ url('/notifications') }}" class="bell {{ $unread ? '' : 'none' }}" title="通知">🔔@if($unread)<b>{{ $unread }}</b>@endif</a>
       <a href="{{ url('/account') }}"><span class="who">{{ user_label($u) }}</span><small><span class="rolepill">{{ $u->role === 'ses' ? staff_kind($u) : lbl('role', $u->role) }}</span>のアカウント</small></a>
       @endunless
-      @if($passed)<a href="{{ url('/manual') }}" class="howto {{ $isOn('/manual') ? 'on' : '' }}">使い方</a>@endif
-      <form method="post" action="{{ url('/logout') }}" class="inline">@csrf<button class="link">ログアウト</button></form>
+    </div>
+    <nav class="tabs">@foreach($nav as $i => $tab)@if(($tab[2] ?? '') !== 'contact')<a href="{{ url($tab[1][0][0]) }}" class="{{ $activeTab === $i ? 'tab on' : 'tab' }}">{{ $tab[0] }}</a>@endif @endforeach</nav>
+    <div class="side">
+      @foreach($nav as $i => $tab)@if(($tab[2] ?? '') === 'contact')<a href="{{ url($tab[1][0][0]) }}" class="{{ $activeTab === $i ? 'contact-link on' : 'contact-link' }}">{{ $tab[0] }}</a>@endif @endforeach
+      <div class="me">
+        @if($passed)<a href="{{ url('/manual') }}" class="howto {{ $isOn('/manual') ? 'on' : '' }}">使い方</a>@endif
+        <form method="post" action="{{ url('/logout') }}" class="inline">@csrf<button class="link">ログアウト</button></form>
+      </div>
     </div>
   @else
+    <a class="logo" href="{{ url('/') }}"><img class="mark sprig" src="{{ asset('img/sprig.jpg') }}" alt=""><span class="name">{{ setting('app_name') }}<small>SES とエンジニアが集う庭</small></span></a>
     <nav></nav><div class="me"><a href="{{ url('/manual') }}">使い方</a><a href="{{ url('/apply') }}">参加のお申し込み</a><a class="btn small" href="{{ url('/login') }}">ログイン</a></div>
   @endif
 </div>
-@if($u && $activeTab !== null && count($nav[$activeTab][1]) > 1)
-  {{-- 選んだタブに画面が複数あるときの、下の段 --}}
-  <div class="subtabs"><div class="wrap">@foreach($nav[$activeTab][1] as [$href, $label])<a href="{{ url($href) }}" class="{{ $isOn($href) ? 'on' : '' }}">{{ $label }}</a>@endforeach</div></div>
-@endif
 </header>
 @endunless
 @unless($print)
 {{-- ログイン中の立場（2要素認証が済んだ人だけ） --}}
 @if($passed && !$noPersonal)
 <div class="loginbar"><div class="wrap">
+  <span class="sr-only">
   @if($u->role === 'admin')管理者{{ $u->company_name ? '（'.$u->company_name.'）' : '' }}としてログインしています：{{ $u->name }}
   @elseif($u->role === 'ses'){{ staff_kind($u) }}（{{ DB::table('ses_companies')->where('id', $u->ses_id)->value('name') }}）としてログインしています
   @else エンジニアとしてログインしています
   @endif
+  </span>
   <form method="get" action="{{ url('/find') }}" class="findbar"><input type="text" name="code" placeholder="ID で探す（例：CA-12）" aria-label="ID で探す" maxlength="30"><button type="submit">探す</button></form>
   @if($dual)
     @php $otherNames = collect($usableNow)->reject(fn ($r) => $r === $u->role)->map(fn ($r) => $otherName[$r])->implode('・'); @endphp
@@ -128,6 +137,12 @@
     @if($otherUnread)<a href="{{ url('/notifications') }}">{{ $otherNames }}あてのお知らせが {{ $otherUnread }} 件あります</a>@endif
   @endif
 </div></div>
+@endif
+@endunless
+@unless($print || ($noHeader ?? false))
+@if($u && $activeTab !== null && count($nav[$activeTab][1]) > 1)
+  {{-- 選んだタブに画面が複数あるときの、下の段 --}}
+  <div class="subtabs"><div class="wrap">@foreach($nav[$activeTab][1] as [$href, $label])<a href="{{ url($href) }}" class="{{ $isOn($href) ? 'on' : '' }}">{{ $label }}</a>@endforeach</div></div>
 @endif
 @endunless
 <main class="wrap {{ ($wide ?? false) ? 'wide' : '' }}">
@@ -149,6 +164,15 @@
     $backHref = $backIsHistory ? $homeUrl : $backTo;
 @endphp
 @unless($noTitle ?? false)<div class="ttl">@unless($print)<img class="sprig" src="{{ asset('img/sprig.jpg') }}" alt="">@endunless<h1>{{ $title }}</h1>@if($showBack)<a class="btn ttl-back noprint" href="{{ url($backHref) }}"@if($backIsHistory) data-back="history" data-base="{{ rtrim((string) parse_url(url('/'), PHP_URL_PATH), '/') }}/"@endif>← 戻る</a>@endif</div>@endunless
+@php
+    // 大項目の帯（2026-11-30 デザインテンプレート）：タブを開いた最初の画面に出す。帯を自分で持っている画面（企業情報・エンジニア情報）とダッシュボードは除く
+    $bands = ['/admin/ses' => 'SES・担当者情報', '/admin/engineers' => 'エンジニア情報', '/admin/providers' => 'プロバイダー情報', '/ses/providers' => 'プロバイダー情報',
+        '/admin/cases' => '案件情報', '/ses/cases' => '案件情報', '/admin/applications' => '選考・応募情報', '/ses/applications' => '選考・応募情報',
+        '/admin/inbound' => '上位調整情報', '/inbound' => '上位調整情報', '/admin/contracts' => '契約情報', '/ses/contracts' => '契約情報',
+        '/eg/offers' => '案件情報', '/eg/applications' => '選考・応募情報'];
+    $band = ($passed && !$print && !$noPersonal) ? ($bands[$path] ?? null) : null;
+@endphp
+@if($band)<div class="role-hero slim" style="background-image:url('{{ asset('img/hero.jpg') }}')"><p>{{ $band }}</p></div>@endif
 @yield('content')
 </main>
 @unless($print)<footer class="foot"><p><span class="mark">P</span><b>{{ setting('app_name') }}</b></p><p>SES 企業のみなさまと、エンジニアが同じ木の下で。成約したときだけ、成功報酬をいただく仕組みです。</p><p>困ったときの相談先：<a href="mailto:{{ contact_email() }}">{{ contact_email() }}</a></p><p class="muted">{{ config('park.version') }}</p></footer>@endunless

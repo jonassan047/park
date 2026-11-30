@@ -250,18 +250,18 @@ class V0200LeftHiddenTest extends TestCase
         $c = DB::table('ses_companies')->find($this->c);
         $this->assertTitle(self::ADMIN, "/admin/ses/{$this->c}", "{$c->code}　{$c->name}　退会済み");
         $u = DB::table('users')->find($this->gone);
-        $this->assertTitle(self::ADMIN, "/admin/ses/{$this->a}/users/{$this->gone}", "{$u->staff_code}　{$u->name}　退会済み");
+        $this->assertTitle(self::ADMIN, "/admin/ses/{$this->a}/users/{$this->gone}", "{$u->staff_code}　{$u->name} 様　退会済み");
         $e = DB::table('engineers')->find($this->egLeft);
-        $this->assertTitle(self::ADMIN, "/engineers/{$this->egLeft}", "{$e->code}　{$e->name}　退会済み");
-        $this->assertTitle(self::SES1, "/engineers/{$this->egLeft}", "{$e->code}　{$e->name}　退会済み");
+        $this->assertTitle(self::ADMIN, "/engineers/{$this->egLeft}", "{$e->code}　{$e->name} 様　退会済み");
+        $this->assertTitle(self::SES1, "/engineers/{$this->egLeft}", "{$e->code}　{$e->name} 様　退会済み");
 
         // 退会済みでなければ、今のまま
         $s = DB::table('ses_companies')->find($this->a);
         $this->assertTitle(self::ADMIN, "/admin/ses/{$this->a}", "{$s->code}　{$s->name}");
         $m = DB::table('users')->find($this->staff);
-        $this->assertTitle(self::ADMIN, "/admin/ses/{$this->a}/users/{$this->staff}", "{$m->staff_code}　{$m->name}");
+        $this->assertTitle(self::ADMIN, "/admin/ses/{$this->a}/users/{$this->staff}", "{$m->staff_code}　{$m->name} 様");
         $ok = DB::table('engineers')->find($this->egOk);
-        $this->assertTitle(self::ADMIN, "/engineers/{$this->egOk}", "{$ok->code}　{$ok->name}");
+        $this->assertTitle(self::ADMIN, "/engineers/{$this->egOk}", "{$ok->code}　{$ok->name} 様");
         $this->assertTitle(self::SES1, '/ses/company', "{$s->code}　{$s->name}");
 
         $this->assertSame('SE-000011　AAA　退会済み', id_title('SE-000011', 'AAA', true));
@@ -424,7 +424,7 @@ class V0200LeftHiddenTest extends TestCase
 
         // 担当者（代表でない）も、自社の退会済みの詳細は同じタイトル
         $e = DB::table('engineers')->find($this->egLeft);
-        $this->assertTitle(self::STAFF, "/engineers/{$this->egLeft}", "{$e->code}　{$e->name}　退会済み");
+        $this->assertTitle(self::STAFF, "/engineers/{$this->egLeft}", "{$e->code}　{$e->name} 様　退会済み");
     }
 
     // ---------- 追加：A8 操作のあとの一覧・二重に押す ----------

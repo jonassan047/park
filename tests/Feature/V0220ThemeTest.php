@@ -110,7 +110,7 @@ class V0220ThemeTest extends TestCase
         $this->get('/')->assertOk()->assertSee('role-guest', false);
         foreach ([[self::ADMIN, '/admin', 'admin'], [self::SES, '/ses', 'ses'], [self::GEN, '/ses', 'ses'], [self::EG, '/eg', 'eg']] as [$email, $url, $role]) {
             $html = $this->as($email)->get($url)->assertOk()->getContent();
-            $this->assertMatchesRegularExpression('#<body class="\s*role-'.$role.'"#', $html, $email);
+            $this->assertMatchesRegularExpression('#<body class="\s*role-'.$role.' theme-'.$role.'"#', $html, $email);
         }
     }
 
@@ -135,7 +135,7 @@ class V0220ThemeTest extends TestCase
         $bad = [];
         foreach (explode("\n", preg_replace('#/\*.*?\*/#s', '', $this->css())) as $line) {
             // 立場の色（AC2）と区切りのページの担当の札（仕様 4-2）
-            if (preg_match('#^\s*(body\.role-(admin|eg)\s*\{|\.flow-steps \.owner\.(admin|eg)\b)#', $line)) continue;
+            if (preg_match('#^\s*(body\.(role|theme)-(admin|eg)\s*\{|\.flow-steps \.owner\.(admin|eg)\b)#', $line)) continue;
             // テーマでない、意味を持つ文字色（以前の依頼で足したもの）：マッチした点の青・合格の赤紫
             if (preg_match('#^\s*(\.hit-text|\.result-passed)\b#', $line)) continue;
             preg_match_all('#\#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b|rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)#', $line, $m, PREG_SET_ORDER);
@@ -165,7 +165,7 @@ class V0220ThemeTest extends TestCase
         foreach ([[self::ADMIN, '/admin/ses/1'], [self::SES, '/ses/engineers'], [self::EG, '/engineers/1']] as [$email, $url]) {
             $html = $this->as($email)->get($url)->assertOk()->getContent();
             $this->assertMatchesRegularExpression('#<div class="ttl"><img class="sprig" '.preg_quote($img, '#').'><h1>[^<]+</h1>(<a class="btn ttl-back noprint"[^>]*>← 戻る</a>)?</div>#', $html, $url);
-            $this->assertStringContainsString('<img class="mark sprig" '.$img.'>', $html, $url);
+            $this->assertStringContainsString('<span class="logodome"><img src="'.asset('img/dome.png').'"', $html, $url); // ログイン後のロゴはドーム（2026-11-30 デザインテンプレート）
             $this->assertStringNotContainsString('🌳', $html, $url);
         }
         // ログインの前の画面でも出る
@@ -456,7 +456,7 @@ class V0220ThemeTest extends TestCase
 
     public function test_ac14_version(): void
     {
-        $this->assertSame('v0.24.2', config('park.version'));
-        foreach (['/', '/login', '/start/ses', '/start/engineer'] as $url) $this->get($url)->assertOk()->assertSee('v0.24.2');
+        $this->assertSame('v0.25.0', config('park.version'));
+        foreach (['/', '/login', '/start/ses', '/start/engineer'] as $url) $this->get($url)->assertOk()->assertSee('v0.25.0');
     }
 }

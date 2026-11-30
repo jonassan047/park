@@ -1,4 +1,4 @@
-@extends('layouts.app', ['title' => id_title($e->code, $e->name).' さん', 'wide' => true])
+@extends('layouts.app', ['title' => id_person($e->code, $e->name), 'wide' => true])
 @section('content')
 @include('partials.role-hero', ['kind' => 'eg'])
 <p class="muted">あなたの ID：<x-code :v="$e->code" /></p>

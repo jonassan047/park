@@ -605,6 +605,12 @@ function page_slice(\Illuminate\Support\Collection $list, int $per = 20): array
 
 // 画面のタイトルなど、名前を出すところは必ず ID とセットにする（2026-11-25 TEZZO「SE-000011　AAA」の形）。ID が無ければ名前だけ。
 // $left（退会済み）のときは、後ろに「　退会済み」を付ける
+function id_person(?string $code, ?string $name, bool $left = false): string
+{
+    // 個人の画面の題は、名前に「様」を付ける（企業名は登録どおりなので id_title）
+    return id_title($code, $name ? $name.' 様' : $name, $left);
+}
+
 function id_title(?string $code, ?string $name, bool $left = false): string
 {
     return trim(($code ? $code.'　' : '').($name ?? '')).($left ? '　退会済み' : '');
