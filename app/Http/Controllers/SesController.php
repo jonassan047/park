@@ -38,7 +38,8 @@ class SesController extends Controller
         };
         // 下の「案件一覧」（2026-11-30 TEZZO の 261130_ダッシュボード.xlsx）。チェックは、はじめは全部入り
         $filtered = $r->query('f') === '1';
-        $state = $filtered ? array_values(array_intersect(['progress', 'ended'], (array) $r->query('state', []))) : ['progress', 'ended'];
+        $q = \App\Services\ApplyBoard::query($r->query());
+        $state = $filtered ? $q['state'] : ['progress', 'ended'];
         $owner = $filtered ? array_values(array_intersect(['own', 'group'], (array) $r->query('owner', []))) : ['own', 'group'];
         return view('ses.dashboard', [
             's' => DB::table('ses_companies')->find($sid), 'engs' => $engs,
@@ -112,10 +113,25 @@ class SesController extends Controller
     {
         // 「エンジニア応募状況一覧」（2026-11-30 TEZZO の 261130_EG選考.xlsx）。チェックは、はじめは全部入り
         $filtered = $r->query('f') === '1';
-        $state = $filtered ? array_values(array_intersect(['progress', 'ended'], (array) $r->query('state', []))) : ['progress', 'ended'];
+        $q = \App\Services\ApplyBoard::query($r->query()); // 許した値だけ（入れ子の配列などは捨てる）
+        $state = $filtered ? $q['state'] : ['progress', 'ended'];
         return view('ses.applications', [
             'board' => \App\Services\ApplyBoard::page($r->user(), $state, (int) $r->query('page', 1)),
-            'state' => $state, 'filtered' => $filtered,
+            'state' => $state, 'filtered' => $filtered, 'q' => $q,
+        ]);
+    }
+
+    // 案件×エンジニアの詳細（v0.29.0）。一覧に出ない組は 404
+    public function application(Request $r, int $case, int $eg)
+    {
+        $pair = \App\Services\ApplyBoard::pair($r->user(), $case, $eg);
+        abort_unless($pair, 404);
+        $q = \App\Services\ApplyBoard::query($r->query());
+        return view('ses.application', [
+            'c' => $pair['case'], 'g' => $pair['eg'], 'q' => $q,
+            'isSource' => \App\Services\CaseMail::canSend($r->user(), $pair['case']), // プロバイダーへの返信を開けるのは、受注 SES だけ
+            'back' => \App\Services\ApplyBoard::listUrl($q),
+            'keep' => ['back' => 'apply', 'case' => $case, 'eg' => $eg] + $q, // 操作のあと、この画面に戻すための値
         ]);
     }
 

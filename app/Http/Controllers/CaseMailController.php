@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\ApplyBoard;
 use App\Services\CaseMail as CM;
 use App\Services\CaseSearch;
 use App\Services\CaseResult;
@@ -93,20 +94,19 @@ class CaseMailController extends Controller
         abort_unless($track || (CM::canSend($r->user(), $c) && $this->ownEngineer($r, $m)), 403); // 受注 SES は自社のエンジニアの分だけ。パートナーは自社から案内した分
         CM::reply($c->id, $m->engineer_id, (string) $r->input('reply'), str_in($r->input('note')), 'ses', (int) $r->user()->id);
         N::audit($r->user()->id, 'case-mail-reply', "#$mid ".$r->input('reply'));
-        return $this->go($this->appsBack($r) ?? "/cases/{$c->id}".($track ? '#partner-mails' : '#mails'), '返事を記録しました。');
+        return $this->go($this->applyBack($r) ?? "/cases/{$c->id}".($track ? '#partner-mails' : '#mails'), '返事を記録しました。');
     }
 
-    // 「エンジニア応募状況一覧」から送ったとき（back=apps）の戻り先。選んだチェックとページは、許した値だけで組み直す。それ以外は null
-    private function appsBack(Request $r): ?string
+    // 「エンジニア応募状況一覧」（back=apps）か、その詳細画面（back=apply）から送ったときの戻り先。許した値だけで組み直す。それ以外は null
+    private function applyBack(Request $r): ?string
     {
-        if ($r->input('back') !== 'apps' || $r->user()->role !== 'ses') return null;
-        $q = [];
-        if ($r->input('f') === '1') {
-            $q['f'] = 1;
-            $q['state'] = array_values(array_intersect(['progress', 'ended'], (array) $r->input('state', [])));
-        }
-        if (($page = (int) $r->input('page', 1)) > 1) $q['page'] = $page;
-        return '/ses/applications'.($q ? '?'.http_build_query($q) : '');
+        if ($r->user()->role !== 'ses') return null;
+        $back = $r->input('back');
+        if ($back === 'apps') return ApplyBoard::listUrl(ApplyBoard::query($r->all()));
+        if ($back !== 'apply') return null;
+        $id = fn ($v) => is_scalar($v) && ctype_digit((string) $v) && (int) $v > 0 ? (int) $v : null;
+        [$case, $eg] = [$id($r->input('case')), $id($r->input('eg'))];
+        return $case && $eg ? ApplyBoard::detailUrl($case, $eg, ApplyBoard::query($r->all())) : null;
     }
 
     // 受注 SES に提案を頼む（パートナーが、返事が「応募する」の人について。v0.17.0）。管理者・ほかの会社は 403
@@ -116,7 +116,7 @@ class CaseMailController extends Controller
         abort_unless($m, 404);
         abort_unless(PartnerTrack::canTrack($r->user(), $m), 403);
         $res = PartnerTrack::handoff($r->user(), $mid, is_string($r->input('note')) ? $r->input('note') : null);
-        return $this->go($this->appsBack($r) ?? "/cases/{$m->case_id}#partner-mails", $res['msg'], $res['type']);
+        return $this->go($this->applyBack($r) ?? "/cases/{$m->case_id}#partner-mails", $res['msg'], $res['type']);
     }
 
     // 最後の結果（成約・不成約）を記録する（パートナーが、自社から案内した人について。v0.17.0）
@@ -149,13 +149,15 @@ class CaseMailController extends Controller
         abort_unless($m, 404);
         $c = $this->load($r, $m->case_id);
         abort_unless($this->ownEngineer($r, $m), 403);
+        $back = $this->applyBack($r);
         try {
             $appId = \App\Services\Workflow::apply($c->id, $m->engineer_id, ['start_ok' => 1, 'price_ok' => 1, 'style_ok' => 1, 'skip_confirm' => 1, 'condition_note' => $m->reply_note ?: '担当者が本人に確認のうえ応募'], $r->user());
             \App\Services\Workflow::setStatus($appId, 'submitted', $r->user(), '', '案件をくれた先へ書類を返した');
             CM::reply($c->id, $m->engineer_id, 'interested', $m->reply_note, $m->reply_via ?: 'ses', (int) $r->user()->id);
+            if ($back) return $this->go($back, '応募したことを記録しました。面談依頼が来たら、［応募を開く］の「面談依頼が来た」に入れてください。');
             return $this->go("/applications/$appId", '応募したことを記録しました。面談依頼が来たら、この画面の「面談依頼が来た」に入れてください。');
         } catch (\RuntimeException $e) {
-            return $this->go("/cases/{$c->id}#mails", $e->getMessage(), 'bad');
+            return $this->go($back ?? "/cases/{$c->id}#mails", $e->getMessage(), 'bad');
         }
     }
 

@@ -2,12 +2,8 @@
 
 namespace Tests\Feature;
 
-use App\Models\User;
-use App\Services\ApplyBoard;
 use App\Services\CaseMail;
-use App\Services\Ids;
 use App\Services\SamplePurge;
-use App\Support\TwoFactor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -19,6 +15,7 @@ class V0270ApplyBoardTest extends TestCase
 {
     use RefreshDatabase;
     use V0170World;
+    use V0270Tools;
 
     protected $seed = true;
 
@@ -33,87 +30,7 @@ class V0270ApplyBoardTest extends TestCase
         foreach (['follow_ups', 'contracts', 'interviews', 'application_events', 'applications', 'case_mails', 'case_mail_replies', 'provider_mails'] as $t) DB::table($t)->delete();
     }
 
-    private function as(string $email): static
-    {
-        $u = User::where('email', $email)->firstOrFail();
-        return $this->actingAs($u->fresh())->withSession([TwoFactor::SESSION_KEY => $u->id]);
-    }
-
-    // ---------- 道具 ----------
-
-    private function a(): int { return $this->sesId(self::SES1); }
-    private function b(): int { return $this->sesId(self::SES2); }
-
-    private function mail(int $case, int $eg, string $reply = 'interested', array $over = []): int
-    {
-        $src = (int) DB::table('cases')->where('id', $case)->value('source_ses_id');
-        $egSes = (int) DB::table('engineers')->where('id', $eg)->value('ses_id');
-        return (int) DB::table('case_mails')->insertGetId($over + [
-            'case_id' => $case, 'engineer_id' => $eg, 'ses_id' => $src, 'sent_by' => $this->user(self::SES1)->id, 'route' => $src === $egSes ? 'own' : 'group', 'mode' => 'same',
-            'subject' => '件名', 'body' => '本文', 'sent_at' => '2026-11-01 10:00:00', 'reply' => $reply,
-            'reply_via' => $reply === 'none' ? null : 'ses', 'replied_at' => $reply === 'none' ? null : '2026-11-02 10:00:00',
-        ]);
-    }
-
-    private function app_(int $case, int $eg, string $status = 'applied', array $events = [], array $over = []): int
-    {
-        $id = (int) DB::table('applications')->insertGetId($over + [
-            'case_id' => $case, 'engineer_id' => $eg, 'ses_id' => (int) DB::table('engineers')->where('id', $eg)->value('ses_id'),
-            'status' => $status, 'code' => Ids::next('AP'), 'applied_at' => now_str(), 'updated_at' => now_str(),
-        ]);
-        foreach ($events ?: [$status] as $s) DB::table('application_events')->insert(['application_id' => $id, 'status' => $s, 'at' => now_str()]);
-        return $id;
-    }
-
-    private function pm(int $case, int $eg, int $cm, string $reply = 'interested', string $status = 'sent'): int
-    {
-        return (int) DB::table('provider_mails')->insertGetId([
-            'case_id' => $case, 'ses_id' => (int) DB::table('cases')->where('id', $case)->value('source_ses_id'), 'engineer_id' => $eg, 'case_mail_id' => $cm,
-            'reply' => $reply, 'subject' => '件名', 'body' => '本文', 'status' => $status, 'sent_at' => $status === 'sent' ? '2026-11-03 10:00:00' : null,
-            'created_at' => now_str(), 'updated_at' => now_str(),
-        ]);
-    }
-
-    private function board(string $as = self::SES1, array $state = ['progress', 'ended'], int $page = 1): array
-    {
-        return ApplyBoard::page($this->user($as), $state, $page);
-    }
-
-    private function row(int $case, int $eg, string $as = self::SES1): ?object
-    {
-        $c = $this->board($as)['rows']->firstWhere('id', $case);
-        return $c?->egs->firstWhere('engineer_id', $eg);
-    }
-
-    private function html(string $as = self::SES1, string $query = ''): string
-    {
-        return $this->as($as)->get(self::URL.$query)->assertOk()->getContent();
-    }
-
-    // 画面の本文（<main> があればその中）だけ
-    private function table_(string $html): string
-    {
-        $this->assertSame(1, preg_match('/<table class="case-board apply-board">.*?<\/table>/s', $html, $m));
-        return $m[0];
-    }
-
-    private function egRow(string $html, int $case, int $eg): string
-    {
-        $parts = preg_split('/(?=<tr class="apply-case")/', $this->table_($html));
-        foreach ($parts as $p) {
-            if (!str_contains($p, 'data-case="'.$case.'"')) continue;
-            $this->assertSame(1, preg_match('/<tr class="apply-eg" data-eg="'.$eg.'">.*?<\/tr>/s', $p, $m), "案件 {$case} にエンジニア {$eg} の行がある");
-            return $m[0];
-        }
-        $this->fail("案件 {$case} の行がない");
-    }
-
-    private function code(string $table, int $id): string
-    {
-        return (string) DB::table($table)->where('id', $id)->value('code');
-    }
-
-    // ---------- A 画面の形 ----------
+    // ---------- A 画面の形（道具は V0270Tools） ----------
 
     public function test_a1_a3_a9_screen_shape_for_both_staff(): void
     {
@@ -124,11 +41,11 @@ class V0270ApplyBoardTest extends TestCase
             preg_match_all('/<th\b[^>]*>(.*?)<\/th>/s', $this->table_($h), $m);
             $this->assertSame(['ID', '案件', '必須項目', '案件受信日', '返信期日', '案件始動日', '提案', '検討', '見送', '応募'], $m[1]);
             $this->assertStringContainsString('<th colspan="4">案件</th>', $h);
-            $this->assertStringContainsString('<summary>表の見方</summary>', $h);
+            $this->assertStringNotContainsString('<summary>表の見方</summary>', $h);
             $this->assertStringContainsString('進捗案件', $h);
             $this->assertStringContainsString('終了案件', $h);
             $this->assertSame(2, preg_match_all('/name="state\[\]" value="(progress|ended)" +checked/', $h));
-            $this->assertStringContainsString('v0.28.0', $h); // E1
+            $this->assertStringContainsString('v0.29.0', $h); // E1
         }
     }
 
@@ -167,7 +84,7 @@ class V0270ApplyBoardTest extends TestCase
             $h = $this->html($who);
             foreach ([[$x, $e1, '応募依頼'], [$x, $e2, '問合せ'], [$x, $e3, '応募作成'], [$y, $e2, '見送り']] as [$c, $e, $label]) {
                 $r = $this->egRow($h, $c, $e);
-                $this->assertMatchesRegularExpression('/<span class="badge [a-z]*">'.$label.'<\/span>/', $r);
+                $this->assertStringContainsString('<a class="apply-link" href="'.url(self::URL."/$c/$e").'">'.$label.'</a>', $r);
                 $this->assertStringContainsString($this->code('engineers', $e), $r);
                 $this->assertStringContainsString('href="'.url('/engineers/'.$e).'"', $r);
             }
@@ -244,14 +161,14 @@ class V0270ApplyBoardTest extends TestCase
         $pm = $this->pm($cid, $e, $m);
         $app = $this->app_($cid, $e, 'doc_passed');
         DB::table('case_mails')->where('id', $m)->update(['result' => 'pending']);
-        $r = $this->egRow($this->html(), $cid, $e);
+        $r = $this->detail($cid, $e);
         foreach (['>応募</span>', $this->code('applications', $app), 'href="'.url('/applications/'.$app).'"', '書類通過', '先方の結果：結果待ち', '応募を開く', 'href="'.url('/provider-mails/'.$pm).'"', '送ったメール'] as $s) {
             $this->assertStringContainsString($s, $r);
         }
         $this->assertSame(1, $this->board()['rows'][0]->n_applied);
         // 送信の後の見送り：応募のまま、進み具合に「見送り」
         DB::table('applications')->where('id', $app)->update(['status' => 'rejected']);
-        $r = $this->egRow($this->html(), $cid, $e);
+        $r = $this->detail($cid, $e);
         $this->assertStringContainsString('>応募</span>', $r);
         $this->assertMatchesRegularExpression('/<span class="badge [a-z]*">見送り<\/span>/', $r);
     }
@@ -262,11 +179,11 @@ class V0270ApplyBoardTest extends TestCase
         $e = $this->mkEng(self::SES1, '記録 開始', 'K.S');
         $m = $this->mail($cid, $e);
         $this->pm($cid, $e, $m);
-        $this->assertStringContainsString('/case-mails/'.$m.'/submitted', $this->egRow($this->html(), $cid, $e));
+        $this->assertStringContainsString('/case-mails/'.$m.'/submitted', $this->ops($cid, $e));
         $this->as(self::SES1)->post("/case-mails/$m/submitted")->assertRedirect();
         $this->as(self::SES1)->post("/case-mails/$m/submitted")->assertRedirect(); // 二重に押す
         $this->assertSame(1, DB::table('applications')->where('case_id', $cid)->count());
-        $r = $this->egRow($this->html(), $cid, $e);
+        $r = $this->ops($cid, $e);
         $this->assertStringNotContainsString('/submitted', $r);
         $this->assertStringContainsString('応募を開く', $r);
     }
@@ -365,9 +282,13 @@ class V0270ApplyBoardTest extends TestCase
 
         $this->assertSame([$withAp], $this->board()['rows']->pluck('id')->all());
         $r = $this->egRow($this->html(), $withAp, $e);
-        $this->assertStringContainsString('href="'.url('/applications/'.$app).'"', $r);
+        $this->assertStringNotContainsString('href="'.url('/applications/'.$app).'"', $r);
         $this->assertStringNotContainsString('href="'.url('/engineers/'.$e).'"', $r);
         $this->assertStringNotContainsString('<form', $r);
+        $d = $this->detail($withAp, $e);
+        $this->assertStringContainsString('href="'.url('/applications/'.$app).'"', $d);
+        $this->assertStringNotContainsString('href="'.url('/engineers/'.$e).'"', $d);
+        $this->assertStringNotContainsString('<form', $d);
         $this->assertSame([], $this->board(self::SES2)['rows']->pluck('id')->all());
 
         $this->mail($after, $e);
@@ -388,6 +309,7 @@ class V0270ApplyBoardTest extends TestCase
         CaseMail::reply($case, $e, 'question', '移動後にB社で書いた要点', 'ses', (int) $this->user(self::SES2)->id);
 
         $this->assertStringNotContainsString('移動後にB社で書いた要点', $this->html());
+        $this->assertStringNotContainsString('移動後にB社で書いた要点', $this->detailPage($case, $e));
     }
 
     // 前の会社で書いた返事の要点は、移った先の会社の画面に出ない
@@ -401,7 +323,7 @@ class V0270ApplyBoardTest extends TestCase
         $this->mail($case, $e, 'none', ['ses_id' => $this->b(), 'route' => 'own']);
         CaseMail::reply($case, $e, 'question', '今の会社の要点', 'ses', (int) $this->user(self::SES2)->id);
 
-        $h = $this->html(self::SES2);
+        $h = $this->detail($case, $e, self::SES2);
         $this->assertStringContainsString('今の会社の要点', $h);
         $this->assertStringNotContainsString('前の会社の内輪の要点', $h);
     }
@@ -416,19 +338,18 @@ class V0270ApplyBoardTest extends TestCase
         $mq = $this->mail($cid, $q, 'question');
         $md = $this->mail($cid, $d, 'declined');
         foreach ([self::SES1, self::AS2] as $who) {
-            $h = $this->html($who);
-            $row = $this->egRow($h, $cid, $r);
+            $row = $this->ops($cid, $r, $who);
             $this->assertSame(2, substr_count($row, 'action="'.url("/case-mails/$mr/provider-draft").'"'));
             $this->assertStringContainsString('name="intent" value="question"', $row);
-            foreach (['提案メールを作る', 'PVに問い合わせる', '>やり取り</a>'] as $s) $this->assertStringContainsString($s, $row);
+            foreach (['提案メールを作る', 'PVに問い合わせる', '>やり取り</a>', 'name="back" value="apply"'] as $s) $this->assertStringContainsString($s, $row);
             $this->assertStringNotContainsString("/case-mails/$mr/reply", $row);
             $this->assertStringNotContainsString('handoff', $row);
 
-            $row = $this->egRow($h, $cid, $q);
-            foreach (["/case-mails/$mq/provider-draft", "/case-mails/$mq/reply", 'name="back" value="apps"', 'value="interested"', 'value="declined"', 'value="question"', '>記録</button>', '>やり取り</a>'] as $s) $this->assertStringContainsString($s, $row);
+            $row = $this->ops($cid, $q, $who);
+            foreach (["/case-mails/$mq/provider-draft", "/case-mails/$mq/reply", 'name="back" value="apply"', 'name="case" value="'.$cid.'"', 'name="eg" value="'.$q.'"', 'value="interested"', 'value="declined"', 'value="question"', '>記録</button>', '>やり取り</a>'] as $s) $this->assertStringContainsString($s, $row);
             $this->assertStringNotContainsString('提案メールを作る', $row);
 
-            $row = $this->egRow($h, $cid, $d);
+            $row = $this->detail($cid, $d, $who);
             foreach (['理由：理由の記録なし（担当者）', "/case-mails/$md/reply"] as $s) $this->assertStringContainsString($s, $row);
             $this->assertStringNotContainsString('provider-draft', $row);
         }
@@ -439,9 +360,8 @@ class V0270ApplyBoardTest extends TestCase
         $cid = $this->mkCase(['title' => 'パートナー案件']);
         $e = $this->mkEng(self::SES2, '協力 六郎', 'K.R');
         $m = $this->mail($cid, $e, 'interested', ['ses_id' => $this->b(), 'route' => 'own', 'mode' => 'partner']);
-        $h = $this->html(self::SES2);
-        $row = $this->egRow($h, $cid, $e);
-        foreach (["/case-mails/$m/handoff", '受注 SES に提案を頼む', 'プロバイダーへの問い合わせは受注 SES が行います。', 'name="back" value="apps"'] as $s) $this->assertStringContainsString($s, $row);
+        $row = $this->ops($cid, $e, self::SES2);
+        foreach (["/case-mails/$m/handoff", '受注 SES に提案を頼む', 'プロバイダーへの問い合わせは受注 SES が行います。', 'name="back" value="apply"'] as $s) $this->assertStringContainsString($s, $row);
         foreach (['provider-draft', 'PVに問い合わせる</button>', '提案メールを作る'] as $s) $this->assertStringNotContainsString($s, $row);
         // 受注 SES（A 社）の画面には出ない
         $this->assertStringNotContainsString('協力 六郎', $this->html());
@@ -452,7 +372,7 @@ class V0270ApplyBoardTest extends TestCase
 
         // 募集を終えた案件は、頼むボタンを出さない
         DB::table('cases')->where('id', $cid)->update(['status' => 'closed']);
-        $row = $this->egRow($this->html(self::SES2), $cid, $e);
+        $row = $this->ops($cid, $e, self::SES2);
         $this->assertStringNotContainsString('/handoff', $row);
         $this->assertStringContainsString('募集を終えた案件では、提案を頼めません。', $row);
         DB::table('cases')->where('id', $cid)->update(['status' => 'open']);
@@ -464,18 +384,18 @@ class V0270ApplyBoardTest extends TestCase
         $this->assertNotNull($first);
         $this->as(self::SES2)->post("/case-mails/$m/handoff", ['back' => 'apps'])->assertRedirect(self::URL);
         $this->assertSame(1, DB::table('audit_log')->where('action', 'partner-handoff')->count());
-        $row = $this->egRow($this->html(self::SES2), $cid, $e);
+        $row = $this->detail($cid, $e, self::SES2);
         $this->assertStringContainsString('>応募作成</span>', $row);
         $this->assertStringContainsString('受注 SES に提案を頼みました（', $row);
         $this->assertStringContainsString('/cases/'.$cid.'#partner-mails', $row);
 
         // 受注 SES が PV へ送った印が付くと「応募」。最後の結果は未記録なら案件を開く
         DB::table('case_mails')->where('id', $m)->update(['result' => 'passed', 'outcome' => null]);
-        $row = $this->egRow($this->html(self::SES2), $cid, $e);
+        $row = $this->detail($cid, $e, self::SES2);
         foreach (['>応募</span>', '先方の結果：合格', '案件を開く'] as $s) $this->assertStringContainsString($s, $row);
         $this->assertStringNotContainsString('/submitted', $row);
         DB::table('case_mails')->where('id', $m)->update(['outcome' => 'won']);
-        $this->assertStringContainsString('最後の結果：成約', $this->egRow($this->html(self::SES2), $cid, $e));
+        $this->assertStringContainsString('最後の結果：成約', $this->detail($cid, $e, self::SES2));
     }
 
     public function test_c2_neither_side_has_no_operation(): void
@@ -485,9 +405,8 @@ class V0270ApplyBoardTest extends TestCase
         $q = $this->mkEng(self::SES2, '本人 質問', 'H.Q');
         $mr = $this->mail($cid, $r, 'interested', ['reply_via' => 'app']);
         $this->mail($cid, $q, 'question', ['reply_via' => 'link']);
-        $h = $this->html(self::SES2);
         foreach ([$r, $q] as $e) {
-            $row = $this->egRow($h, $cid, $e);
+            $row = $this->detail($cid, $e, self::SES2);
             $this->assertStringContainsString('返事は本人が PARK の画面で行います。', $row);
             $this->assertStringContainsString('案件を開く', $row);
             $this->assertStringNotContainsString('<form', $row);
@@ -537,7 +456,7 @@ class V0270ApplyBoardTest extends TestCase
         $this->as(self::SES1)->post("/case-mails/$m/provider-draft")->assertRedirect("/provider-mails/{$pm->id}");
         $this->assertSame(1, DB::table('provider_mails')->count());
         // 問合せの下書きがあるだけでは、状態は応募依頼のまま。履歴に下書きが出る
-        $row = $this->egRow($this->html(), $cid, $e);
+        $row = $this->detail($cid, $e);
         $this->assertStringContainsString('>応募依頼</span>', $row);
         $this->assertStringContainsString('プロバイダーへの問い合わせ：下書き', $row);
         $this->assertStringContainsString('href="'.url('/provider-mails/'.$pm->id).'"', $row);
@@ -557,12 +476,12 @@ class V0270ApplyBoardTest extends TestCase
         $this->mail($cid, $e);
         $tid = DB::table('case_threads')->insertGetId(['case_id' => $cid, 'engineer_id' => $e, 'ses_id' => $this->a(), 'partner_ses_id' => $this->a(), 'created_at' => now_str(), 'last_post_at' => now_str()]);
         DB::table('case_thread_posts')->insert(['thread_id' => $tid, 'from_side' => 'eg', 'from_label' => '本人', 'body' => 'やり取り本文ヒミツ', 'created_at' => now_str()]);
-        $h = $this->html();
-        $row = $this->egRow($h, $cid, $e);
-        $this->assertStringContainsString('<details class="apply-history">', $row);
+        $row = $this->detail($cid, $e);
+        $this->assertStringContainsString('id="history"', $row);
         $this->assertStringContainsString('やり取り：1件', $row);
         $this->assertStringContainsString('href="'.url("/cases/$cid/threads/$e").'"', $row);
-        $this->assertStringNotContainsString('やり取り本文ヒミツ', $h);
+        $this->assertStringNotContainsString('やり取り本文ヒミツ', $row);
+        $this->assertStringNotContainsString('やり取り本文ヒミツ', $this->html());
     }
 
     public function test_c5_reason_and_who(): void
@@ -580,14 +499,12 @@ class V0270ApplyBoardTest extends TestCase
         $staff = $make(); $this->mail($cid, $staff); $tid = $this->app_($cid, $staff, 'withdrawn');
         DB::table('application_events')->where('application_id', $tid)->update(['user_id' => $this->user(self::SES1)->id, 'note' => '都合により取り下げ']);
 
-        $h = $this->html();
         foreach ([[$link, '勤務地が遠い（本人）'], [$app, '理由の記録なし（本人）'], [$ses, '単価が合わない（担当者）'], [$rej, 'スキル不足：経験が浅い（担当者）'],
             [$self, '別の仕事が決まった（本人）'], [$staff, '都合により取り下げ（担当者）']] as [$e, $text]) {
-            $row = $this->egRow($h, $cid, $e);
-            $this->assertStringContainsString('理由：'.$text, $row);
+            $this->assertStringContainsString('理由：'.$text, $this->detail($cid, $e));
         }
         // 応募の見送り・辞退は、返事では戻さない
-        foreach ([$rej, $self, $staff] as $e) $this->assertStringNotContainsString('/reply"', $this->egRow($h, $cid, $e));
+        foreach ([$rej, $self, $staff] as $e) $this->assertStringNotContainsString('/reply"', $this->detail($cid, $e));
     }
 
     // ---------- D 履歴 ----------
@@ -614,8 +531,8 @@ class V0270ApplyBoardTest extends TestCase
         $this->assertSame(3, DB::table('case_mail_replies')->count());
 
         // D3：新しい順に、日時・返事・要点・誰
-        $row = $this->egRow($this->html(), $cid, $e);
-        $this->assertStringContainsString('<summary>問合せ履歴</summary>', $row);
+        $row = $this->detail($cid, $e);
+        $this->assertStringContainsString('id="history"', $row);
         preg_match_all('/<li>(.*?)<\/li>/s', $row, $li);
         $this->assertCount(3, $li[1]);
         $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}　問合せ　勤務時間を確認（担当者）/u', $li[1][0]);
@@ -628,7 +545,8 @@ class V0270ApplyBoardTest extends TestCase
         $e = $this->mkEng(self::SES1, '質問 無し', 'S.N');
         $this->mail($cid, $e, 'none');
         CaseMail::reply($cid, $e, 'interested', null, 'link');
-        $this->assertStringNotContainsString('apply-history', $this->egRow($this->html(), $cid, $e));
+        $this->assertStringNotContainsString('問合せ履歴', $this->egRow($this->html(), $cid, $e));
+        $this->assertStringContainsString('問合せ履歴はありません。', $this->detail($cid, $e));
     }
 
     public function test_d2_migration_copies_current_replies(): void

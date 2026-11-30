@@ -1,3 +1,156 @@
+# PLAN v0.29.0：SES の「エンジニア応募状況一覧」を見本どおりに作り直し、操作は新しい詳細画面へ
+
+TEZZO の依頼（2026-11-30「選考・応募の画面が（見本と）全く違うので作り直して」＋見本の画像 excel.png）を、park-implementer がそのまま作れる形にした計画。決定は Leo（下の 1 章の D1〜D7 は変えない）。
+
+> **Leo へ（commit の前に必ず）**：前の計画（v0.28.0 ほか）は、このファイルを書き直したときに外れた。commit の前に、park で次を実行して、この下に戻してから commit する（中身は `HEAD` の PLAN.md そのまま）。
+> ```
+> printf '\n---\n\n' >> PLAN.md && git show HEAD:PLAN.md >> PLAN.md
+> ```
+
+- プレーヤーは 4 つ：**管理者・PARK窓口担当者・一般担当者・エンジニア**。一覧と新しい詳細画面を開けるのは PARK窓口担当者と一般担当者（`role:ses`）。2 人の見え方・できることは同じ。管理者（`/admin/applications`）とエンジニア（`/eg/applications`）の画面は変えない（どちらも `/ses/...` は今までどおり 403）。
+- DB の変更なし（migrate なし）。外部のライブラリは足さない。テストは架空の名前・`@example.test`。
+- commit・push・公開版への反映は Leo。メールの送信・データの削除はしない。
+- **他社に見える・動く変更は無い**（画面の組み替えだけ。見える範囲・操作の権限は v0.27.0 と同じ）。
+
+## 0. コードで確かめた今の形
+
+- 一覧：`SesController::applications`（`f`・`state[]`・`page` を読む）→ `ApplyBoard::page($u, $state, $page)` → `resources/views/ses/applications.blade.php`。表は `table.case-board.apply-board`、案件の行 `tr.apply-case[data-case]`、エンジニアの行 `tr.apply-eg[data-eg]`。エンジニアの行に、札（`.badge`）・進み具合・「問合せ履歴」（`<details>`）・操作（`td.apply-ops`：提案メール／PV 問い合わせ／受注 SES に提案を頼む／返事の記録／やり取り／応募を開く／下書き／送ったメール／選考の記録を始める／案件を開く／説明文）が全部入っている。表の下に「表の見方」。
+- 行の中身は `ApplyBoard::row()` が作る（`state`・`cm`・`app`・`pm_draft`・`pm_sent`・`pm_questions`・`result`・`outcome`・`handoff_at`・`reason`・`by`・`history`・`thread_n`・`show_history`・`has_thread`・`can_thread`・`can_act`・`own`・`eg_state`）。`fill()` は private。
+- 一覧へ戻す仕組み：`CaseMailController::appsBack()`（`back=apps` のとき、`f`・`state`・`page` を許した値だけで組み直して `/ses/applications?...`）。使っているのは `reply`・`handoff`。`submitted` は `/applications/{id}` へ、`provider-draft`（`ProviderMailController::fromCaseMail`）は `/provider-mails/{id}` へ移る。
+- レイアウト：`/ses/applications/...` は `str_starts_with($path, '/ses/')` で「選考・応募」タブが選択中になる。帯（`$bands`）と題の行の企業 `id_title` は、`/ses/applications` ちょうどのときだけ。題の右の［← 戻る］は、ビューから `ttlBack` を渡せば、その URL へ。
+- 版：`config/park.php` は `v0.28.0`。版を確かめるテストが多数（`v0.28.0` を grep）。
+
+## 1. 決定（Leo。変えない）
+
+- D1 一覧は見本の組み立てそのまま：今の帯「エンジニア応募状況一覧」、赤太字の「進捗案件」「終了案件」チェック、白地に黒い細枠の表（ヘッダー行も白）。列は ID／案件（4 列ぶん）／必須項目／案件受信日／返信期日／案件始動日／提案／検討／見送／応募。案件名・必須項目は 1 行で切る（…）。
+- D2 エンジニアの行は 4 マスだけ：EG ID｜名前｜状態｜問合せ履歴。EG ID は案件の 4 列のうち 2 列目から（1 列目は字下げ）、問合せ履歴は必須項目の列。ID 列・字下げ・案件受信日より右は、枠も色も無い空白。札・ボタン・入力欄・補足文・進み具合・見送り理由は一覧に出さない。
+- D3 状態は文字（応募依頼／問合せ／応募作成／応募／見送り）で、押すと詳細画面 `/ses/applications/{case}/{engineer}` へ。「問合せ履歴」は履歴があるとき（`show_history`）だけ文字を出し、押すと詳細画面の `#history` へ。
+- D4 今の一覧の行の操作・情報は全部、詳細画面へ移す。権限の条件（`can_act`・`can_thread`・`own`・`$isSource`・案件が `open` か、など）は今のビューの条件をそのまま写す。見本の下の注記は、詳細画面の状態ごとの短い案内に使う。
+- D5 「表の見方」は外す。10 件ずつのページ送りは残し、件数の文は小さく。
+- D6 詳細画面からの操作のあとは詳細画面に戻る。［← 戻る］は一覧の同じチェック・ページへ。
+- D7 `ApplyBoard` の数え方・状態の決め方・見える範囲は変えない。DB の変更なし。
+
+## 2. 仮定（Leo の判断で変えてよい）
+
+- U1 詳細画面の題（`<h1>`）は案件の `id_title($c->code, $c->title)`（例 `CA-000002　物流会社向け…`）。その下にエンジニアを `<x-code :v="$g->eg_code" />`＋名前で出す（ID と名前は必ずセット）。帯は出さない。
+- U2 一覧の名前は、今と同じく自社の今の所属なら `/engineers/{id}` への文字のリンク、移った人は文字だけ。案件名も `/cases/{id}` への文字のリンク（ボタン・札ではないので D2 に反しない）。
+- U3 状態の文字・「問合せ履歴」の文字は、色を付けない下線のリンク（`a.apply-link`。文字色は黒のまま）。
+- U4 一覧から詳細へのリンクには、今のチェックとページを付ける（`?f=1&state[]=progress&page=2` など。はじめの状態＝チェック全部入り・1 ページ目なら何も付けない）。詳細画面はこれを許した値だけで読み直し、［← 戻る］と、フォームの hidden に使う。
+- U5 ［提案メールを作る］［PVに問い合わせる］は、今どおり下書きの画面（`/provider-mails/{id}`）へ移る（書くための画面なので、D6 の「戻る」の対象外）。下書きの画面の戻り方は変えない。
+- U6 ［選考の記録を始める］は、詳細画面から押したときは詳細画面へ戻り、文は「応募したことを記録しました。面談依頼が来たら、［応募を開く］の「面談依頼が来た」に入れてください。」。詳細画面以外（`back` なし）からは今どおり `/applications/{id}`。失敗（`RuntimeException`）のときも、詳細画面から押したなら詳細画面へ（`bad`）。
+- U7 一覧の `back=apps`（一覧へ戻す）は、一覧からフォームが無くなっても受け付けを残す（ほかの画面からの影響を避ける。今のテスト C3 を残す）。
+
+## 3. 受け入れ条件（AC）
+
+### A 一覧（`/ses/applications`）
+- A1 PARK窓口担当者・一般担当者で開くと、題の行は企業の `id_title`、帯「エンジニア応募状況一覧」、その下に赤太字の「進捗案件」「終了案件」チェック（はじめは両方入り。押すとすぐ絞る）。
+- A2 表は `<table class="apply-sheet">`。見出しは `ID｜案件（colspan=4）｜必須項目｜案件受信日｜返信期日｜案件始動日｜提案｜検討｜見送｜応募`。白地・黒い細枠。
+- A3 案件の行（`tr.apply-case[data-case]`）：`<x-code>`（CA-）、案件名（colspan=4、1 行で切る、`title` 属性に全文）、必須項目（`skill_items` を「、」で、1 行で切る、`title` 属性に全文）、3 つの日付（`fmt_date`。空は空欄）、件数 4 つ（`n_total`・`n_review`・`n_skip`・`n_applied`）。
+- A4 エンジニアの行（`tr.apply-eg[data-eg]`）は 13 列ぶんで、枠のあるマスは 4 つだけ：`<x-code>`（EG-）／名前（U2）／状態の文字（`ApplyBoard::LABELS`。`/ses/applications/{case}/{eg}`＋U4 のクエリへのリンク）／問合せ履歴（`show_history` のときだけ「問合せ履歴」の文字。同じ詳細 URL＋`#history`）。前の 2 マス（ID 列・字下げ）と後ろの 7 マスは `td.blank`（枠なし）。
+- A5 エンジニアの行に出さないもの：`.badge`、`<form>`、`<input>`、`<select>`、`<button>`、`class="btn`、`<details>`、`apply-progress`、「理由：」、「先方の結果」「最後の結果」、AP- の番号、`eg_state`（退会・休止）の補足、説明文（`muted`）。
+- A6 並び・件数・0 件の文・10 件ずつ・ページ送りは今と同じ。件数の文「全n件（10件ずつ）」は `p.apply-count`（小さい字）。
+- A7 「表の見方」（`board-help`）は出ない。
+
+### B 詳細画面（`/ses/applications/{case}/{engineer}`。新しい）
+- B1 開ける条件：その案件×エンジニアが、開いた人の一覧（`ApplyBoard` の見える範囲。チェック・ページは関係なし）に出る組であること。出ない組（他社のエンジニア・返事も応募も無い・他社の下書きの案件・数字でない）は 404。管理者・エンジニアは 403、ログインしていなければログインへ。
+- B2 題は U1。右の［← 戻る］は一覧（U4 の同じチェック・ページ）。上のタブは「選考・応募」が選択中。
+- B3 「案件」の欄：CA-＋案件名（`/cases/{id}` へ）、必須項目（全文）、案件受信日・返信期日・案件始動日。
+- B4 「エンジニア」の欄：EG-＋名前（U2）、`eg_state` があれば小さく（退会・休止）。
+- B5 「状態」の欄：状態の札（`ApplyBoard::LABELS`・`TONES`）と、状態ごとの短い案内（見本の注記から）：
+  - 応募依頼：「担当者がプロバイダーへの提出を検討します。疑問があればプロバイダー・エンジニアに問い合わせ、よければ［提案メールを作る］で提案のメールを作って送ります。」
+  - 問合せ：「担当者かプロバイダーへ問い合わせます。答えが出たら、応募依頼か見送りを選んで［記録］します。問い合わせた中身は、下の問合せ履歴に残ります。」
+  - 見送り：「本人か担当者が見送りました。理由は下のとおりです。」
+  - 応募作成：「応募（またはプロバイダーへの提案のメール）を作っていて、まだ送っていません。」
+  - 応募：「プロバイダーへ出しました。その後の進み具合は下のとおりです。」
+- B6 「進み具合」（応募のとき）：AP-（`/applications/{id}` へ）＋`badge('appStatus')`、先方の結果、最後の結果（今の `apply-progress` の中身そのまま）。
+- B7 「見送り理由」（見送りのとき）：「理由：{reason}（{by}）」。
+- B8 「次の操作」：今の `td.apply-ops` の中身を、条件ごとそのまま写す（提案メールを作る／PVに問い合わせる／受注 SES に提案を頼む＋ひとこと／募集を終えた案件の文／やり取り／返事の選択と［記録］／説明文 2 つ／案件を開く／応募を開く／下書きを開く／送ったメール／受注 SES に提案を頼みました（日付）／受注 SES が進めています／選考の記録を始める）。違いはフォームの hidden を `back=apply`＋`case`＋`eg`＋U4 の値にすることだけ。
+- B9 「問合せ履歴」（`id="history"`）：今の `<details>` の中身（返事の記録・PV への問い合わせ・やり取りの件数とリンク）を、折りたたまず並べる。`show_history` が偽なら「問合せ履歴はありません。」。
+- B10 他社のエンジニア・他社の企業名・金額・他社の要点は出ない（今の一覧と同じ範囲）。
+
+### C 戻り先
+- C1 詳細画面から［記録］（`/case-mails/{id}/reply`）・［受注 SES に提案を頼む］（`/handoff`）・［選考の記録を始める］（`/submitted`）を押すと、`/ses/applications/{case}/{eg}`（U4 のクエリ付き）へ戻り、今と同じ文が出る（`submitted` は U6）。
+- C2 戻り先は、許した値だけで組み直す：`case`・`eg` は 1 以上の整数、`f` は `'1'` のときだけ、`state` は `progress`・`ended` だけ、`page` は 2 以上の整数だけ。`back` がほかの値・外の URL なら今の戻り先。`role` が `ses` でなければ今の戻り先。
+- C3 `back=apps`（一覧へ）は今どおり（U7）。
+
+### D 変えないもの
+- D-1 `ApplyBoard::page()` の件数・状態・並び・見える範囲（V0270 の K2・A4・B 系テストがそのまま通る）。
+- D-2 管理者の `/admin/applications`・エンジニアの `/eg/applications`。
+
+### E 版・マニュアル
+- E1 `config/park.php` を `v0.29.0`。版を見るテスト（`v0.28.0` を grep した全部）を `v0.29.0` に。
+- E2 SES のマニュアル 2 つを直す（6 章）。
+
+## 4. 作り方（ステップ）
+
+1. **`ApplyBoard`**（数え方は触らない）
+   - `public static function query(array $in): array` を足す：U4・C2 の規則で `['f' => 1, 'state' => [...]]`（`f` のときだけ）と `['page' => n]`（2 以上のときだけ）を返す。`$in` は `$r->all()`／`$r->query()` を想定（配列・文字の混じりでも落ちない）。
+   - `public static function listUrl(array $q): string`（`/ses/applications`＋`http_build_query`）と `detailUrl(int $case, int $eg, array $q): string`（`/ses/applications/{case}/{eg}`＋クエリ）。
+   - `public static function pair($u, int $caseId, int $egId): ?array` を足す：`page()` と同じ `$ids`（`mails($sid)` と自社の `applications`）に `$caseId` があり、同じ下書きの条件で案件が読めるときだけ、その案件に `ended` を付けて `fill($u, collect([$c]))` し、`$c->egs` から `engineer_id === $egId` を探す。無ければ null。返すのは `['case' => $c, 'eg' => $g]`。
+2. **ルート**：`routes/web.php` の SES のグループ（`/applications` の下）に `Route::get('/applications/{case}/{eg}', [Ses::class, 'application'])->whereNumber(['case', 'eg']);`。
+3. **`SesController`**
+   - `applications()`：今のまま＋ビューに `q`（`ApplyBoard::query($r->query())`）を渡す。
+   - `application(Request $r, int $case, int $eg)`：`ApplyBoard::pair()` が null なら `abort(404)`。`q` を作り、ビュー `ses.application` に `c`・`g`・`q`・`isSource`（`CaseMail::canSend($u, $c)`）・`back`（`listUrl($q)`）・`keep`（hidden 用：`['back' => 'apply', 'case' => $case, 'eg' => $eg] + $q`）を渡す。
+4. **`CaseMailController`**：`appsBack()` を `applyBack(Request $r): ?string` に広げる。`role !== 'ses'` は null。`back === 'apps'` は今の動き（中身を `ApplyBoard::listUrl(ApplyBoard::query($r->all()))` に置き換えてよい。今のテスト C3 の URL の形 `?f=1&state%5B0%5D=progress` と `?page=3` が変わらないこと）。`back === 'apply'` は `case`・`eg` が 1 以上の整数のときだけ `ApplyBoard::detailUrl(...)`。`reply`・`handoff` は呼び名を替えるだけ。`submitted` は、成功・失敗の両方で `applyBack()` があればそこへ（U6 の文）。
+5. **一覧のビュー** `resources/views/ses/applications.blade.php` を作り直す（A1〜A7）。
+   - `<colgroup>` で 13 列の幅を決める（目安：ID 110・字下げ 120・EG ID 120・名前 120・状態 110・必須項目 330・日付 3 つ 105・件数 4 つ 46）。
+   - 案件の行・エンジニアの行は A3・A4。hidden の `$keep` とフォームは全部消す。`<details class="board-help">` も消す。
+   - ページ送りのリンクは今のまま（`$q` を使う）。件数は `<p class="apply-count">`。
+6. **詳細のビュー** `resources/views/ses/application.blade.php`（新しい）：`@extends('layouts.app', ['title' => id_title($c->code, $c->title), 'ttlBack' => $back])`。B3〜B9 を `section.card` などの今の部品で縦に並べる。B8 は今の一覧の 54〜120 行を写し、`$keep`・`$filtered`・`$state` の hidden を `@foreach($keep as $k => $v)` 1 つに替える（`state` は配列なので `state[]` で出す）。
+7. **CSS** `public/css/park.css`：`.apply-board`・`.apply-progress`・`.apply-history`・`.apply-ops` の一覧用の指定を消し、`table.apply-sheet` を足す。
+   - `table-layout: fixed; border-collapse: collapse; background: #fff; font-size: 13px; width: 1450px;`、`th, td { border: 1px solid #222; padding: 6px 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }`、`th { background: #fff; font-weight: 400; text-align: left; }`（件数の見出しは中央）、日付は右寄せ、件数は中央。
+   - `td.blank { border: none; background: transparent; }`、`a.apply-link { color: inherit; text-decoration: underline; }`、`.apply-count { font-size: 12px; }`。詳細画面の操作の並び用に `.apply-ops` 相当は詳細のクラス（例 `.apply-detail .ops`）で残す。
+   - `.apply-filter label`（赤太字）は残す。
+8. **版**：`config/park.php` を `v0.29.0`、版のテストを全部直す（E1）。
+9. **README**：96 行の節の下に v0.29.0 を 2〜3 行（一覧は 4 マス、操作は `/ses/applications/{case}/{eg}`、戻り先は `back=apply`）。
+10. **マニュアル**（6 章）。
+11. **テスト**（5 章）→ `php artisan test` を全部通す。
+12. **画面で確かめる**：SES のログインで一覧と詳細を開き、見本（帯・赤のチェック・白い表・4 マスの行・左右の空白）と並べて確かめる（スクリーンショット）。確かめられなければ「作ったが未確認」と書く。
+
+## 5. テスト（`tests/Feature/V0270ApplyBoardTest.php` を直し、`V0290ApplyDetailTest.php` を足す）
+
+道具：V0270 の `mail`・`app_`・`pm`・`board`・`egRow` を使う。`table_()` の正規表現は `<table class="apply-sheet">` に。詳細を開く道具 `detail($case, $eg, $as, $query='')` を足す。
+
+V0270 の直し（数え方のテストはそのまま。画面の中身を見るテストは、見る場所を詳細画面に移す）：
+- `test_a1_a3_a9…`：見出しの並びは同じ。`<summary>表の見方</summary>` が**無い**ことに。`v0.29.0`。
+- `test_a4_a5_k3…`：札の正規表現を、状態の文字のリンク（`class="apply-link" href="…/ses/applications/{case}/{eg}"…>応募依頼</a>`）に。
+- `test_a6…`・`test_k9…`・`test_c2_*`・`test_33…`（画面の部分）・`test_c4…`・`test_c5…`・`test_d1…`（D3 の部分）・`test_d3…`・`test_b4_moved…`（AP のリンク・`<form` 無し）：中身の確認を `detail()` の HTML に移す（期待する文字・URL は同じ）。`test_d1` の `<summary>問合せ履歴</summary>` は `id="history"` に、`test_d3` は「問合せ履歴はありません。」に。`test_c4` の `<details class="apply-history">` は `id="history"` に。
+- `test_c2_partner…`：一覧からの handoff（`back=apps`）の戻り先の確認は残す（U7）。
+
+V0290（新しい）：
+- AC-A2/A4/A5：返事・応募・見送り・問合せ（履歴あり）・パートナーの行・移った人をそろえ、各エンジニアの行で、`<td` のうち `class="blank"` でないものが 4 つ、`badge`・`<form`・`<button`・`<details`・`btn`・「理由：」・AP- の番号・「先方の結果」が無い。問合せ履歴の文字は `show_history` のある行だけ、リンク先は詳細＋`#history`。
+- AC-A4/U4：`?f=1&state[]=progress&page=2` で開いた一覧（11 件以上用意）の状態のリンクに、同じクエリが付く。はじめの状態のリンクにはクエリが付かない。
+- AC-A7：`board-help` が無い。`apply-count` がある。
+- AC-B1：自社の組は 200（PARK窓口担当者・一般担当者とも）。他社のエンジニアの組・返事なしだけの組・他社の下書き案件の組・無い id は 404。管理者・エンジニアは 403。ログアウトはリダイレクト。他社（B 社）から A 社の組は 404。
+- AC-B2：`<h1>` が `CA-…　案件名`、［← 戻る］の href が一覧（クエリ付き）、`EG-…` と名前がある。
+- AC-B5：5 つの状態それぞれで、案内の文が出る。
+- AC-B8：v0.27.0 の `test_c2_source_buttons`・`test_c2_partner_row_handoff_and_k10`・`test_c2_neither_side…` と同じ条件で、ボタン・文が詳細画面に出る／出ない。hidden に `back=apply`・`case`・`eg` がある。
+- AC-C1：詳細から `reply`（`back=apply, case, eg, f=1, state=[progress], page=2`）→ `/ses/applications/{case}/{eg}?f=1&state%5B0%5D=progress&page=2` へ、文「返事を記録しました。」。`handoff` も同じ（パートナーの B 社で）。`submitted` → 詳細へ（U6 の文）。二重に押しても応募は 1 件。
+- AC-C2：`case=abc`・`eg=0`・`page=-1`・`state[]=https://evil.example`・`back=https://evil.example` で、外へ出ない（決まりの形か、今の戻り先）。他社・管理者・エンジニアの POST は今どおり 403。
+- AC-B10：v0.27.0 の `test_b2_b3…` と同じデータで、詳細画面の HTML に他社の名前・イニシャル・EG-・企業名・金額・PV 名が無い。
+- AC-D-1：`ApplyBoard::page()` の件数（`test_a4_a5_k3` の数）が変わらない。管理者の `/admin/applications` は「選考・応募情報」のまま。
+- E1：版。
+
+`ParkTest`・`EmptyStateTest` の `/ses/applications` は 200 のままか確かめる（0 件の文は同じ）。
+
+## 6. マニュアル（`resources/manuals/`。写しは Leo が 41_Park-Project の `04_Manuals/SES` へ）
+
+- `ses.md` の「6. 選考の状況」：
+  - 一覧は「案件の行の下に、エンジニアの行（EG ID・名前・状態・問合せ履歴）」とだけ書く。
+  - 「状態の文字を押すと、その人の詳細画面が開きます。進み具合・見送りの理由・次の操作・問合せ履歴は、詳細画面に出ます。」を足す。
+  - 「次の操作（行の右の欄）」→「次の操作（詳細画面）」、「返事の記録：問合せ・見送りの行では」→「詳細画面で」、「問合せ履歴：押すと…見られます」→「一覧の『問合せ履歴』を押すと、詳細画面の問合せ履歴の所が開きます」。「表の下の『表の見方』にも、同じ説明があります。」は消し、「詳細画面に、状態ごとの短い案内が出ます。」に。
+  - 「操作のあとは、詳細画面に戻ります。［← 戻る］で、同じ絞り込み・ページの一覧に戻ります。」を足す。
+- `ses-steps.md`：
+  - 4-17 の手順 2〜7 の頭に「状態の文字を押して詳細画面を開き、」を入れる。7 は「一覧の『問合せ履歴』を押すと、詳細画面のこれまでの返事と問い合わせが見られます」に。
+  - 135・139 行の「エンジニア応募状況一覧で、その人の［応募を開く］」→「エンジニア応募状況一覧で、その人の状態を押し、詳細画面の［応募を開く］」。
+
+## 7. 終わったら（Leo）
+
+- park-reviewer → park-tester → commit・push → `park-deploy.sh`（migrate なし）。
+- 41_Park-Project：`04_Manuals/SES` の写し直し、`90_Histories/History.md`、`92_FromJoe/CURRENT.md`。
+
+---
+
 # PLAN v0.28.0：SES・担当者の「上位調整一覧」（/ses/upper を新しく作る）
 
 TEZZO の依頼（2026-11-30「上位調整はこういう画面」＋ 261130_上位調整.xlsx）を、park-implementer がそのまま作れる形にした計画。

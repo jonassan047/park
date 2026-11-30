@@ -97,6 +97,7 @@ git pull --ff-only
 
 - TEZZO の 261130_EG選考.xlsx。`/ses/applications` を、案件ごとに自社のエンジニアの返事・応募を並べる形にした（`app/Services/ApplyBoard.php`。10件ずつ。他社のエンジニアは SQL の条件で読まない。金額は出さない）。PV への問い合わせは `POST /case-mails/{id}/provider-draft`（`intent=question`）。
 - **マイグレーションあり**：返事の履歴の表 `case_mail_replies` を足し、今ある返事を1件ずつ写す（足すだけ）。`park:demo-reset` はこの表も消す。テストは `tests/Feature/V0270ApplyBoardTest.php`。
+- v0.29.0：一覧は見本どおりの表にした（エンジニアの行は EG ID・名前・状態・問合せ履歴の4マスだけ）。進み具合・理由・操作・問合せ履歴は詳細画面 `/ses/applications/{case}/{eg}`。操作のあとは `back=apply` で詳細画面に戻る。マイグレーションなし。テストは `tests/Feature/V0290ApplyDetailTest.php`（道具は `V0270Tools.php`）。
 
 ### SES のダッシュボードの案件一覧（v0.26.0。2026-11-30）
 

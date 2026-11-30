@@ -20,12 +20,8 @@ class ApplyBoard
     public static function page($u, array $state, int $page): array
     {
         $sid = (int) $u->ses_id;
-        // 自社のエンジニアの返事がある案内と、自社の応募がある案件を集める
-        $ids = self::mails($sid)->pluck('m.case_id')
-            ->merge(DB::table('applications')->where('ses_id', $sid)->pluck('case_id'))->unique()->values()->all();
-        // 下書きは自社のものだけ（CaseBoard と同じ）
-        $cases = DB::table('cases')->whereIn('id', $ids)->where(fn ($q) => $q->where('status', '!=', 'draft')->orWhere('source_ses_id', $sid))
-            ->orderByDesc('id')->get(['id', 'code', 'title', 'required_skills', 'created_at', 'deadline', 'start_date', 'status', 'source_ses_id']);
+        $ids = self::caseIds($sid);
+        $cases = self::cases($sid, $ids);
         $won = DB::table('applications')->where('status', 'won')->whereIn('case_id', $ids)->pluck('case_id')->flip();
         $list = $cases->filter(function ($c) use ($won, $state) {
             $c->ended = CaseBoard::ended($c, $won);
@@ -37,6 +33,58 @@ class ApplyBoard
         $rows = $list->slice(($page - 1) * self::PER_PAGE, self::PER_PAGE)->values();
         self::fill($u, $rows);
         return ['rows' => $rows, 'total' => $total, 'page' => $page, 'pages' => $pages];
+    }
+
+    // 詳細画面の1組（案件×エンジニア）。一覧に出る組だけを返す（チェック・ページは関係なし）。出ない組は null
+    public static function pair($u, int $caseId, int $egId): ?array
+    {
+        $sid = (int) $u->ses_id;
+        if (!in_array($caseId, array_map('intval', self::caseIds($sid)), true)) return null;
+        $c = self::cases($sid, [$caseId])->first();
+        if (!$c) return null;
+        $c->ended = CaseBoard::ended($c, DB::table('applications')->where('status', 'won')->where('case_id', $caseId)->pluck('case_id')->flip());
+        self::fill($u, collect([$c]));
+        $g = $c->egs->firstWhere('engineer_id', $egId);
+        return $g ? ['case' => $c, 'eg' => $g] : null;
+    }
+
+    // 一覧のチェックとページを、許した値だけで読み直す。はじめの状態（チェック全部入り・1 ページ目）は空になる
+    public static function query(array $in): array
+    {
+        $q = [];
+        if (($in['f'] ?? null) === '1') {
+            $q['f'] = 1;
+            $q['state'] = array_values(array_intersect(['progress', 'ended'], array_filter((array) ($in['state'] ?? []), 'is_string')));
+        }
+        $page = $in['page'] ?? null;
+        if (is_scalar($page) && ctype_digit((string) $page) && (int) $page > 1) $q['page'] = (int) $page;
+        return $q;
+    }
+
+    // 一覧の URL（$q は query() の形）
+    public static function listUrl(array $q): string
+    {
+        return '/ses/applications'.($q ? '?'.http_build_query($q) : '');
+    }
+
+    // 詳細画面の URL（$q は query() の形）
+    public static function detailUrl(int $case, int $eg, array $q): string
+    {
+        return "/ses/applications/{$case}/{$eg}".($q ? '?'.http_build_query($q) : '');
+    }
+
+    // 自社のエンジニアの返事がある案内と、自社の応募がある案件
+    private static function caseIds(int $sid): array
+    {
+        return self::mails($sid)->pluck('m.case_id')
+            ->merge(DB::table('applications')->where('ses_id', $sid)->pluck('case_id'))->unique()->values()->all();
+    }
+
+    // その中で読める案件（下書きは自社のものだけ。CaseBoard と同じ）
+    private static function cases(int $sid, array $ids): Collection
+    {
+        return DB::table('cases')->whereIn('id', $ids)->where(fn ($q) => $q->where('status', '!=', 'draft')->orWhere('source_ses_id', $sid))
+            ->orderByDesc('id')->get(['id', 'code', 'title', 'required_skills', 'created_at', 'deadline', 'start_date', 'status', 'source_ses_id']);
     }
 
     // 自社のエンジニアの、返事がある案内メール。今の所属が自社で、自社が送ったもの・送り主が空のもの・グループの案内だけ
