@@ -96,12 +96,12 @@ class V0280UpperBoardTest extends TestCase
             $h = $this->html($who);
             $this->assertStringContainsString('<p>上位調整一覧</p>', $h);
             preg_match_all('/<th\b[^>]*>(.*?)<\/th>/s', $this->table_($h), $m);
-            $this->assertSame(['ID', '案件', '必須項目', '案件始動日'], $m[1]);
+            $this->assertSame(['ID', '案件', '必須項目', '案件始動日', ''], $m[1]);
             $this->assertStringContainsString(self::EMPTY_TEXT, $h);
             $this->assertStringContainsString('<summary>表の見方</summary>', $h);
             $this->assertStringContainsString('href="'.url(self::URL).'" class="tab on"', $h);
             $this->assertStringContainsString('href="'.url('/inbound').'"', $h);
-            $this->assertStringContainsString('v0.29.0', $h); // E1
+            $this->assertStringContainsString('v0.30.0', $h); // E1
         }
         $this->as(self::SES1)->get('/inbound')->assertOk()->assertSee('href="'.url(self::URL).'"', false);
     }
@@ -141,8 +141,9 @@ class V0280UpperBoardTest extends TestCase
         $e = $this->mkEng(self::SES1, '表示 一郎', 'H.I');
         $app = $this->app_($c, $e);
         $t = $this->table_($this->html());
-        foreach ([$this->code('cases', $c), '上位調整の架空案件', 'Java、SQL', '2027-01-06', $this->code('engineers', $e), '表示 一郎', $this->code('applications', $app), '書類通過',
-            'まだ記録はありません。', url("/applications/$app").'"', url("/applications/$app#interview"), url("/engineers/$e")] as $x) $this->assertStringContainsString($x, $t);
+        foreach ([$this->code('cases', $c), '上位調整の架空案件', 'Java、SQL', '2027-01-06', $this->code('engineers', $e), '表示 一郎', '書類通過',
+            'まだ記録はありません。', url("/applications/$app#interview"), url("/engineers/$e")] as $x) $this->assertStringContainsString($x, $t);
+        $this->assertStringNotContainsString('class="btn', $t); // 261201 の見本：一覧にボタンは置かない
         $this->assertStringNotContainsString("#contract", $t);
     }
 
@@ -307,7 +308,8 @@ class V0280UpperBoardTest extends TestCase
         $cm = $this->caseMail($c, $e);
         if ($draft) DB::table('provider_mails')->insert(['case_id' => $c, 'ses_id' => $this->sesId(self::SES1), 'engineer_id' => $e, 'case_mail_id' => $cm,
             'reply' => 'interested', 'subject' => '件名', 'body' => '本文', 'status' => 'draft', 'created_at' => now_str(), 'updated_at' => now_str()]);
-        $this->assertStringContainsString(url("/applications/$app#interview"), $this->html());
+        // EG-ID の行き先は、面談調整なら「契約する」の欄、ほかは「面談依頼」の欄（どちらも同じ応募の画面）
+        $this->assertStringContainsString(url("/applications/$app".($status === 'interview' ? '#contract' : '#interview')), $this->html());
         $h = $this->as(self::SES1)->get("/applications/$app")->assertOk()->getContent();
         $this->assertStringContainsString('id="interview"', $h);
         if ($status === 'interview') $this->assertStringContainsString('id="contract"', $h);

@@ -98,6 +98,7 @@ git pull --ff-only
 - TEZZO の 261130_EG選考.xlsx。`/ses/applications` を、案件ごとに自社のエンジニアの返事・応募を並べる形にした（`app/Services/ApplyBoard.php`。10件ずつ。他社のエンジニアは SQL の条件で読まない。金額は出さない）。PV への問い合わせは `POST /case-mails/{id}/provider-draft`（`intent=question`）。
 - **マイグレーションあり**：返事の履歴の表 `case_mail_replies` を足し、今ある返事を1件ずつ写す（足すだけ）。`park:demo-reset` はこの表も消す。テストは `tests/Feature/V0270ApplyBoardTest.php`。
 - v0.29.0：一覧は見本どおりの表にした（エンジニアの行は EG ID・名前・状態・問合せ履歴の4マスだけ）。進み具合・理由・操作・問合せ履歴は詳細画面 `/ses/applications/{case}/{eg}`。操作のあとは `back=apply` で詳細画面に戻る。マイグレーションなし。テストは `tests/Feature/V0290ApplyDetailTest.php`（道具は `V0270Tools.php`）。
+- v0.30.0（2026-12-01）：画面の決まりを `public/css/park.css` の末尾にまとめた（線は立場の色の実線、帯・箱・表の角は `--radius`、表は白地、チェックは立場の色、ログイン中の画面は同じ幅）。新しい画面はこの決まりに従い、個別に黒線や角の指定を足さない。エンジニア応募状況一覧と上位調整一覧は 261201 の Excel の列の並びに組み直し、上位調整一覧のボタンは外した（状態の文字＝その記録、EG-ID＝応募の画面）。
 
 ### SES のダッシュボードの案件一覧（v0.26.0。2026-11-30）
 

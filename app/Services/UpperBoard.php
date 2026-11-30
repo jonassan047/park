@@ -98,7 +98,8 @@ class UpperBoard
                 $lines[] = ['候補', self::candText($iv)];
                 $lines[] = ['主旨', $iv->request_note ?: '—'];
             } else {
-                $lines[] = ['日時', fmt_dt($iv->scheduled_at).($iv->place ? '・'.$iv->place : '')];
+                // 結果が出た面談は、見本のとおり「タイトル・主旨・結果」（日付は左の列にある）
+                if ($iv->result === 'pending') $lines[] = ['日時', fmt_dt($iv->scheduled_at).($iv->place ? '・'.$iv->place : '')];
                 $lines[] = ['主旨', $iv->request_note ?: '—'];
                 if ($iv->result !== 'pending') $lines[] = ['結果', new \Illuminate\Support\HtmlString(badge('ivResult', $iv->result).' '.nl2br(e($iv->feedback)))];
             }

@@ -54,8 +54,10 @@ class V0290ApplyDetailTest extends TestCase
         $this->assertStringContainsString('<table class="apply-sheet">', $h);
         foreach ([[$cid, $req, false], [$cid, $dec, false], [$cid, $ask, true], [$cid, $app, false], [$partner, $pe, false], [$cid, $moved, false]] as [$c, $e, $history]) {
             $row = $this->egRow($h, $c, $e);
-            $this->assertSame(13, substr_count($row, '<td'), $row);
-            $this->assertSame(9, substr_count($row, '<td class="blank">'), $row);
+            // 261201 の見本：ID の列の空き（案件の1人目の行にだけ縦に結合）＋ ID・氏名・状態 ＋「必須項目」から右の 1 欄
+            $cells = preg_replace('/<td class="blank" rowspan="\d+"><\/td>/', '', $row);
+            $this->assertSame(4, substr_count($cells, '<td'), $row);
+            $this->assertSame($history ? 0 : 1, substr_count($cells, '<td colspan="8" class="blank">'), $row);
             foreach (['badge', '<form', '<input', '<select', '<button', 'class="btn', '<details', 'apply-progress', '理由：', 'AP-', '先方の結果', '最後の結果', 'muted'] as $x) {
                 $this->assertStringNotContainsString($x, $row, $x);
             }
@@ -231,8 +233,8 @@ class V0290ApplyDetailTest extends TestCase
         DB::table('cases')->where('id', $cid)->update(['deadline' => null, 'start_date' => null]);
         $this->mail($cid, $this->mkEng(self::SES1, '空欄 確認', 'K.K'));
         $this->assertSame(1, preg_match('/<tr class="apply-case" data-case="'.$cid.'">.*?<\/tr>/s', $this->html(), $m));
-        foreach (['title="長い題の案件"', 'title="Java、SQL"', '<td colspan="4"'] as $x) $this->assertStringContainsString($x, $m[0]);
-        $this->assertSame(2, substr_count($m[0], '<td class="date"></td>'), $m[0]);
+        foreach (['title="長い題の案件"', 'title="Java、SQL"', '<td colspan="3"'] as $x) $this->assertStringContainsString($x, $m[0]);
+        $this->assertSame(2, substr_count($m[0], '<td class="date">ー</td>'), $m[0]);
     }
 
     public function test_b1_filter_does_not_matter_and_moved_pair_is_404(): void

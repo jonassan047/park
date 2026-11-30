@@ -613,23 +613,19 @@ table.case-board { min-width: 1180px; background: #fff; font-size: 13px; }
 .pager { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; margin: 12px 0 0; }
 .board-help summary { cursor: pointer; color: var(--sub); }
 
-/* ===== SES の「エンジニア応募状況一覧」（2026-11-30 TEZZO の 261130_EG選考.xlsx） ===== */
-.apply-filter { margin: 0 0 10px; }
-.apply-filter label { color: var(--bad); font-weight: 700; }
-/* 一覧は見本の表そのまま：白地・黒い細枠・1 行で切る（v0.29.0） */
-main.wrap:has(table.apply-sheet) { max-width: 1486px; } /* 広い画面では表を大きく。狭い画面では列を同じ比率で詰めて、右の件数の列まで見せる（1160px より狭ければ横に送る） */
-table.apply-sheet { table-layout: fixed; border-collapse: collapse; background: #fff; color: #222; font-size: 13px; width: 100%; min-width: 1160px; }
-.apply-sheet th, .apply-sheet td { border: 1px solid #222; padding: 6px 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
-.apply-sheet th { background: #fff; color: inherit; font-size: 13px; font-weight: 400; text-align: left; height: 40px; }
-.apply-sheet th:nth-child(n+7), .apply-sheet td.num { text-align: center; padding-left: 2px; padding-right: 2px; }
-.apply-sheet tr.apply-case td { height: 48px; }
-.apply-sheet td.date { text-align: right; }
-.apply-sheet td.blank { border: none; background: transparent; }
-.apply-sheet .code { font: inherit; color: inherit; }
-.apply-sheet a { color: inherit; text-decoration: none; }
-.apply-sheet a:hover, .apply-sheet a.apply-link { text-decoration: underline; }
+/* ===== SES の「エンジニア応募状況一覧」（2026-12-01 TEZZO の 261201_EG選考.xlsx） ===== */
+.apply-filter { margin: 0 0 12px; }
+/* 列の並びと幅は見本のとおり。「案件」の下に、エンジニアの ID・氏名・状態の 3 つが入る。線・角・字はこの下の「画面の決まり」 */
+table.apply-sheet { table-layout: fixed; width: 100%; min-width: 1160px; }
+.apply-sheet th, .apply-sheet td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.apply-sheet th:nth-child(n+7), .apply-sheet td.num { text-align: center; }
+.apply-sheet tr.apply-case td { height: 46px; }
+.apply-sheet td.date { text-align: center; }
+.apply-sheet td.blank, .upper-board td.blank, .upper-board th.blank { background: var(--blank); }
+.apply-sheet a, .upper-board a { color: inherit; text-decoration: none; }
+.apply-sheet a:hover, .apply-sheet a.apply-link, .upper-board a:hover, .upper-board a.apply-link { text-decoration: underline; }
 a.apply-link { color: inherit; text-decoration: underline; }
-.apply-count { font-size: 12px; }
+.apply-count { font-size: 12px; color: var(--sub); }
 /* 詳細画面 */
 .apply-detail #history { scroll-margin-top: 130px; }
 .apply-detail .badge.mute { background: #e6e6e6; color: #777; }
@@ -639,8 +635,53 @@ a.apply-link { color: inherit; text-decoration: underline; }
 .apply-detail .ops form .btn { margin: 0; }
 .apply-detail .ops select, .apply-detail .ops input[type=text] { width: auto; margin-right: 6px; }
 
-/* ===== SES の「上位調整一覧」（2026-11-30 TEZZO の 261130_上位調整.xlsx） ===== */
-.upper-board tr.upper-case td { background: var(--blue2); }
-.upper-board td.eg-cell { padding-left: 28px; vertical-align: top; min-width: 240px; }
-.upper-app { margin-top: 4px; }
-.upper-ops { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+/* ===== SES の「上位調整一覧」（2026-12-01 TEZZO の 261201_上位調整.xlsx） ===== */
+table.upper-board { table-layout: fixed; width: 100%; min-width: 1100px; }
+.upper-board th, .upper-board td { vertical-align: middle; overflow-wrap: anywhere; }
+.case-board.upper-board th { text-align: left; }
+.upper-board tr.upper-case td { height: 46px; }
+.upper-board tr.upper-case td.cut { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.upper-board td.date, .upper-board td.none { text-align: center; }
+.upper-state { display: block; font-size: 11px; color: var(--sub); }
+
+/* =====================================================================
+   画面の決まり（2026-12-01 TEZZO「全体のデザインを統一」。基本は SES のダッシュボード）
+   線：立場の色の実線 1px（--grid）／角：帯・箱・表はすべて --radius／地：表と箱は白
+   字：表は 13px・見出しは 12px 太字・ID も本文と同じ字体／間隔：帯の下 12px、箱の下 16px
+   チェックの色：立場の色（SES 緑・管理者 青・エンジニア 紫）
+   ===================================================================== */
+body { --grid: var(--blue3); --radius: 16px; --blank: #ebeeec; }
+input[type=checkbox], input[type=radio] { accent-color: var(--blue-dark); }
+
+.card, .stat, .manual, .toc, .sf-sec, .lane { border-radius: var(--radius); }
+.sf-sec > summary { border-radius: var(--radius); }
+.sf-sec[open] > summary { border-radius: var(--radius) var(--radius) 0 0; }
+.card, .stat { border-color: var(--grid); }
+.role-hero, .role-hero.slim { border-radius: var(--radius); }
+.role-hero.slim { margin: 0 0 12px; }
+
+th, td { border-bottom: 1px solid var(--grid); }
+.tablewrap table { font-size: 13px; }
+.tablewrap th { font-size: 12px; font-weight: 700; color: var(--sub); }
+.code { font-family: inherit; font-size: inherit; }
+
+/* 箱に入っていない表は、それだけで白い角丸の箱にする。外側の線は箱の線を使う */
+.tablewrap { background: #fff; border: 1px solid var(--grid); border-radius: var(--radius); margin: 0 0 16px; }
+.tablewrap > table { border-collapse: collapse; border-style: hidden; margin: 0; }
+.tablewrap > table:not(.edit) th, .tablewrap > table:not(.edit) td { border: 1px solid var(--grid); padding: 7px 8px; }
+/* 箱の中の表は、横の線だけ（ダッシュボードの「稼働状況」と同じ） */
+.card .tablewrap, .sheet .tablewrap, .manual .tablewrap { border: 0; border-radius: 0; margin: 0; }
+.card .tablewrap > table:not(.edit) th, .card .tablewrap > table:not(.edit) td { border-width: 0 0 1px; }
+/* 上位調整：1つの記録の中の行（タイトル・候補・主旨）は、見出しの列に線を引かず、中身の列は点線 */
+.tablewrap > table.upper-board tr.rec-next > td.label { border-top-style: hidden; }
+.tablewrap > table.upper-board tr.rec-first > td.label { border-bottom-style: hidden; }
+.tablewrap > table.upper-board tr.rec-next > td.value { border-top-style: dotted; }
+.tablewrap > table.upper-board tr.rec-first > td.value { border-bottom-style: dotted; }
+.tablewrap > table.apply-sheet:not(.edit) th:nth-child(n+7), .tablewrap > table.apply-sheet:not(.edit) td.num { padding-left: 2px; padding-right: 2px; }
+.tablewrap > table td.nw { white-space: nowrap; }
+.tablewrap > table.eg-list td.mail, .tablewrap > table.eg-list td.addr, .tablewrap > table.eg-list td.skills small { font-size: 13px; }
+.card .tablewrap > table:not(.edit) th, .card .tablewrap > table:not(.edit) td { padding-left: 4px; padding-right: 4px; }
+.findbar input, .findbar button { border-radius: 999px; }
+.findbar button { border: 1px solid var(--grid); background: #fff; color: var(--ink); font-family: inherit; font-weight: 700; cursor: pointer; }
+.tablewrap > table.eg-list tbody { border-bottom: 2px solid var(--grid); }
+.tablewrap > table tr.is-left > td { background: #f2f2f2; }

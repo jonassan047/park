@@ -145,7 +145,8 @@
   <div class="subtabs"><div class="wrap">@foreach($nav[$activeTab][1] as [$href, $label])<a href="{{ url($href) }}" class="{{ $isOn($href) ? 'on' : '' }}">{{ $label }}</a>@endforeach</div></div>
 @endif
 @endunless
-<main class="wrap {{ ($wide ?? false) ? 'wide' : '' }}">
+{{-- ログイン中の画面は、どれも同じ幅にそろえる（2026-12-01 画面の決まり） --}}
+<main class="wrap {{ (($wide ?? false) || ($u && !$print)) ? 'wide' : '' }}">
 @if($provMail && !$print && !$noPersonal)
   {{-- プロバイダーから返事が届いていて、まだ開いていないとき（開くと消える） --}}
   <div class="flash warn provmail">プロバイダーからメールが届きました。確認してください（{{ $provMail->n }} 件{{ (int) $provMail->n === 1 && $provMail->first_title ? '：'.$provMail->first_title : '' }}）
