@@ -13,7 +13,7 @@
 <div class="board-bar">
 <form method="get" action="{{ url('/ses') }}" class="board-filter"><input type="hidden" name="f" value="1">
 @foreach(['progress' => '進捗案件', 'ended' => '終了案件'] as $k => $t)<label><input type="checkbox" name="state[]" value="{{ $k }}" @checked(in_array($k, $state)) onchange="this.form.submit()"> {{ $t }}</label>@endforeach
-@foreach(['own' => '自社案件表示', 'group' => 'グループ案件表示'] as $k => $t)<label><input type="checkbox" name="owner[]" value="{{ $k }}" @checked(in_array($k, $owner)) onchange="this.form.submit()"> {{ $t }}</label>@endforeach
+@foreach(['own' => '自社案件', 'group' => 'グループ案件'] as $k => $t)<label><input type="checkbox" name="owner[]" value="{{ $k }}" @checked(in_array($k, $owner)) onchange="this.form.submit()"> {{ $t }}</label>@endforeach
 <noscript><button class="btn small">表示</button></noscript>
 </form>
 <a class="btn" href="{{ url('/cases/new') }}">案件を登録</a>

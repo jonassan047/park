@@ -62,11 +62,12 @@ class V0260CaseBoardTest extends TestCase
         $a = $this->ses('自社');
         $b = $this->ses('他社');
         for ($i = 0; $i < 11; $i++) $this->case_($a, "自社{$i}");
-        $this->case_($b, '他社の終了', 'closed');
+        $this->app_($this->case_($b, '他社の終了'), $b, 'won');
+        $this->case_($a, '受注なしで募集終了', 'closed'); // 受注が確定していないので進捗
 
-        $this->assertSame(12, $this->board($a)['total']);
-        $this->assertCount(2, $this->board($a, page: 2)['rows']);
-        $this->assertSame(11, $this->board($a, ['progress'])['total']);
+        $this->assertSame(13, $this->board($a)['total']);
+        $this->assertCount(3, $this->board($a, page: 2)['rows']);
+        $this->assertSame(12, $this->board($a, ['progress'])['total']);
         $this->assertSame(1, $this->board($a, owner: ['group'])['total']);
         $this->assertSame(0, $this->board($a, [])['total']);
         $this->assertSame(2, $this->board($a, page: 99)['page']);
