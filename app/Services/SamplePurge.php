@@ -18,7 +18,7 @@ class SamplePurge
     // 消す順番（外部キーのため、子の表から先に）。表 => 行を決める列
     const ORDER = [
         'ai_jobs' => 'id', 'follow_ups' => 'id', 'contracts' => 'id', 'invoices' => 'id', 'application_events' => 'id', 'interviews' => 'id',
-        'applications' => 'id', 'case_offers' => 'id', 'case_mails' => 'id', 'messages' => 'id',
+        'applications' => 'id', 'case_offers' => 'id', 'case_mail_replies' => 'id', 'case_mails' => 'id', 'messages' => 'id',
         'case_thread_posts' => 'id', 'case_threads' => 'id',
         'direct_mail_recipients' => 'id', 'direct_mails' => 'id',
         'engineer_skills' => 'id', 'engineer_skill_checks' => 'id', 'engineer_project_skills' => 'id', 'engineer_projects' => 'id', 'engineer_histories' => 'id', 'engineer_certs' => 'id', 'engineer_files' => 'id',
@@ -72,7 +72,7 @@ class SamplePurge
             'contracts' => $k, 'invoices' => $inv,
             'application_events' => DB::table('application_events')->whereIn('application_id', $a)->pluck('id')->all(),
             'interviews' => $iv, 'applications' => $a,
-            'case_offers' => $cs('case_offers'), 'case_mails' => $cs('case_mails'), 'messages' => $byEng('messages'),
+            'case_offers' => $cs('case_offers'), 'case_mail_replies' => $cs('case_mail_replies'), 'case_mails' => $cs('case_mails'), 'messages' => $byEng('messages'),
             'case_threads' => $thr, 'case_thread_posts' => DB::table('case_thread_posts')->whereIn('thread_id', $thr)->pluck('id')->all(),
             // 連絡メール：見本の人が送ったもの（宛先ごと消える）と、見本の人が受け取った分の宛先の行
             'direct_mails' => $dm,
@@ -187,7 +187,7 @@ class SamplePurge
                 DB::table('case_threads')->whereIn('engineer_id', $p['moveEngs'])->whereIn('ses_id', $from)->whereColumn('partner_ses_id', 'ses_id')->update(['partner_ses_id' => $moveTo]);
                 DB::table('users')->whereIn('id', $p['moveUsers'])->update(['ses_id' => $moveTo]);
                 DB::table('engineers')->whereIn('id', $p['moveEngs'])->update(['ses_id' => $moveTo]);
-                foreach (['applications', 'contracts', 'case_mails', 'case_threads'] as $t) DB::table($t)->whereIn('engineer_id', $p['moveEngs'])->whereIn('ses_id', $from)->update(['ses_id' => $moveTo]);
+                foreach (['applications', 'contracts', 'case_mails', 'case_mail_replies', 'case_threads'] as $t) DB::table($t)->whereIn('engineer_id', $p['moveEngs'])->whereIn('ses_id', $from)->update(['ses_id' => $moveTo]);
             }
             foreach (self::ORDER as $t => $key) {
                 foreach (array_chunk($p['del'][$t], 500) as $ids) DB::table($t)->whereIn($key, $ids)->delete();

@@ -110,9 +110,13 @@ class SesController extends Controller
 
     public function applications(Request $r)
     {
-        $list = DB::table('applications as a')->join('cases as c', 'c.id', '=', 'a.case_id')->join('engineers as e', 'e.id', '=', 'a.engineer_id')
-            ->where('a.ses_id', $r->user()->ses_id)->select('a.*', 'c.title', 'c.code as case_code', 'e.name as eg_name')->orderByDesc('a.updated_at')->get();
-        return view('ses.applications', ['list' => $list, 'funnel' => AdminController::funnel($r->user()->ses_id)]);
+        // 「エンジニア応募状況一覧」（2026-11-30 TEZZO の 261130_EG選考.xlsx）。チェックは、はじめは全部入り
+        $filtered = $r->query('f') === '1';
+        $state = $filtered ? array_values(array_intersect(['progress', 'ended'], (array) $r->query('state', []))) : ['progress', 'ended'];
+        return view('ses.applications', [
+            'board' => \App\Services\ApplyBoard::page($r->user(), $state, (int) $r->query('page', 1)),
+            'state' => $state, 'filtered' => $filtered,
+        ]);
     }
 
     public function contracts(Request $r)

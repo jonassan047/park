@@ -117,7 +117,8 @@ class ProviderMailController extends Controller
         abort_unless($c && CM::canSend($r->user(), $c), 403);
         // パートナー経由の分は、パートナーが提案を頼んだ人（handoff_at がある人）だけ、プロバイダーへ返せる（v0.17.0）
         abort_if($m->mode === \App\Services\CaseSearch::MODE_PARTNER && !$m->handoff_at, 403);
-        $pid = PR::draftFromCaseMail($id, $r->user());
+        // intent は「PV に問い合わせる」の question だけを受け付ける（ほかの値は無視）
+        $pid = PR::draftFromCaseMail($id, $r->user(), $r->input('intent') === 'question' ? 'question' : null);
         return $this->go("/provider-mails/$pid");
     }
 }

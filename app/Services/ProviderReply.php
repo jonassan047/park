@@ -159,14 +159,15 @@ class ProviderReply
     }
 
     // 案内メールの行から作る（受信メールが無いとき。返事のリンクで「応募したい」が来た・電話で聞いた、など）。同じ案内メールの下書きがあれば、それを返す
-    public static function draftFromCaseMail(int $caseMailId, $u): int
+    // $intent：新しく作るときの意向（PV への問い合わせは 'question'）。無ければ案内メールの返事から
+    public static function draftFromCaseMail(int $caseMailId, $u, ?string $intent = null): int
     {
         $cm = DB::table('case_mails')->find($caseMailId);
         $existing = DB::table('provider_mails')->where('case_mail_id', $caseMailId)->where('status', 'draft')->orderBy('id')->value('id');
         if ($existing) return (int) $existing;
         $case = DB::table('cases')->find($cm->case_id);
         $e = DB::table('engineers')->find($cm->engineer_id);
-        $reply = self::intentOf($cm);
+        $reply = $intent !== null && isset(self::INTENTS[$intent]) ? $intent : self::intentOf($cm);
         $text = self::compose($case, self::providerOf($case), self::sesName((int) $u->ses_id), $e, $reply, '');
         return (int) DB::table('provider_mails')->insertGetId(self::row($case, (int) $u->ses_id, $e, $cm, null, $reply, $text, (int) $u->id));
     }
@@ -282,7 +283,7 @@ class ProviderReply
 
             // 案内メールの返事と結果
             if ($pm->case_mail_id && ($cm = DB::table('case_mails')->find($pm->case_mail_id))) {
-                if ($cm->reply === 'none') CaseMail::reply((int) $cm->case_id, (int) $cm->engineer_id, $pm->reply, null, 'ses');
+                if ($cm->reply === 'none') CaseMail::reply((int) $cm->case_id, (int) $cm->engineer_id, $pm->reply, null, 'ses', (int) $u->id);
                 if ($pm->reply === 'interested' && !$cm->result) {
                     DB::table('case_mails')->where('id', $cm->id)->update(['result' => 'pending', 'result_by' => $u->id, 'result_at' => $now]);
                 }

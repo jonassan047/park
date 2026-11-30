@@ -28,6 +28,7 @@ class DirectMerge
         'case_threads' => ['ses_id', 'partner_ses_id'],
         'cases' => ['source_ses_id'],     // 直属のものと、受注 SES が空のもの
         'case_mails' => ['ses_id'],
+        'case_mail_replies' => ['ses_id'],
         'case_searches' => ['ses_id'],
         'direct_mails' => ['from_ses_id'],
     ];

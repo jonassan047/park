@@ -1,3 +1,243 @@
+# PLAN v0.27.0：SES・担当者の「エンジニア応募状況一覧」（/ses/applications の作り直し）
+
+TEZZO の依頼（2026-11-30「SESの選考・応募画面はこの形で」＋ 261130_EG選考.xlsx のシート「EG応募選定」）を、park-implementer がそのまま作れる形にした計画。この下に、前の計画（v0.23.0）をそのまま残している。
+
+- プレーヤーは 4 つ：**管理者・PARK窓口担当者・一般担当者・エンジニア**。この画面を開けるのは PARK窓口担当者と一般担当者（`role:ses`。担当者を兼ねる管理者は担当者の立場のとき）。2 人の見え方・できることは同じ（違いは今の権限の決まりのまま）。管理者の `/admin/applications` は変えない。エンジニアは今どおり開けない（ルートで 403）。
+- 外部のライブラリは足さない。名前・メール・合言葉はこのファイルにもテストにも書かない（テストは架空の名前、`@park.example`）。
+- commit・push・公開版への反映（migrate を含む。今回は表 1 つの追加と、今ある返事の写し）は Leo。**メールの送信・データの削除はしない**。
+
+## 0. コードで確かめた今の形
+
+- 今の画面：`SesController::applications`（111 行）が `applications` を `a.ses_id = 自社` で並べ、`ses/applications.blade.php` が「貴社の応募 → 成約」の図（`x-funnel`、`AdminController::funnel($sesId)`）と平らな表を出す。帯「選考・応募情報」は `layouts/app.blade.php` 178 行の `$bands`。メニューは 23 行 `['選考・応募', [['/ses/applications', '応募・選考一覧']]]`。題の行は企業の `id_title`（169 行）。
+- この一覧に頼っている所：`list_url('applications')`（helpers.php 505 行。応募の詳細の「応募・選考の一覧に戻る」、題の行の［戻る］の戻り先）、`layouts/app.blade.php` 53 行（`/applications`・`/interviews` のタブの当たり）。どちらも URL だけなので、作り直しても壊れない。図（funnel）は SES ではここだけ。管理者のダッシュボード・レポートは `AdminController::funnel()` を使い続ける（関数は消さない）。テストは `EmptyStateTest` 208 行・`ParkTest` 93 行が 200 を見ているだけ。
+- エンジニアの返事：`case_mails.reply`（`none`／`interested` 応募したい／`question` 質問あり／`declined` 見送り）・`reply_note`・`reply_via`（`ses`／`app`／`link`）・`replied_at`。書くのは `CaseMail::reply()`（188 行）だけで、**案件×エンジニアの全行を上書きする（履歴は残らない）**。呼ぶ所は 5 つ：`CaseController::apply`（310）・`decline`（321）、`CaseMailController::reply`（94）・`submitted`（142）、`ReplyController`（54。メールのリンク）、`ProviderReply::send`（285）。
+- プロバイダー（PV）への返信：`provider_mails`（`reply` は interested／question／declined、`status` は draft／sent／discarded）。`POST /case-mails/{id}/provider-draft`（`ProviderMailController::fromCaseMail`。受注 SES の担当者だけ。partner の行は `handoff_at` があるときだけ）で下書きを作り（同じ案内メールの下書きがあればそれを開く）、`/provider-mails/{id}` で直して送る。意向 `question` の文は「条件について、確認したいことがあります」→ **PV への問い合わせは、この仕組みで足りる**（足りないのは「意向を question にして作る」入口だけ）。送ると、`interested` なら `case_mails.result='pending'` が付く（ProviderReply 286 行）。送っても `applications` はできない。
+- 応募（AP）：`Workflow::apply`。案内メールの行の［応募する］`POST /case-mails/{id}/submitted` は AP を作って `submitted` にする（PV へまだ送っていなくても）。応募の詳細は「応募を確定させる」（PV への返信）を送るまで面談などを出さない（`pipeline/application` 4 行 `$confirmed`）。→ **AP の状態だけでは「PV へ出したか」は分からない**。案内メールのある人は `provider_mails` の送信で見る。
+- パートナー（`case_mails.mode='partner'`、`ses_id`＝案内した自社）：返事の記録・［受注 SES に提案を頼む］（`handoff_at`）・最後の結果（`outcome`）は `PartnerTrack`。PV とのやり取りは受注 SES がする。パートナーの人には AP は通常できない。受注 SES が PV へ送ると `result` が付く。
+- やり取り：`/cases/{id}/threads/{eid}`。エンジニアの所属の企業は読める（相手が受注 SES のときは読むだけ）。書き始められるのは `CaseThread::canStart`。
+- 所属の変更：`Affiliation`。選考中の応募があると移せない。応募・契約・案内メールの記録は「そのときの会社の事実」として書き換えない。案内メールの操作の権限は「エンジニアの今の所属」で見る（`CaseMailController::ownEngineer`）。
+- ダッシュボードの案件一覧：`CaseBoard`（10 件ずつ、`f=1&state[]=progress|ended`、終了＝どこかの受注があるか `status` が filled／closed）。
+- DemoReset（`park:demo-reset`）は案件×エンジニアの `case_mails`・`provider_mails` などを消す。新しい表は消す対象に入っていない（足す。3.6）。
+- 版：`config/park.php` は `v0.26.3`。
+
+## 1. 仮定（仮置き。Leo の判断で変えてよい）
+
+- K1 **言葉の対応**：応募依頼＝`reply='interested'`、問合せ＝`'question'`、見送り＝`'declined'`（と、PV へ出す前の AP の見送り・辞退）。この画面だけの呼び名にし、`CaseMail::REPLIES`（ほかの画面・テストが使う）は変えない。
+- K2 **1 人の状態は 1 つ**。次の順で最初に当たったもの：
+  1. **応募**：PV へ出した。＝その案件×エンジニアの `provider_mails` に `reply='interested'` かつ `status='sent'` がある、または案内メールの行に `result` か `outcome` がある（パートナーの行は受注 SES が送った印）、または案内メールの無い AP が `CaseBoard::SENT` に達した（古いデータ）。
+  2. **見送り**：AP が `rejected`／`withdrawn` で、1 に当たらない（PV へ出す前の見送り・辞退）。
+  3. **応募作成**：AP がある（1・2 に当たらない）、または `provider_mails` に `reply='interested'` の `draft` がある、またはパートナーの行で `handoff_at` がある。
+  4. 返事で決める：`declined`→**見送り**、`question`→**問合せ**、`interested`→**応募依頼**。
+  5. 返事なし（`none`）で AP も無い人は**出さない**（行にも件数にも入れない）。
+  - レビューで追加：生きている AP（`rejected`／`withdrawn` 以外）が無く `reply='declined'` の人は、3 より先に**見送り**（受注 SES には下書きがあれば［下書きを開く］も出す）。AP や events が `submitted` より先（書類通過以上）なら、案内メールの有無にかかわらず**応募**。`submitted` だけで応募と見るのは、その企業が見る案内メールが無いとき。
+- K3 **件数**（自社のエンジニアだけ）：検討＝応募依頼＋問合せ＋応募作成、見送＝見送り、応募＝応募、提案＝検討＋見送＋応募（＝並ぶ人数）。Excel の 1 行目の見本（提案 2・検討 1 で 3 人）は数が合わないので、Leo の読み取りの式に従う。PV に出した後に先方で見送り・辞退になった人は「応募」のまま（進み具合の欄に「見送り」）。ダッシュボードの「見送」は AP だけを数えるので、数が違ってよい（数える物が違う）。
+- K4 **案件受信日**＝`cases.created_at`、**返信期日**＝`cases.deadline`（空なら空欄）、**案件始動日**＝`cases.start_date`、**必須項目**＝`skill_items($c->required_skills)` を「、」でつなぐ。並びは `cases.id` の大きい順、10 件ずつ。
+- K5 **進捗案件／終了案件**は `CaseBoard` と同じ決め方（終了＝どこかの企業の受注 `applications.status='won'` があるか、`cases.status` が filled／closed）。はじめは両方に印。自社案件／グループ案件の選択は Excel に無いので作らない。
+- K6 **どの人が自社か**：
+  - 案内メールの行：エンジニアの**今の所属**が自社で、かつ（`case_mails.ses_id` が自社、`ses_id` が空、または `route='group'`）。前の所属の企業が送った自社ルートの案内は出さない。
+  - AP の行：`applications.ses_id` が自社（今と同じ。移った人の過去の応募は、応募したときの企業に残る）。
+  - 同じ案件×エンジニアの行は 1 つにまとめる（案内メールは自社が送った新しい 1 通を先に、無ければ新しい 1 通）。
+- K7 **エンジニアの行の配置**（Excel の形）：ID の列は空（字下げ）、案件の列（4 列分）に `<x-code>`（EG-）＋氏名（`/engineers/{id}` へのリンク）＋状態の札、必須項目の列に「問合せ履歴」、残りの 7 列（案件受信日〜応募）をまとめて**次の操作**のボタンを置く（Excel に操作の場所が無いため。仮置き）。エンジニアの行の並びは EG- の順（`sort_reg`）。退会済み・停止中の人も記録として出し、名前の後ろに `engineer_state()` が「退会済み」「停止中」のときだけ小さく添える。
+- K8 「応募作成」に、本人が PARK の画面で応募して AP ができた人も入る（AP はあるが PV へはまだ）。操作は［応募を開く］（応募の詳細の「応募を確定させる」へ）。
+- K9 PV へ送ったあと AP が無い人（PV への返信を先に送った人）には［選考の記録を始める］（今の `POST /case-mails/{id}/submitted`）を出す。PV へ送るときに AP を自動で作ることは、今回はしない（流れが変わるため）。
+- K10 **パートナー（自社が受注 SES でない案件で、自社から案内した人）の PV への問い合わせは作らない**。PV とやり取りするのは受注 SES で、SES から他社の担当者へ送る道（連絡メールは SES → エンジニアだけ）も無いため。行には「プロバイダーへの問い合わせは受注 SES が行います。［受注 SES に提案を頼む］のひとことに書けます。」と出す。必要なら次の版で検討。
+- K11 「表の見方」は、ダッシュボードと同じ折りたたみ（`<details class="board-help">`）。今の「貴社の応募 → 成約」の図と平らな応募一覧はやめる（Excel に無いため）。
+- K12 帯は「エンジニア応募状況一覧」。メニューの SES の項目名とブラウザのタブの名前も「エンジニア応募状況一覧」にそろえる（題の行は今どおり企業の ID と名前）。管理者の帯・メニューは「選考・応募情報」「応募・選考一覧」のまま。
+- K13 「緑の写真の帯」は今の `role-hero slim`（`img/hero.jpg`）と同じ部品。新しい画像は足さない。
+
+## 2. 受け入れ条件（AC）
+
+### A 画面の形
+- A1 SES・担当者が `/ses/applications` を開くと、題の行（企業の ID と名前）の下に帯「エンジニア応募状況一覧」が 1 つ出る。「選考・応募情報」は出ない。メニューの項目も「エンジニア応募状況一覧」。
+- A2 帯の下に、赤字・太字の行で［□進捗案件　□終了案件］のチェック（`f=1&state[]=…`。変えると送る。JS なしは［表示］ボタン）。はじめは両方に印。両方外すと 0 件。
+- A3 表の見出しは「ID｜案件（4 列分）｜必須項目｜案件受信日｜返信期日｜案件始動日｜提案｜検討｜見送｜応募」。
+- A4 案件の行：`<x-code>`（CA-）、案件名（`/cases/{id}` へのリンク）、必須項目、3 つの日付（`fmt_date`）、4 つの件数（K3）。
+- A5 案件の行の下に、その案件の自社のエンジニアの行が字下げで並ぶ（K7）。状態の札は 応募依頼・問合せ・応募作成・応募・見送り のどれか。
+- A6 「応募」の人は、AP があれば `<x-code>`（AP-）を `/applications/{id}` へのリンクで出し、進み具合（`badge('appStatus', …)`：書類提出・書類通過・面談調整・面談済み・成約・見送り・辞退）を添える。案内メールの行に PV の結果（`CaseResult::RESULTS`：結果待ち・合格・不合格）や最後の結果（`PartnerTrack::OUTCOMES`）があれば、それも添える。
+- A7 案件は新しい順に 10 件ずつ。11 件目からは下のページ送り（ダッシュボードと同じ形、選んだチェックを保つ）。下に「全 n 件（10件ずつ）」。
+- A8 当てはまる案件が無いときは、表の中に「貴社のエンジニアの返事・応募がある案件は、まだありません。」。
+- A9 表の下に折りたたみ「表の見方」（中身は 3.4）。「貴社の応募 → 成約」の図と平らな応募一覧は出ない。
+
+### B 誰が出るか・出さないもの
+- B1 出る案件は、自社のエンジニアに返事（`none` 以外）か AP がある案件だけ（K6）。返事なしの人は出ない。下書きの案件は、自社のもの以外は出ない（`CaseBoard` と同じ条件）。
+- B2 **他社のエンジニアの氏名・イニシャル・EG-・企業名は、この画面のどこにも出ない**。件数も自社のエンジニアだけで数える（他社の数は出さない）。
+- B3 金額（`cases.price`・`case_mails.price_text`・`applications.proposed_price`）とプロバイダーの名前・メールは、この画面に出さない。
+- B4 エンジニアが A 社から B 社へ移ったとき：A 社の案内メールだけの行は、A 社にも B 社にも出ない。A 社のときの AP は A 社に出て、B 社には出ない。B 社に移ってから B 社が送った案内の返事は B 社に出る。
+- B5 管理者の `/admin/applications` は今と同じ（帯・メニュー・中身）。エンジニアは `/ses/applications` を開けない（403）。
+
+### C 次の操作（行から今の仕組みへ）
+- C1 操作できるのは、今の権限の決まりと同じ人だけ（下の表の「出す条件」）。条件に合わない行には、ボタンを出さず短い文だけ出す。サーバー側の権限は今のまま（画面で隠すだけに頼らない）。
+- C2 状態ごとのボタン：
+
+| 状態 | 自社が受注 SES の案件（`CaseMail::canSend` かつ今の所属が自社） | 自社がパートナーとして案内した人（`PartnerTrack::canTrack`） | それ以外（他社が受注 SES の案件で、本人が PARK から返事・応募した人） |
+|---|---|---|---|
+| 応募依頼 | ［提案メールを作る］＝`POST /case-mails/{id}/provider-draft`（意向 interested。今の下書きがあれば開く）／［PVに問い合わせる］＝同じ URL に `intent=question`（3.3）／［やり取り］（EG への問い合わせ。C4） | ［受注 SES に提案を頼む］＝`POST /case-mails/{id}/handoff`（ひとこと任意、`募集中`だけ）／［やり取り］ | ［案件を開く］のみ（「返事は本人が PARK の画面で行います。」） |
+| 問合せ | ［PVに問い合わせる］（`intent=question`）／［やり取り］／返事の選択（応募依頼・見送り・問合せ＋要点、［記録］＝`POST /case-mails/{id}/reply` に `back=apps`） | ［やり取り］／返事の選択（同じ）／K10 の文 | ［やり取り］（見えるときだけ）／［案件を開く］ |
+| 応募作成 | AP があれば［応募を開く］（`/applications/{id}`）。PV への下書きがあれば［下書きを開く］（`/provider-mails/{id}`） | 「受注 SES に提案を頼みました（日付）」の文と［案件を開く］（`/cases/{id}#partner-mails`） | AP があれば［応募を開く］ |
+| 応募 | AP があれば［応募を開く］。無ければ［選考の記録を始める］＝`POST /case-mails/{id}/submitted`（K9）。PV へ送ったメールは［送ったメール］（`/provider-mails/{id}`） | 最後の結果が未記録なら［案件を開く］（`#partner-mails` で記録） | AP があれば［応募を開く］ |
+| 見送り | 理由と「本人／担当者」（C5）。返事の選択（見送りを取り消して応募依頼・問合せに戻せる。今の［記録］と同じ） | 同じ | 理由と「本人／担当者」だけ |
+
+- C3 返事の選択（`/case-mails/{id}/reply`）を一覧から送ったとき（`back=apps`）は、記録のあと `/ses/applications`（今のチェックとページを保つ）へ戻り、「返事を記録しました。」が出る。`back` が無いときは今どおり案件の画面へ戻る。［受注 SES に提案を頼む］も `back=apps` で同じ。
+- C4 ［やり取り］は、その案件×エンジニアのやり取りが自社に見えるとき（`CaseThread::threadsFor($u, …)` が 1 本以上）か、自社が書き始められるとき（`CaseThread::canStart`）だけ出す。
+- C5 見送りの理由と誰が：案内メールの返事なら `reply_note`（空なら「理由の記録なし」）、`reply_via` が `app`・`link` なら「本人」、`ses` なら「担当者」。AP の見送り（`rejected`）は `reject_reason`＋`reject_note`・「担当者」、辞退（`withdrawn`）はその出来事の `note`・出来事を記録した人が `eg` なら「本人」、それ以外は「担当者」。
+
+### D 問合せの履歴
+- D1 返事を記録するたびに、新しい表 `case_mail_replies` に 1 行足す（上書きしない。3.2）。返事と要点が前と同じなら足さない（［応募する］などで同じ値を書き直しても増えない）。
+- D2 migrate したとき、今ある返事（`reply` が `none` 以外）を 1 件ずつ写しておく（案件×エンジニアごとに 1 行、`replied_at` の日時で）。
+- D3 エンジニアの行の「問合せ履歴」（必須項目の列）：履歴の中に `question` が 1 件でもある、PV への問い合わせ（`provider_mails.reply='question'`）がある、またはやり取りが見える人に出る。押すと開く折りたたみで、新しい順に「日時・返事（応募依頼／問合せ／見送り）・要点・本人／担当者」、PV への問い合わせ（下書き／送信済みと日付。受注 SES の人だけ `/provider-mails/{id}` へのリンク）、やり取りの発言の件数と［やり取り］のリンクを出す。やり取りの本文はここに出さない。
+- D4 DemoReset は、その案件×エンジニアの `case_mail_replies` も、バックアップに入れてから消す（件数の表示にも出す）。
+
+### E 全体
+- E1 フッターの版が v0.27.0。
+- E2 `php artisan test` が全部通る。
+- E3 SES 向けマニュアル（`resources/manuals/ses.md`・`ses-steps.md`）が新しい画面に合っている（5 章）。
+
+## 3. 仕様
+
+### 3.1 新しい Service `app/Services/ApplyBoard.php`
+
+```php
+class ApplyBoard {
+    const PER_PAGE = 10;
+    const LABELS = ['request' => '応募依頼', 'question' => '問合せ', 'drafting' => '応募作成', 'applied' => '応募', 'declined' => '見送り'];
+    public static function page($u, array $state, int $page): array; // ['rows' => 案件の行, 'total', 'page', 'pages']
+}
+```
+
+- 手順：
+  1. 自社のエンジニアの案内メールの行（K6）を、`reply != 'none'` で読む（`case_mails` × `engineers`）。自社の AP（`applications.ses_id = 自社`）を読む。両方の `case_id` を集める。
+  2. その案件を `cases` から読み、下書きの条件（`status != 'draft'` か `source_ses_id = 自社`）と K5 の進捗／終了で絞り、`id` の大きい順。終了の判定は `CaseBoard` と同じ式を使う（`CaseBoard` に `public static function ended(object $c, $won): bool` を切り出して両方から呼ぶ。`CaseBoard` の結果は変えない）。
+  3. 10 件ずつに切り、そのページの案件だけ、エンジニアごとに `provider_mails`（`case_id`・`engineer_id`）、`application_events`、`case_mail_replies`、見えるやり取りを読み、K2 で状態を決める。`K3` の件数を案件の行に付ける。
+  4. 案件の行：`id, code, title, required_skills, created_at, deadline, start_date, status, source_ses_id, ended, n_total, n_review, n_skip, n_applied, egs`。エンジニアの行：`engineer_id, eg_code, eg_name, eg_state（退会済み・停止中のときだけ）, state, cm（代表の案内メールの行。無ければ null）, app（AP。無ければ null）, pm_draft, pm_sent, pm_questions, reason, by（本人／担当者）, history, thread_n, can_thread, can_act（'source'|'partner'|null）`。
+- 他社のエンジニアは 1 の段階で読まない（`engineers.ses_id = 自社` と `applications.ses_id = 自社` の条件を SQL に入れる）。ビューでの出し分けに頼らない。
+- 金額の列は select しない。
+
+### 3.2 返事の履歴（migrate と `CaseMail::reply`）
+
+- migrate `2026_11_30_000001_case_mail_replies.php`（足すだけ）：
+  - `case_mail_replies`：`id`、`case_id`（index）、`engineer_id`（index）、`case_mail_id` nullable、`reply` string(12)、`note` text nullable、`via` string(10) nullable、`user_id` nullable、`created_at` dateTime。外部キーは付けない（`provider_mails` と同じく、記録を残すため）。
+  - 写し（D2）：`case_mails` を `case_id, engineer_id` ごとに新しい 1 行（`id` の最大）で、`reply != 'none'` のものを `created_at = replied_at`（空なら `sent_at`）で入れる。`user_id` は空。
+  - down は表を落とす。
+- `CaseMail::reply(int $caseId, int $engineerId, string $reply, ?string $note, string $via, ?int $by = null)`：今の update のあと、更新した行があり、その案件×エンジニアの `case_mail_replies` の最新の `reply`・`note` と違うとき（最新が無いときも）、1 行足す（`case_mail_id` はその案件×エンジニアの新しい案内メールの `id`）。呼ぶ 5 か所のうち、ログインした人がいる所は `$by` に `$r->user()->id` を渡す（`ReplyController` は空）。
+- 一覧の「本人／担当者」は `via` で決める（`app`・`link`＝本人、`ses`＝担当者）。
+
+### 3.3 PV への問い合わせの入口
+
+- `ProviderMailController::fromCaseMail`：`$r->input('intent')` が `question` のとき（ほかの値は無視）、`ProviderReply::draftFromCaseMail($id, $u, 'question')` を呼ぶ。
+- `ProviderReply::draftFromCaseMail(int $caseMailId, $u, ?string $intent = null)`：
+  - 同じ案内メールの下書きがあれば、今どおりそれを返す（意向は変えない。下書きの画面で選び直せる）。
+  - 新しく作るときは、`$intent` が `INTENTS` にあればそれ、無ければ今の `intentOf($cm)`。
+- 送ったあとの動き（`question` は `result` を付けない、返事が `none` なら返事を記録する）は今のまま。
+- 権限は今のまま（受注 SES の担当者だけ。partner の行は `handoff_at` があるときだけ）。
+
+### 3.4 画面 `ses/applications.blade.php`・`SesController::applications`
+
+- コントローラー：`$filtered = $r->query('f') === '1'`、`$state` はダッシュボードと同じ読み方。`view('ses.applications', ['board' => ApplyBoard::page($r->user(), $state, (int) $r->query('page', 1)), 'state' => $state, 'filtered' => $filtered])`。`funnel` は渡さない。
+- `@extends('layouts.app', ['title' => 'エンジニア応募状況一覧', 'wide' => true])`。
+- レイアウト：`$bands['/ses/applications'] = 'エンジニア応募状況一覧'`、メニュー 23 行の SES の項目名を「エンジニア応募状況一覧」。
+- 選択の行：`<form class="board-filter apply-filter">`、文字は赤・太字（CSS `.apply-filter label { color: var(--bad, #c00); font-weight: bold; }` 程度。今の色の変数があればそれを使う）。
+- 表：`<table class="case-board apply-board">`。案件の行は `<tr class="apply-case">`、案件名のセルは `colspan="4"`。エンジニアの行は `<tr class="apply-eg">`、1 列目は空、2 列目 `colspan="4"` の中に `padding-left` で字下げした EG- と氏名と札、3 列目に問合せ履歴の `<details>`、4 列目 `colspan="7"` に次の操作。見出しの列数は 13（ID 1・案件 4・必須項目 1・日付 3・件数 4）。
+- 状態の札：`<span class="badge …">`（応募依頼・問合せ・応募作成＝通常、応募＝ok、見送り＝muted 程度。今の `.badge` の種類から選ぶ）。
+- 返事の選択（C2）：`<form method="post" action="/case-mails/{id}/reply" class="inline">` に `reply`（interested 応募依頼／question 問合せ／declined 見送り）・`note`・`back=apps`・今の `state[]`・`page` を hidden。
+- 「表の見方」（`<details class="board-help"><summary>表の見方</summary>`）：
+  - エンジニアからの返事は 3 種類です。
+  - 応募依頼：担当者がプロバイダーへの提出を検討します。疑問があればプロバイダー・エンジニアに問い合わせ、よければ［提案メールを作る］で提案のメールを作って送ります。
+  - 問合せ：担当者かプロバイダーへ問い合わせます。答えが出たら、応募依頼か見送りを選んで［記録］します。問い合わせの中身は「問合せ履歴」に残ります。
+  - 見送り：本人か担当者が見送りました。理由も出ます。
+  - 応募作成：応募（またはプロバイダーへの提案のメール）を作っていて、まだ送っていない人です。応募：プロバイダーへ出した人で、その後の進み具合も出ます。
+  - 提案：並んでいる貴社のエンジニアの数（検討＋見送＋応募）。検討：応募依頼・問合せ・応募作成の数。見送：見送りの数。応募：プロバイダーへ出した数。返事の無いエンジニアは数えません。
+  - ほかの企業のエンジニアは出ません。
+
+### 3.5 戻り先（C3）
+
+- `CaseMailController::reply`・`handoff`：`$r->input('back') === 'apps'` で、使う人が `role=ses` のとき、`/ses/applications?` ＋（`f=1`・`state[]`・`page` を、許した値だけ組み直して）へ戻す。それ以外は今どおり。
+
+### 3.6 DemoReset
+
+- `$plan` に `'case_mail_replies' => DB::table('case_mail_replies')->where('case_id', …)->where('engineer_id', …)->pluck('id')->all()` を足し、消す順の配列の `case_mails` の前に入れる（バックアップは今の仕組みで入る）。
+
+### 3.7 プレーヤーごと
+
+| | 管理者 | PARK窓口担当者 | 一般担当者 | エンジニア |
+|---|---|---|---|---|
+| `/ses/applications` | 開けない（今どおり。担当者を兼ねるときは担当者の立場で） | 開ける・C2 の操作 | 開ける・C2 の操作（窓口と同じ） | 開けない（403） |
+| 返事の履歴 | 増える記録（画面は今のまま） | 一覧で見る | 一覧で見る | 自分の返事が記録される（画面は今のまま） |
+| PV への問い合わせ | 下書き・送信は読むだけ（今どおり） | 受注 SES のとき作れる | 同じ | 出ない |
+| `/admin/applications` | 今のまま | — | — | — |
+
+## 4. 警告（グループ全体に効く変更）
+
+- W1 公開版で migrate すると、**全企業の今ある返事が `case_mail_replies` に 1 件ずつ写る**（足すだけ。消す・書き換えるものは無い）。
+- W2 SES・担当者の「選考・応募」画面が、全企業で一斉に新しい形になる。今の「貴社の応募 → 成約」の図と平らな応募一覧は無くなる（K11。管理者の画面とダッシュボードの数は変わらない）。応募の詳細へは、各エンジニアの行の［応募を開く］から行く。
+- W3 他社に情報が見えるようになる変更は無い（B2・B3 をテストで確かめる）。
+
+## 5. テスト（新規 `tests/Feature/V0270ApplyBoardTest.php`）
+
+架空の企業 A（自社・受注 SES）・B（他社）、案件、エンジニアを DB に直接作る（`V0260CaseBoardTest` の作り方）。画面は A の PARK窓口担当者と一般担当者で開く。
+
+| AC | 立場と手順 | 確かめること |
+|---|---|---|
+| A1・A3・A9 | A の窓口で `/ses/applications` | 200。「エンジニア応募状況一覧」が出て「選考・応募情報」「貴社の応募」が出ない。見出しの 10 語が出る。「表の見方」が出る |
+| A1・B5 | 管理者で `/admin/applications`、エンジニアで `/ses/applications` | 管理者は今の帯「選考・応募情報」のまま。エンジニアは 403 |
+| A4・A5・K2・K3 | A の自社エンジニア 3 人に案件 X の案内メール（interested・question・AP あり未送信）、案件 Y に（question・declined）、返事なしの 1 人 | X の件数が 提案 3・検討 3・見送 0・応募 0、Y が 2・1・1・0。札が 応募依頼・問合せ・応募作成・見送り。返事なしの人の氏名が出ない |
+| A6・K2 | X の 1 人に `provider_mails`（interested・sent）と AP（`doc_passed`） | 札「応募」、AP- のリンク、「書類通過」。応募の件数 1 |
+| K2 | AP を `rejected`（PV に出す前）／送信のあとに `rejected` | 前者は見送り、後者は応募のまま（進み具合「見送り」） |
+| A2・K5 | 受注のある案件と募集中の案件、`?f=1&state[]=progress`／`ended`／なし | 進捗だけ・終了だけ・0 件 |
+| A7 | 返事のある案件を 11 件 | 1 ページ目 10 件、`page=2` に 1 件、「全11件」 |
+| A8 | 返事も AP も無い企業 | 「貴社のエンジニアの返事・応募がある案件は、まだありません。」 |
+| B2 | 同じ案件に B のエンジニア（氏名・イニシャル・EG- を決めておく）の返事と AP | A の画面に B の氏名・イニシャル・EG-・企業名が出ない。件数に入らない |
+| B3 | 案件の `price`、案内メールの `price_text`、AP の `proposed_price` に目立つ数字 | 画面にその数字が出ない |
+| B4 | A のエンジニアに A が案内（返事あり）→ B へ所属を変える。別の案件で A のとき AP | A の画面に案内だけの行が無く、AP の行はある。B の画面にはどちらも無い |
+| C2 | 受注 SES の窓口の画面 | 応募依頼の行に `/case-mails/{id}/provider-draft` の form と `intent` が question の form。問合せの行に `/reply` の form（`back=apps`） |
+| C2 | B（パートナー）が自社のエンジニアに `mode=partner` で案内し interested | B の画面にその行と `/handoff` の form。PV へ問い合わせのボタンは無く、K10 の文 |
+| C2 | 他社が受注の案件で、自社のエンジニアが PARK で返事しただけ | 操作のボタンが無く、「返事は本人が PARK の画面で行います。」 |
+| C3 | `POST /case-mails/{id}/reply`（`reply=interested`・`back=apps`・`f=1`・`state[]=progress`） | `/ses/applications?f=1&state%5B0%5D=progress` へ戻る。`back` なしなら今どおり `/cases/{id}#mails` |
+| C3 | 一般担当者で同じ操作 | 窓口と同じく通る（権限は今のまま。他社のエンジニアの行は 403） |
+| 3.3 | 受注 SES の担当者で `POST /case-mails/{id}/provider-draft`（`intent=question`） | `provider_mails.reply='question'` の draft ができ、`/provider-mails/{id}` へ。下書きがすでにあれば新しく作らない。他社・partner で `handoff_at` なしは 403 |
+| C5 | 本人がリンクで見送り（`reply_via=link`）／担当者が記録 | 「本人」／「担当者」と理由 |
+| D1 | `/reply` を question→question（同じ要点）→interested の順に 3 回 | `case_mail_replies` が 2 行。`/case-mails/{id}/submitted` のあとも増えない（interested・同じ要点） |
+| D2 | migrate の写し（テストでは、表を空にして migrate の写しの関数を呼ぶか、写しの SQL を共通の関数にして呼ぶ） | 返事のある案件×エンジニアごとに 1 行、`none` は写らない |
+| D3 | question の履歴がある人 | 「問合せ履歴」の `<details>` に日時・「問合せ」・要点。やり取りの本文は出ない |
+| D4 | `park:demo-reset` を `--yes` なしで | 件数の表に `case_mail_replies` が出る（`--yes` で消え、バックアップの JSON に入る） |
+| E1 | どこかの画面 | `v0.27.0` |
+
+- 今のテスト：`EmptyStateTest` 208 行・`ParkTest` 93 行（200 のまま通るはず）。`CaseMail::reply` の引数を足すので、呼ぶ所のテスト（返事の記録・リンクの返事・PV への送信）が通ることを確かめる。
+
+## 5'. マニュアル（`resources/manuals/`）
+
+- `ses.md` の「6. 選考の状況」（297〜301 行）：「エンジニア応募状況一覧」の説明に書き直す（チェック、表の列、件数の意味、5 つの状態、行の操作、問合せ履歴、ほかの企業のエンジニアは出ないこと）。「応募・選考」の画面という言い方を直す。
+- `ses.md` 183・224 行あたり：返事の記録は、案件の画面に加えて、エンジニア応募状況一覧の行からもできる、と 1 文。PV への問い合わせ（［PVに問い合わせる］で意向「条件について確認したいことがあります」の下書き）を 258〜259 行の節に 1 文。
+- `ses-steps.md`：133・137 行の「「応募・選考」で…」を「「エンジニア応募状況一覧」で…」に。4-3・4-4 の手順に、一覧からの操作（［提案メールを作る］［PVに問い合わせる］［記録］）を短く足す。
+- 管理者・エンジニア向けは変えない（管理者の画面は同じ。エンジニアの画面も同じ）。`04_Manuals` の写しは Leo。
+
+## 6. 作業の手順（段階ごとにテストを通して commit）
+
+**段階 1 返事の履歴**
+1. migrate `2026_11_30_000001_case_mail_replies.php`（表と写し。写しは関数にしてテストから呼べるように）。
+2. `CaseMail::reply` に `$by` と履歴の 1 行（3.2）。呼ぶ 5 か所に `$by`。
+3. DemoReset に `case_mail_replies`（3.6）。
+4. テスト D1・D2・D4。
+
+**段階 2 PV への問い合わせの入口**
+5. `ProviderReply::draftFromCaseMail` の `$intent`、`fromCaseMail` の `intent`（3.3）。
+6. `CaseMailController::reply`・`handoff` の `back=apps`（3.5）。
+7. テスト 3.3・C3。
+
+**段階 3 一覧**
+8. `CaseBoard::ended()` を切り出す（`V0260CaseBoardTest` が通ることを確かめる）。
+9. `ApplyBoard`（3.1）。
+10. `SesController::applications`・`ses/applications.blade.php`・レイアウトの帯とメニュー・CSS（3.4）。
+11. テスト A・B・C・K2。
+
+**段階 4 仕上げ**
+12. マニュアル（5'）。
+13. `config/park.php` を `v0.27.0`。README に版と migrate が 1 本増えることを足す。
+14. `php artisan test` 全体 → park-reviewer → park-tester。
+
+**Leo がやること（実装の外）**：commit・push、公開版への反映（`park-deploy.sh`。migrate は表 1 つの追加と写しだけ）、`04_Manuals` の写し、公開版で SES の画面を開いて確かめる（帯・チェック・字下げの行・表の見方）。K10（パートナーの PV への問い合わせ）を次の版でやるかは、要るときに TEZZO へ。
+
+---
+
 # PLAN v0.23.0：戻るボタン・「企業」と「PARK窓口担当者」・企業代表者・状況の言葉の整理
 
 TEZZO の依頼（2026-11-28）を、park-implementer がそのまま作れる形にした計画。前の計画は PLAN-v0220.md（v0.22.0）ほか。

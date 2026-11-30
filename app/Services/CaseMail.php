@@ -185,10 +185,46 @@ class CaseMail
     }
 
     // 返事を記録する（SES が受けた返信を入れる／本人が PARK の画面で応募・見送り）
-    public static function reply(int $caseId, int $engineerId, string $reply, ?string $note, string $via): void
+    // $by は記録した人の users.id（メールのリンクからの返事は空）
+    public static function reply(int $caseId, int $engineerId, string $reply, ?string $note, string $via, ?int $by = null): void
     {
         if (!isset(self::REPLIES[$reply])) return;
-        DB::table('case_mails')->where('case_id', $caseId)->where('engineer_id', $engineerId)
-            ->update(['reply' => $reply, 'reply_note' => $note, 'reply_via' => $via, 'replied_at' => now_str()]);
+        $q = fn () => DB::table('case_mails')->where('case_id', $caseId)->where('engineer_id', $engineerId);
+        $q()->update(['reply' => $reply, 'reply_note' => $note, 'reply_via' => $via, 'replied_at' => now_str()]);
+        $mailId = $q()->orderByDesc('id')->value('id');
+        if (!$mailId) return;
+        // 返事の履歴（v0.27.0）：上書きせずに足す。同じ企業のやり取りで、返事と要点が前と同じなら足さない。
+        // ses_id は、どの企業のやり取りか。ふつうはエンジニアの今の所属。
+        // 移ったあとに、前の企業が自社で送った案内に記録するときは、前の企業
+        $sesId = (int) DB::table('engineers')->where('id', $engineerId)->value('ses_id') ?: null;
+        if ($via === 'ses' && $by) {
+            $from = (int) DB::table('users')->where('id', $by)->value('ses_id');
+            if ($from && $from !== $sesId && $q()->where('route', 'own')->where('ses_id', $from)->exists()) $sesId = $from;
+        }
+        $last = DB::table('case_mail_replies')->where('case_id', $caseId)->where('engineer_id', $engineerId)->where('ses_id', $sesId)->orderByDesc('id')->first();
+        if ($last && $last->reply === $reply && (string) $last->note === (string) $note) return;
+        DB::table('case_mail_replies')->insert(['case_id' => $caseId, 'engineer_id' => $engineerId, 'ses_id' => $sesId, 'case_mail_id' => $mailId,
+            'reply' => $reply, 'note' => $note, 'via' => $via, 'user_id' => $by, 'created_at' => now_str()]);
+    }
+
+    // 今ある返事を、履歴に1件ずつ写す（案件×エンジニアごとに、返事のある新しい1通）。戻り：写した件数。
+    // migrate は同じ処理を自分の中に持つ（こちらはテスト用）
+    public static function copyReplies(): int
+    {
+        $ids = DB::table('case_mails')->where('reply', '!=', 'none')->groupBy('case_id', 'engineer_id')->selectRaw('max(id) as id')->pluck('id');
+        $n = 0;
+        foreach ($ids->chunk(200) as $chunk) {
+            foreach (DB::table('case_mails')->whereIn('id', $chunk->all())->orderBy('id')->get() as $m) {
+                $at = $m->replied_at ?: $m->sent_at;
+                // どの企業のやり取りか：自社で送った案内は送った企業。ほかは今の所属（返事のあとに移っていたら、分からないので空＝どの画面にも出さない）
+                if ($m->route === 'own' && $m->ses_id) $sesId = $m->ses_id;
+                else $sesId = DB::table('audit_log')->where('action', Affiliation::KIND)->where('detail', 'like', '%エンジニア #'.$m->engineer_id.'：%')->where('at', '>=', $at)->exists()
+                    ? null : DB::table('engineers')->where('id', $m->engineer_id)->value('ses_id');
+                DB::table('case_mail_replies')->insert(['case_id' => $m->case_id, 'engineer_id' => $m->engineer_id, 'ses_id' => $sesId, 'case_mail_id' => $m->id,
+                    'reply' => $m->reply, 'note' => $m->reply_note, 'via' => $m->reply_via, 'user_id' => null, 'created_at' => $at]);
+                $n++;
+            }
+        }
+        return $n;
     }
 }

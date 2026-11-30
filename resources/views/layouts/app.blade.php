@@ -20,7 +20,7 @@
             ['エンジニア', [['/ses/engineers', 'エンジニア一覧']]],
             ['プロバイダー', [['/ses/providers', 'プロバイダー一覧']]],
             ['案件', [['/ses/cases', '案件一覧']]],
-            ['選考・応募', [['/ses/applications', '応募・選考一覧']]],
+            ['選考・応募', [['/ses/applications', 'エンジニア応募状況一覧']]],
             ['上位調整', [['/inbound', '返信メール']]],
             ['契約', [['/ses/contracts', '契約一覧'], ['/ses/invoices', '請求一覧']]],
             ['連絡・問合せ', [['/threads', '案件のやり取り'], ['/mails', '連絡メール']], 'contact'],
@@ -175,7 +175,7 @@
 @php
     // 大項目の帯（2026-11-30 デザインテンプレート）：タブを開いた最初の画面に出す。帯を自分で持っている画面（企業情報・エンジニア情報）とダッシュボードは除く
     $bands = ['/admin/ses' => 'SES・担当者情報', '/admin/engineers' => 'エンジニア情報', '/admin/providers' => 'プロバイダー情報', '/ses/providers' => 'プロバイダー情報',
-        '/admin/cases' => '案件情報', '/ses/cases' => '案件情報', '/admin/applications' => '選考・応募情報', '/ses/applications' => '選考・応募情報',
+        '/admin/cases' => '案件情報', '/ses/cases' => '案件情報', '/admin/applications' => '選考・応募情報', '/ses/applications' => 'エンジニア応募状況一覧',
         '/admin/inbound' => '上位調整情報', '/inbound' => '上位調整情報', '/admin/contracts' => '契約情報', '/ses/contracts' => '契約情報', '/ses/invoices' => '請求情報',
         '/eg/offers' => '案件情報', '/eg/applications' => '選考・応募情報'];
     $band = ($passed && !$print && !$noPersonal) ? ($bands[$path] ?? null) : null;

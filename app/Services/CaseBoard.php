@@ -13,6 +13,12 @@ class CaseBoard
     const SENT = ['submitted', 'doc_passed', 'interview', 'interviewed', 'won'];
     const UPPER = ['doc_passed', 'interview', 'interviewed', 'won'];
 
+    // 終了は、結果が確定した案件（受注か失注）。取り込んだ案件は、確定するまで進捗（2026-11-30 TEZZO）。$won は、受注のある案件の id がキー
+    public static function ended(object $c, $won): bool
+    {
+        return isset($won[$c->id]) || in_array($c->status, ['filled', 'closed']);
+    }
+
     // $state：'progress'（進捗）・'ended'（終了）の配列。$owner：'own'（自社が登録）・'group'（それ以外）の配列
     public static function page($u, array $state, array $owner, int $page): array
     {
@@ -22,8 +28,7 @@ class CaseBoard
             ->orderByDesc('id')->get(['id', 'code', 'title', 'required_skills', 'created_at', 'deadline', 'start_date', 'status', 'source_ses_id']);
         $won = DB::table('applications')->where('status', 'won')->get(['case_id', 'ses_id'])->groupBy('case_id');
         $list = $cases->filter(function ($c) use ($sid, $won, $state, $owner) {
-            // 終了は、結果が確定した案件（受注か失注）。取り込んだ案件は、確定するまで進捗（2026-11-30 TEZZO）
-            $c->ended = isset($won[$c->id]) || in_array($c->status, ['filled', 'closed']);
+            $c->ended = self::ended($c, $won);
             return in_array($c->ended ? 'ended' : 'progress', $state) && in_array((int) $c->source_ses_id === $sid ? 'own' : 'group', $owner);
         })->values();
         $total = $list->count();

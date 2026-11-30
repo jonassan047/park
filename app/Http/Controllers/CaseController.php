@@ -307,7 +307,7 @@ class CaseController extends Controller
         }
         try {
             $appId = W::apply($id, $eid, $r->all(), $u);
-            CM::reply($id, $eid, 'interested', str_in($r->input('condition_note')), $u->role === 'eg' ? 'app' : 'ses');
+            CM::reply($id, $eid, 'interested', str_in($r->input('condition_note')), $u->role === 'eg' ? 'app' : 'ses', (int) $u->id);
             return $this->go("/applications/$appId", '応募しました。管理者がスキルシートを案件に合わせて整え、提出します。');
         } catch (\RuntimeException $e) {
             return $this->go("/cases/$id", $e->getMessage(), 'bad');
@@ -318,7 +318,7 @@ class CaseController extends Controller
     {
         DB::table('case_offers')->where('case_id', $id)->where('engineer_id', $r->user()->engineer_id)->update(['status' => 'declined', 'decline_reason' => str_in($r->input('reason'))]);
         N::audit($r->user()->id, 'offer-decline', "案件 {$id}：".$r->input('reason'));
-        CM::reply($id, (int) $r->user()->engineer_id, 'declined', str_in($r->input('reason')), 'app');
+        CM::reply($id, (int) $r->user()->engineer_id, 'declined', str_in($r->input('reason')), 'app', (int) $r->user()->id);
         return $this->go('/eg/offers', '見送りました。');
     }
 

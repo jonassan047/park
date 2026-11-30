@@ -53,8 +53,10 @@ class DemoReset extends Command
             foreach ($pmIds as $i) $q->orWhere('link', 'like', '/provider-mails/'.$i.'%');
         })->pluck('id')->all();
 
+        $replyIds = DB::table('case_mail_replies')->where('case_id', $case->id)->where('engineer_id', $eg->id)->pluck('id')->all();
+
         $plan = [
-            'case_mails' => $cmIds, 'case_offers' => $offerIds, 'provider_mails' => $pmIds, 'inbound_mails' => $inIds,
+            'case_mail_replies' => $replyIds, 'case_mails' => $cmIds, 'case_offers' => $offerIds, 'provider_mails' => $pmIds, 'inbound_mails' => $inIds,
             'reply_tokens' => $tokens, 'mail_outbox' => $outIds, 'app_notifications' => $notes,
         ];
         $this->line('案件 '.$case->code.' × エンジニア '.$eg->code.'：消す件数');
@@ -73,7 +75,7 @@ class DemoReset extends Command
         Storage::disk('local')->put($path, json_encode($backup, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
 
         DB::transaction(function () use ($plan) {
-            foreach (['reply_tokens', 'app_notifications', 'inbound_mails', 'provider_mails', 'case_mails', 'case_offers', 'mail_outbox'] as $t) {
+            foreach (['reply_tokens', 'app_notifications', 'inbound_mails', 'provider_mails', 'case_mail_replies', 'case_mails', 'case_offers', 'mail_outbox'] as $t) {
                 if ($plan[$t]) DB::table($t)->whereIn('id', $plan[$t])->delete();
             }
         });

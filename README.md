@@ -87,6 +87,11 @@ git pull --ff-only
 
 緑系・丸いフォント（M PLUS Rounded 1c、Google Fonts）の公園風。見本は 41_Park-Project の `99_Data/index.html`（2026-10-16 に適用）。トップの写真（`public/img/`）は Unsplash のフリー画像を取り込んだもの（外部からは読み込まない）。
 
+### SES の「エンジニア応募状況一覧」（v0.27.0。2026-11-30）
+
+- TEZZO の 261130_EG選考.xlsx。`/ses/applications` を、案件ごとに自社のエンジニアの返事・応募を並べる形にした（`app/Services/ApplyBoard.php`。10件ずつ。他社のエンジニアは SQL の条件で読まない。金額は出さない）。PV への問い合わせは `POST /case-mails/{id}/provider-draft`（`intent=question`）。
+- **マイグレーションあり**：返事の履歴の表 `case_mail_replies` を足し、今ある返事を1件ずつ写す（足すだけ）。`park:demo-reset` はこの表も消す。テストは `tests/Feature/V0270ApplyBoardTest.php`。
+
 ### SES のダッシュボードの案件一覧（v0.26.0。2026-11-30）
 
 - TEZZO の 261130_ダッシュボード.xlsx。5つの一覧をやめ、たためる「稼働状況」と「案件一覧」にした。数え方は `app/Services/CaseBoard.php`（10件ずつ。他社の分は件数と「G」だけ）。v0.26.2：終了は受注か失注が確定した案件。マイグレーションなし。テストは `tests/Feature/V0260CaseBoardTest.php`。
