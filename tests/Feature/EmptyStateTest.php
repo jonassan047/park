@@ -204,7 +204,7 @@ class EmptyStateTest extends TestCase
         // SES のタブは空でも全部開く。ダッシュボードにはエンジニアの登録の案内
         $this->as('contact@example.com');
         $this->get('/ses')->assertOk()->assertSee('エンジニアを登録しましょう')->assertSee('貴社のエンジニアを登録すると、合う案件が届くようになります。')
-            ->assertSee('稼働状況')->assertSee('▶合否待ち案件（0件）'); // 2026-11-27 SESダッシュボード.xlsx の構成に
+            ->assertSee('稼働状況')->assertSee('案件一覧')->assertSee('当てはまる案件はありません。'); // 2026-11-30 261130_ダッシュボード.xlsx の構成に
         foreach (['/ses/engineers', '/ses/cases', '/ses/applications', '/ses/contracts', '/ses/invoices', '/ses/company', '/engineers/new', '/cases/new'] as $t) {
             $this->get($t)->assertOk();
         }
@@ -276,7 +276,7 @@ class EmptyStateTest extends TestCase
         $this->finishSes('sx@example.com');
         $this->as('sx@example.com')->get('/ses')->assertSee('エンジニアを登録しましょう');
         $this->post('/engineers', ['name_sei' => '所属', 'name_mei' => '一人', 'email' => 'one@example.com'])->assertRedirect();
-        $this->get('/ses')->assertDontSee('エンジニアを登録しましょう');
+        $this->get('/ses')->assertDontSee('エンジニアを登録しましょう')->assertSee('経験票がまだのエンジニア');
     }
 
     public function test_other_roles_cannot_use_admin_screens(): void

@@ -87,6 +87,10 @@ git pull --ff-only
 
 緑系・丸いフォント（M PLUS Rounded 1c、Google Fonts）の公園風。見本は 41_Park-Project の `99_Data/index.html`（2026-10-16 に適用）。トップの写真（`public/img/`）は Unsplash のフリー画像を取り込んだもの（外部からは読み込まない）。
 
+### SES のダッシュボードの案件一覧（v0.26.0。2026-11-30）
+
+- TEZZO の 261130_ダッシュボード.xlsx。5つの一覧をやめ、たためる「稼働状況」と「案件一覧」にした。数え方は `app/Services/CaseBoard.php`（10件ずつ。他社の分は件数と「G」だけ）。マイグレーションなし。テストは `tests/Feature/V0260CaseBoardTest.php`。
+
 ### 戻るボタン・呼び名・企業代表者・状況の言葉（v0.23.0。2026-11-28）
 
 - **戻るボタン**：題の行（`.ttl`）の右端に［戻る］（`a.ttl-back.noprint`）。レイアウト（`layouts/app.blade.php`）が出す。戻り先は `back_target($path)`（`helpers.php`。親の画面の表）。決まらない画面は `data-back="history"`（`public/js/park.js` が、同じサイトから来ていれば一つ前の画面、そうでなければその立場のダッシュボード）。画面の `@extends` で `'ttlBack' => '/…'`（文字列）か `false`（出さない）を渡すと、そちらを使う（`$back` は子の画面がフォーム用の配列に使っているので、名前をずらした）。ダッシュボード（`/admin`・`/ses`・`/eg`）・`noTitle` の画面・ログイン前・確認コード・立場の選択・`/welcome`・`/register/complete`・`/eg/consent` には出さない。

@@ -25,7 +25,6 @@ class SesController extends Controller
     {
         $sid = (int) $r->user()->ses_id;
         $engs = DB::table('engineers')->where('ses_id', $sid)->get();
-        $withProj = DB::table('engineer_projects')->distinct()->pluck('engineer_id')->all();
         // 上の表（2026-11-27 TEZZO の SESダッシュボード.xlsx）：企業内（自社）とグループ内（PARK 全体）の数。グループ内は合計の数だけで、他社の名前は出さない
         $fy = (int) date('n') >= 4 ? date('Y').'-04-01' : (date('Y') - 1).'-04-01'; // 年度は4月から
         $count = function (?int $ses) use ($fy) {
@@ -37,21 +36,16 @@ class SesController extends Controller
                 $c()->where('created_at', '>=', date('Y-m-01'))->count(), $c()->where('created_at', '>=', $fy)->count(),
             ];
         };
-        // 下の5つの表：自社の応募を、成約に近い順に状態で分ける
-        $apps = DB::table('applications as a')->join('cases as c', 'c.id', '=', 'a.case_id')->join('engineers as e', 'e.id', '=', 'a.engineer_id')
-            ->where('a.ses_id', $sid)->whereIn('a.status', PipelineController::OPEN)
-            ->select('a.*', 'c.title', 'c.code as case_code', 'e.name as eg_name', 'e.code as eg_code')->orderByDesc('a.updated_at')->get();
-        $by = fn (array $st) => $apps->whereIn('status', $st)->values();
+        // 下の「案件一覧」（2026-11-30 TEZZO の 261130_ダッシュボード.xlsx）。チェックは、はじめは全部入り
+        $filtered = $r->query('f') === '1';
+        $state = $filtered ? array_values(array_intersect(['progress', 'ended'], (array) $r->query('state', []))) : ['progress', 'ended'];
+        $owner = $filtered ? array_values(array_intersect(['own', 'group'], (array) $r->query('owner', []))) : ['own', 'group'];
         return view('ses.dashboard', [
             's' => DB::table('ses_companies')->find($sid), 'engs' => $engs,
             'rows' => ['企業内' => $count($sid), 'グループ内' => $count(null)],
-            'decide' => $by(['interviewed']),          // 合否決定待ち（面談済み）
-            'meet' => $by(['interview']),              // 面談予定（面談調整）
-            'pv' => $by(['submitted', 'doc_passed']),  // プロバイダーの回答待ち（書類提出・書類通過）
-            'offers' => DB::table('case_offers as o')->join('cases as c', 'c.id', '=', 'o.case_id')->join('engineers as e', 'e.id', '=', 'o.engineer_id')
-                ->where('e.ses_id', $sid)->whereIn('o.status', ['sent', 'viewed'])->where('c.status', 'open')->select('o.*', 'c.title', 'c.code as case_code', 'e.name as eg_name', 'e.code as eg_code')->orderByDesc('o.sent_at')->get(), // EG の回答待ち
-            'making' => $by(['applied']),              // 提案を作成中（EG が応募し、まだプロバイダーへ出していない）
-            'noSheet' => $engs->filter(fn ($e) => !in_array($e->id, $withProj)),
+            'state' => $state, 'owner' => $owner, 'filtered' => $filtered,
+            'noSheet' => $engs->filter(fn ($e) => !in_array($e->id, DB::table('engineer_projects')->distinct()->pluck('engineer_id')->all())),
+            'board' => \App\Services\CaseBoard::page($r->user(), $state, $owner, (int) $r->query('page', 1)),
         ]);
     }
 

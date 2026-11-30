@@ -137,7 +137,7 @@ class V0220ThemeTest extends TestCase
             // 立場の色（AC2）と区切りのページの担当の札（仕様 4-2）
             if (preg_match('#^\s*(body\.(role|theme)-(admin|eg)\s*\{|\.flow-steps \.owner\.(admin|eg)\b)#', $line)) continue;
             // テーマでない、意味を持つ文字色（以前の依頼で足したもの）：マッチした点の青・合格の赤紫
-            if (preg_match('#^\s*(\.hit-text|\.result-passed)\b#', $line)) continue;
+            if (preg_match('#^\s*(\.hit-text|\.result-passed|\.case-board td\.res-lost)\b#', $line)) continue;
             preg_match_all('#\#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b|rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)#', $line, $m, PREG_SET_ORDER);
             foreach ($m as $c) {
                 if (($c[1] ?? '') !== '') {
@@ -456,7 +456,7 @@ class V0220ThemeTest extends TestCase
 
     public function test_ac14_version(): void
     {
-        $this->assertSame('v0.25.1', config('park.version'));
-        foreach (['/', '/login', '/start/ses', '/start/engineer'] as $url) $this->get($url)->assertOk()->assertSee('v0.25.1');
+        $this->assertSame('v0.26.0', config('park.version'));
+        foreach (['/', '/login', '/start/ses', '/start/engineer'] as $url) $this->get($url)->assertOk()->assertSee('v0.26.0');
     }
 }

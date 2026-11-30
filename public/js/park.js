@@ -138,3 +138,10 @@ function addRow(tableId, templateId) {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 })();
+
+// たためる欄の開け閉めを覚える（SES のダッシュボードの「稼働状況」。2026-11-30）
+document.querySelectorAll('details[data-remember]').forEach(function (d) {
+  var key = 'park-' + d.getAttribute('data-remember');
+  try { if (localStorage.getItem(key) === 'closed') d.open = false; } catch (e) {}
+  d.addEventListener('toggle', function () { try { localStorage.setItem(key, d.open ? 'open' : 'closed'); } catch (e) {} });
+});
