@@ -163,12 +163,20 @@
     $backIsHistory = !is_string($backTo);
     $backHref = $backIsHistory ? $homeUrl : $backTo;
 @endphp
-@unless($noTitle ?? false)<div class="ttl">@unless($print)<img class="sprig" src="{{ asset('img/sprig.jpg') }}" alt="">@endunless<h1>{{ $title }}</h1>@if($showBack)<a class="btn ttl-back noprint" href="{{ url($backHref) }}"@if($backIsHistory) data-back="history" data-base="{{ rtrim((string) parse_url(url('/'), PHP_URL_PATH), '/') }}/"@endif>← 戻る</a>@endif</div>@endunless
+@php
+    // SES のタブの画面は、題の行を「企業 ID と企業名」にそろえる（2026-11-30 TEZZO。画面の名前は帯とタブで分かる）。ブラウザのタブの名前は画面名のまま
+    $heading = $title;
+    if ($passed && ($u->role ?? '') === 'ses' && in_array($path, ['/ses/providers', '/ses/cases', '/ses/applications', '/ses/contracts', '/ses/invoices', '/inbound'], true)) {
+        $co = DB::table('ses_companies')->where('id', $u->ses_id)->first(['code', 'name']);
+        if ($co) $heading = id_title($co->code, $co->name);
+    }
+@endphp
+@unless($noTitle ?? false)<div class="ttl">@unless($print)<img class="sprig" src="{{ asset('img/sprig.jpg') }}" alt="">@endunless<h1>{{ $heading }}</h1>@if($showBack)<a class="btn ttl-back noprint" href="{{ url($backHref) }}"@if($backIsHistory) data-back="history" data-base="{{ rtrim((string) parse_url(url('/'), PHP_URL_PATH), '/') }}/"@endif>← 戻る</a>@endif</div>@endunless
 @php
     // 大項目の帯（2026-11-30 デザインテンプレート）：タブを開いた最初の画面に出す。帯を自分で持っている画面（企業情報・エンジニア情報）とダッシュボードは除く
     $bands = ['/admin/ses' => 'SES・担当者情報', '/admin/engineers' => 'エンジニア情報', '/admin/providers' => 'プロバイダー情報', '/ses/providers' => 'プロバイダー情報',
         '/admin/cases' => '案件情報', '/ses/cases' => '案件情報', '/admin/applications' => '選考・応募情報', '/ses/applications' => '選考・応募情報',
-        '/admin/inbound' => '上位調整情報', '/inbound' => '上位調整情報', '/admin/contracts' => '契約情報', '/ses/contracts' => '契約情報',
+        '/admin/inbound' => '上位調整情報', '/inbound' => '上位調整情報', '/admin/contracts' => '契約情報', '/ses/contracts' => '契約情報', '/ses/invoices' => '請求情報',
         '/eg/offers' => '案件情報', '/eg/applications' => '選考・応募情報'];
     $band = ($passed && !$print && !$noPersonal) ? ($bands[$path] ?? null) : null;
 @endphp
