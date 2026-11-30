@@ -1,0 +1,122 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+
+// v0.28.0 SES・担当者の「上位調整一覧」（2026-11-30 TEZZO の 261130_上位調整.xlsx）。
+// プロバイダーが承認した（書類通過より先に進んだ）自社の応募を、案件ごとに並べる。他社の応募は SQL の条件で読まない。金額・プロバイダーの名前の列は読まない
+class UpperBoard
+{
+    const PER_PAGE = 10;
+    const NO_DATE = 'ー';
+
+    public static function page($u, int $page): array
+    {
+        $sid = (int) $u->ses_id;
+        // 今の状態か、これまでの出来事のどれかが書類通過より先の、自社の応募
+        $apps = DB::table('applications')->where('ses_id', $sid)->where(fn ($w) => $w->whereIn('status', CaseBoard::UPPER)
+            ->orWhereExists(fn ($q) => $q->select(DB::raw(1))->from('application_events as ev')
+                ->whereColumn('ev.application_id', 'applications.id')->whereIn('ev.status', CaseBoard::UPPER)))
+            ->get(['id', 'code', 'case_id', 'engineer_id', 'status']);
+        $cases = DB::table('cases')->whereIn('id', $apps->pluck('case_id')->unique()->values()->all())
+            ->orderByDesc('id')->get(['id', 'code', 'title', 'required_skills', 'start_date']);
+        $total = $cases->count();
+        $pages = max(1, (int) ceil($total / self::PER_PAGE));
+        $page = min(max(1, $page), $pages);
+        $rows = $cases->slice(($page - 1) * self::PER_PAGE, self::PER_PAGE)->values();
+        self::fill($u, $rows, $apps->whereIn('case_id', $rows->pluck('id')->all()));
+        return ['rows' => $rows, 'total' => $total, 'page' => $page, 'pages' => $pages];
+    }
+
+    // 「二次面談依頼」（日時が決まっていない）・「一次面談」など
+    public static function ivKind(object $iv): string
+    {
+        $n = [1 => '一次', 2 => '二次', 3 => '三次'][(int) $iv->round] ?? $iv->round.' 次';
+        return $n.'面談'.(!$iv->scheduled_at && $iv->result === 'pending' ? '依頼' : '');
+    }
+
+    // 「第一候補：…　第二候補：…　第三候補：…　オンライン」。空の候補は「未定」、形式が空なら出さない
+    public static function candText(object $iv): string
+    {
+        $parts = [];
+        foreach (['cand1' => '第一候補', 'cand2' => '第二候補', 'cand3' => '第三候補'] as $col => $label) $parts[] = $label.'：'.($iv->$col ?: '未定');
+        if ($iv->style) $parts[] = lbl('ivStyle', $iv->style);
+        return implode('　', $parts);
+    }
+
+    // そのページの案件に、エンジニアの行と記録を付ける
+    private static function fill($u, Collection $rows, Collection $apps): void
+    {
+        $sid = (int) $u->ses_id;
+        $caseIds = $rows->pluck('id')->all();
+        $egIds = $apps->pluck('engineer_id')->unique()->values()->all();
+        $appIds = $apps->pluck('id')->all();
+        $key = fn ($r) => $r->case_id.'-'.$r->engineer_id;
+
+        $engs = DB::table('engineers')->whereIn('id', $egIds)->get(['id', 'code', 'name', 'ses_id'])->keyBy('id');
+        $ivs = DB::table('interviews')->whereIn('application_id', $appIds)
+            ->get(['id', 'application_id', 'round', 'title', 'cand1', 'cand2', 'cand3', 'style', 'request_note', 'scheduled_at', 'place', 'result', 'feedback', 'created_at'])
+            ->groupBy('application_id');
+        $contracts = DB::table('contracts')->whereIn('application_id', $appIds)
+            ->get(['id', 'code', 'application_id', 'start_date', 'end_date', 'status', 'created_at'])->keyBy('application_id');
+        // 問合せ：自社が送ったプロバイダーへの問い合わせと、自社に見えるプロバイダーからの受信メール
+        $sent = DB::table('provider_mails')->whereIn('case_id', $caseIds)->whereIn('engineer_id', $egIds)
+            ->where('ses_id', $sid)->where('reply', 'question')->where('status', 'sent')
+            ->get(['id', 'case_id', 'engineer_id', 'sent_at'])->groupBy($key);
+        $received = Inbound::query($u)->where('i.sender_kind', 'provider')->whereIn('i.case_id', $caseIds)->whereIn('i.engineer_id', $egIds)
+            ->select('i.id', 'i.case_id', 'i.engineer_id', 'i.received_at')->get()->groupBy($key);
+
+        foreach ($rows as $c) {
+            $c->skills = implode('、', skill_items($c->required_skills));
+            $egs = collect();
+            foreach ($apps->where('case_id', $c->id) as $app) {
+                $e = $engs->get($app->engineer_id);
+                if (!$e) continue;
+                $k = $c->id.'-'.$app->engineer_id;
+                $contract = $contracts->get($app->id);
+                $egs->push((object) [
+                    'id' => (int) $e->id, 'engineer_id' => (int) $e->id, 'eg_code' => $e->code, 'eg_name' => $e->name,
+                    'own' => (int) $e->ses_id === $sid, // ほかの企業へ移った人は、詳細へのリンクを出さない
+                    'app' => $app, 'contract' => $contract,
+                    'ivs' => $ivs->get($app->id, collect())->sortByDesc('round')->values(),
+                    'records' => self::records($ivs->get($app->id, collect()), $sent->get($k, collect()), $received->get($k, collect()), $contract),
+                ]);
+            }
+            $c->egs = sort_reg($egs, 'eg_code');
+        }
+    }
+
+    // 1人分の記録。記録した時刻の新しい順
+    private static function records(Collection $ivs, Collection $sent, Collection $received, ?object $contract): array
+    {
+        $out = [];
+        foreach ($ivs as $iv) {
+            $lines = [['タイトル', $iv->title ?: '—']];
+            if (!$iv->scheduled_at && $iv->result === 'pending') {
+                $lines[] = ['候補', self::candText($iv)];
+                $lines[] = ['主旨', $iv->request_note ?: '—'];
+            } else {
+                $lines[] = ['日時', fmt_dt($iv->scheduled_at).($iv->place ? '・'.$iv->place : '')];
+                $lines[] = ['主旨', $iv->request_note ?: '—'];
+                if ($iv->result !== 'pending') $lines[] = ['結果', new \Illuminate\Support\HtmlString(badge('ivResult', $iv->result).' '.nl2br(e($iv->feedback)))];
+            }
+            $out[] = ['kind' => self::ivKind($iv), 'date' => $iv->scheduled_at ? fmt_date($iv->scheduled_at) : self::NO_DATE,
+                'lines' => $lines, 'at' => (string) $iv->created_at, 'rank' => 1, 'id' => (int) $iv->id, 'link' => null, 'contract' => null];
+        }
+        foreach ([['/provider-mails/', $sent, 'sent_at'], ['/inbound/', $received, 'received_at']] as [$path, $mails, $col]) {
+            foreach ($mails as $m) {
+                $out[] = ['kind' => '問合せ', 'date' => $m->$col ? fmt_date($m->$col) : self::NO_DATE,
+                    'lines' => [[self::NO_DATE, '']], 'at' => (string) $m->$col, 'rank' => 0, 'id' => (int) $m->id, 'link' => $path.$m->id, 'contract' => null];
+            }
+        }
+        if ($contract) {
+            $out[] = ['kind' => '契約', 'date' => fmt_date($contract->start_date),
+                'lines' => [['契約', '']], 'at' => (string) $contract->created_at, 'rank' => 2, 'id' => (int) $contract->id, 'link' => null, 'contract' => $contract];
+        }
+        // 同じ時刻のときは、契約 → 面談 → 問合せの順
+        usort($out, fn ($a, $b) => [$b['at'], $b['rank'], $b['id']] <=> [$a['at'], $a['rank'], $a['id']]);
+        return $out;
+    }
+}

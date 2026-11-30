@@ -4,10 +4,21 @@
 <div class="cols"><div>
 <x-card title="面談"><dl class="dl">
 <dt>応募 ID</dt><dd><x-code :v="$a->code" /></dd><dt>案件</dt><dd><a href="{{ url('/cases/'.$a->case_id) }}">{{ $a->title }}</a> <x-code :v="$a->case_code" /></dd><dt>エンジニア</dt><dd>{{ $a->eg_name }} <x-code :v="($u->role !== 'ses' || (int) $a->eg_ses_id === (int) $u->ses_id) ? $a->eg_code : null" /></dd>
+<dt>タイトル</dt><dd>{{ $iv->title ?: '—' }}</dd>
+<dt>候補</dt><dd>{{ $iv->cand1 || $iv->cand2 || $iv->cand3 || $iv->style ? \App\Services\UpperBoard::candText($iv) : '—' }}</dd>
+<dt>形式</dt><dd>{{ $iv->style ? lbl('ivStyle', $iv->style) : '未定' }}</dd>
+<dt>主旨</dt><dd>{!! nl2br(e($iv->request_note)) ?: '—' !!}</dd>
 <dt>日時</dt><dd>{{ fmt_dt($iv->scheduled_at) }}</dd><dt>場所</dt><dd>{{ $iv->place ?: '—' }}</dd>
-@if($iv->request_note)<dt>依頼の内容</dt><dd>{!! nl2br(e($iv->request_note)) !!}</dd>@endif
 <dt>結果</dt><dd>{{ badge('ivResult', $iv->result) }}</dd><dt>感想・フィードバック</dt><dd>{!! nl2br(e($iv->feedback)) ?: '—' !!}</dd>
 </dl></x-card>
+@if($staff && $iv->result === 'pending' && in_array($a->status, \App\Http\Controllers\PipelineController::OPEN))
+<x-card title="日程・候補"><form method="post" action="{{ url('/interviews/'.$iv->id.'/schedule') }}">@csrf
+@include('partials.iv-fields', ['iv' => $iv])
+<x-field label="主旨（先方が確かめたいこと）" name="request_note" type="textarea" rows="3" :value="$iv->request_note" />
+<div class="grid2"><x-field label="日時" name="scheduled_at" type="datetime-local" :value="$iv->scheduled_at ? str_replace(' ', 'T', substr($iv->scheduled_at, 0, 16)) : null" /><x-field label="場所・URL" name="place" :value="$iv->place" /></div>
+<p class="muted">日時を初めて入れて保存すると、本人と SES に知らせます。</p>
+<button class="btn">日程・候補を保存</button></form></x-card>
+@endif
 <x-card title="面談スクリプト（想定質問と答え方）">
 <x-slot:actions>
 @if($staff)
@@ -46,7 +57,7 @@
 @if($staff && $iv->result === 'pending')
 <x-card title="結果を記録"><form method="post" action="{{ url('/interviews/'.$iv->id.'/result') }}">@csrf
 <x-field label="結果" name="result" type="select" :options="['pass' => '通過', 'fail' => '見送り']" value="pass" />
-<x-field label="感想・元請けからの印象" name="feedback" type="textarea" rows="3" /><button class="btn">記録する</button></form></x-card>
+<x-field label="結果（例：調整可能）・先方の印象" name="feedback" type="textarea" rows="3" /><button class="btn">記録する</button></form></x-card>
 @endif
 <p><a class="btn ghost" href="{{ url('/applications/'.$a->id) }}">選考の画面に戻る</a></p>
 </div></div>

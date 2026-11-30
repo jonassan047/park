@@ -1,7 +1,7 @@
 @php $u = auth()->user(); $yes = fn ($v) => $v ? '○' : new \Illuminate\Support\HtmlString('<span class="bad-text">要確認</span>'); @endphp
 @extends('layouts.app', ['title' => '選考：'.id_title($a->code, id_title($a->case_code, $a->title)), 'wide' => true])
 @section('content')
-@php $staff = in_array($u->role, ['admin', 'ses']); $confirmed = !$cm || ($pm && $pm->status === 'sent'); @endphp
+@php $staff = in_array($u->role, ['admin', 'ses']); $confirmed = !$cm || ($pm && $pm->status === 'sent') || in_array($a->status, \App\Services\CaseBoard::UPPER); @endphp
 <div class="cols"><div>
 <x-card title="応募の内容"><dl class="dl">
 <dt>ID</dt><dd><x-code :v="$a->code" /></dd>
@@ -43,23 +43,24 @@
   <p>1. 案件に合わせたスキルシート（<a href="{{ $sheetUrl }}" target="_blank">名前を伏せた版</a>）を確かめて、元請けに提出します。</p>
   <x-post :action="'/applications/'.$a->id.'/status'" label="スキルシートを提出した" :fields="['status' => 'submitted']" />
 @elseif($a->status === 'submitted')
-  <p>書類の結果が出たら記録します。</p><x-post :action="'/applications/'.$a->id.'/status'" label="書類が通過した" :fields="['status' => 'doc_passed']" />
+  <p>書類の結果が出たら記録します。</p><p class="muted">プロバイダーが承認したら押します。上位調整一覧に出ます。</p><x-post :action="'/applications/'.$a->id.'/status'" label="書類が通過した" :fields="['status' => 'doc_passed']" />
 @elseif($a->status === 'interview')
   <p>面談の結果は、面談の画面（Q&A・結果）で記録します。</p>
 @elseif($a->status === 'interviewed')
-  <p>面談を通過しました。次の面談を設定するか、成約を記録します。</p>
+  <p>面談を通過しました。次の面談を設定するか、契約を記録します。</p>
 @endif
 @if(in_array($a->status, ['applied', 'submitted', 'doc_passed', 'interview', 'interviewed']))
-  <form method="post" action="{{ url('/applications/'.$a->id.'/interview') }}">@csrf<h3>面談依頼が来た（{{ $ivs->count() + 1 }}回目）</h3>
-  <div class="grid2"><x-field label="日時" name="scheduled_at" type="datetime-local" /><x-field label="場所・URL" name="place" placeholder="オンライン（URL は追って）" /></div>
-  <x-field label="依頼の内容（先方が確かめたいこと。1行に1つ）" name="request_note" type="textarea" rows="3" placeholder="Spring Boot での設計の経験&#10;リーダー経験の有無" />
+  <form id="interview" method="post" action="{{ url('/applications/'.$a->id.'/interview') }}">@csrf<h3>面談依頼が来た（{{ $ivs->count() + 1 }}回目）</h3>
+  @include('partials.iv-fields')
+  <div class="grid2"><x-field label="日時（決まっていなければ空）" name="scheduled_at" type="datetime-local" /><x-field label="場所・URL" name="place" placeholder="オンライン（URL は追って）" /></div>
+  <x-field label="主旨（先方が確かめたいこと）" name="request_note" type="textarea" rows="3" placeholder="Spring Boot での設計の経験&#10;リーダー経験の有無" />
   <p class="muted">記録すると、案件と本人のスキルを突き合わせて<b>面談スクリプト</b>（想定質問と答え方）を作り、本人・SES・管理者に知らせます。</p><button class="btn">面談依頼を記録する</button></form>
 @endif
 @if(in_array($a->status, ['interview', 'interviewed']))
-  <form method="post" action="{{ url('/applications/'.$a->id.'/contract') }}" onsubmit="return confirm('成約として記録し、本人と SES に知らせます。よろしいですか？')">@csrf<h3>成約を記録</h3>
+  <form id="contract" method="post" action="{{ url('/applications/'.$a->id.'/contract') }}" onsubmit="return confirm('契約として記録し、本人と SES に知らせます。よろしいですか？')">@csrf<h3>契約する</h3>
   <div class="grid3"><x-field label="契約の金額（万円／月）" name="price" type="number" step="0.5" :value="num_disp($a->proposed_price ?: ($showPrice ? $a->case_price : null))" required />
   <x-field label="開始日" name="start_date" type="date" :value="$a->case_start ?: today_str()" required /><x-field label="契約の終わり（空なら3か月）" name="end_date" type="date" /></div>
-  <button class="btn">成約にする</button></form>
+  <button class="btn">契約する</button></form>
 @endif
 <hr>
 <form method="post" action="{{ url('/applications/'.$a->id.'/status') }}">@csrf<input type="hidden" name="status" value="rejected">

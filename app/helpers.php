@@ -13,6 +13,7 @@ const PARK_LABELS = [
     'appStatus' => ['applied' => '応募', 'submitted' => '書類提出', 'doc_passed' => '書類通過', 'interview' => '面談調整', 'interviewed' => '面談済み', 'won' => '成約', 'rejected' => '見送り', 'withdrawn' => '辞退', 'note' => 'メモ'],
     'workStyle' => ['any' => 'どちらでも', 'remote' => 'リモート', 'hybrid' => '一部リモート', 'onsite' => '出社（常駐）'],
     'ivResult' => ['pending' => '結果待ち', 'pass' => '通過', 'fail' => '見送り'],
+    'ivStyle' => ['online' => 'オンライン', 'onsite' => '実地'],
     'contractStatus' => ['active' => '稼働中', 'ended' => '終了'],
     'invoiceStatus' => ['draft' => '下書き', 'issued' => '発行済み', 'paid' => '入金済み'],
     'mailStatus' => ['queued' => '送信待ち', 'sent' => '送信済み', 'failed' => '失敗', 'saved' => '保存のみ'],
@@ -547,7 +548,7 @@ function back_target(string $path)
     if (preg_match('#^/(admin|ses)/providers/(cases|new|\d+)$#', $path, $m)) return '/'.$m[1].'/providers';
     if (preg_match('#^/admin/providers/(\d+)/edit$#', $path, $m)) return '/admin/providers/'.$m[1];
     // SES
-    if (preg_match('#^/ses/(engineers|cases|applications|contracts|invoices|company)$#', $path)) return '/ses';
+    if (preg_match('#^/ses/(engineers|cases|applications|upper|contracts|invoices|company)$#', $path)) return '/ses';
     if (preg_match('#^/ses/company/(edit|users/new)$#', $path)) return '/ses/company';
     // エンジニア
     if (preg_match('#^/eg/(offers|applications)$#', $path)) return '/eg';

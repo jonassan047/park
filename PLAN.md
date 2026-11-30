@@ -1,3 +1,212 @@
+# PLAN v0.28.0：SES・担当者の「上位調整一覧」（/ses/upper を新しく作る）
+
+TEZZO の依頼（2026-11-30「上位調整はこういう画面」＋ 261130_上位調整.xlsx）を、park-implementer がそのまま作れる形にした計画。
+
+> **Leo へ（commit の前に必ず）**：前の計画（v0.27.0・v0.23.0）は、このファイルを書き直したときに外れた。commit の前に、park で次を実行して、この下に戻してから commit する（中身は `HEAD` の PLAN.md そのまま）。
+> ```
+> printf '\n---\n\n' >> PLAN.md && git show HEAD:PLAN.md >> PLAN.md
+> ```
+
+- プレーヤーは 4 つ：**管理者・PARK窓口担当者・一般担当者・エンジニア**。この画面を開けるのは PARK窓口担当者と一般担当者（`role:ses`。担当者を兼ねる管理者は担当者の立場のとき）。2 人の見え方・できることは同じ。管理者の画面（`/admin/inbound`・`/admin/applications`）は変えない。エンジニアはこの画面を開けない。
+- 外部のライブラリは足さない。名前・メール・合言葉はこのファイルにもテストにも書かない（テストは架空の名前、`@park.example`）。
+- commit・push・公開版への反映（migrate を含む。今回は `interviews` に列を 5 つ足すだけ）は Leo。**メールの一斉送信・データの削除はしない**。
+
+## 0. コードで確かめた今の形
+
+- 今の「上位調整」タブ：`layouts/app.blade.php` 13 行（管理者 `['/admin/inbound', '受信メール']`）・24 行（SES `['/inbound', '返信メール']`）。帯は 179 行 `$bands` の「上位調整情報」。題の行を企業の `id_title` にする一覧は 169 行。`/provider-mails/*` は 65 行でこのタブを選択中にする。2026-11-30 の TEZZO の決定「上位調整は今はボタンがあるだけでよい（中身は順にやる）」の、その中身が今回。
+- 選考の今の仕組み（作り直さない）：
+  - 応募 `applications`（AP-）。状態 `applied → submitted（書類提出）→ doc_passed（書類通過）→ interview（面談調整）→ interviewed（面談済み）→ won（成約）`、ほかに `rejected`・`withdrawn`。出来事は `application_events`。**`applications.ses_id` はエンジニアの所属の企業**で、`Perms::app` は「管理者・その企業の担当者・本人」だけ。
+  - 「書類通過より先」＝`CaseBoard::UPPER`（`doc_passed, interview, interviewed, won`）。SES ダッシュボードの「上位」の数もこれ（v0.26.0）。
+  - 面談 `interviews`：`round`・`scheduled_at`（空可）・`place`・`result`（pending／pass／fail）・`feedback`・`qa_json`（面談スクリプト）・`eg_memo`・`request_note`（先方が確かめたいこと。スクリプトの材料）・`created_at`。作るのは `Workflow::scheduleInterview`（`POST /applications/{id}/interview`。日時が空でも作れ、本人に「面談が決まりました」と知らせる）、結果は `Workflow::interviewResult`（`POST /interviews/{id}/result`。fail は応募を見送りにする）。
+  - 成約・契約：`Workflow::makeContract`（`POST /applications/{id}/contract`、応募の詳細の「成約を記録」［成約にする］。`interview`・`interviewed` のときだけ出る）。**ここで初めて `contracts`（CT-）の行ができ、`/ses/contracts` に出る**。同じ応募の 2 回目は断る。終了は `endContract`（`status='ended'` にするだけで消さない）。`/ses/contracts` は終了した契約も出す。契約の行を消す画面は無い。
+  - PV（プロバイダー）とのやり取り：`provider_mails`（受注 SES の担当者が作る。`reply` interested／question／declined、`status` draft／sent）。PV からの返事は `inbound_mails`（`sender_kind='provider'`）。見える範囲は `Inbound::query($u)`（PV の返事は案件の今の受注 SES と管理者だけ）。先方の結果は `case_mails.result`（`CaseResult`）。
+- PV は PARK にログインしない。PV の「承認」を PARK に入れる今の操作は、応募の詳細の［書類が通過した］（`status=doc_passed`）。
+- 版：`config/park.php` は `v0.27.0`。
+
+## 1. 仮定（仮置き。Leo の判断で変えてよい）
+
+- U1 **「PV が承認した時点」＝応募が書類通過（`doc_passed`）に達した時点**。入口の条件は「自社の AP（`applications.ses_id = 自社`）で、今の状態か出来事のどれかが `CaseBoard::UPPER` にある」。ダッシュボードの「上位」と同じ物差し。その後に見送り・辞退・終わった契約になっても、履歴として出し続ける。
+- U2 **出すのは自社のエンジニアの応募だけ**。他社が受注 SES の案件に自社のエンジニアが出た応募も出す（応募は自社のものなので）。自社が受注 SES の案件でも、他社のエンジニアの応募は出さない（今の `Perms::app` と同じ。パートナーの人は AP が無く面談の記録もないため、今の仕組みでは出す物が無い）。→ 末尾の「TEZZO に確かめる点」1。
+- U3 **面談の記録の持ち方**：`interviews` 1 行＝記録 1 件。足す列は `title`（タイトル。面談の相手など）・`cand1`〜`cand3`（第一〜第三候補。自由な文）・`style`（`online`／`onsite`／空）。**主旨＝今の `request_note`**、**結果＝今の `feedback`**（と `result` の通過／見送り）。種別は `round` から「一次面談／二次面談／三次面談…」（4 以上は「n 次面談」）。`scheduled_at` が空で `result='pending'` の間は「〇次面談依頼」で日付は「ー」、日時が入ると「〇次面談」と日時の日付。
+- U4 候補は日付の部品にせず自由な文（例「12/03 14:00〜15:00」）。先方の候補は幅のある書き方が多いため。
+- U5 **問合せの記録**：その案件×エンジニアの、自社が送った PV への問い合わせ（`provider_mails.reply='question'`・`status='sent'`・`ses_id=自社`）と、自社に見える PV からの受信メール（`Inbound::query($u)` かつ `sender_kind='provider'`）を、1 通 1 件で出す。種別「問合せ」、日付は送信日／受信日、ラベル「ー」、内容は［問合せ履歴］（`/provider-mails/{id}`・`/inbound/{id}` へ）。この画面から問合せを新しく書く入口は作らない（今の［PVに問い合わせる］（エンジニア応募状況一覧・案件の画面）を使う）。
+- U6 **契約の記録**：契約（CT-）があれば 1 件。種別「契約」、日付は開始日、内容は CT- のリンク・期間・状態（稼働中／終了）。金額は出さない。
+- U7 **「契約する」**：今の［成約にする］の名前を［契約する］に変える（応募の詳細の見出しも「契約する」）。上位調整一覧の行の［契約する］は、応募の詳細のそのフォームへのリンク（`/applications/{id}#contract`）。中身（金額・開始日・終わり）は今の `makeContract` のまま。注記「契約するで初めて契約に表示される」「過去の契約も履歴として残る」は**今の作りと同じ**（新しく作る物は無い）。
+- U8 「面談依頼を記録」は今の応募の詳細のフォーム（`/applications/{id}#interview`）に、タイトル・候補 3 つ・オンライン／実地を足す。日時は空のままでよい（依頼の状態）。日程が決まったら、面談の画面の新しい「日程・候補」で日時を入れる。
+- U9 記録の並び：記録した時刻の新しい順（面談＝`created_at`、問合せ＝送信・受信の日時、契約＝`created_at`）。日付の欄に出すのは U3・U5・U6 の日付。Excel の例（二次面談依頼 → 問合せ 11/22 → 一次面談 11/18）がこの順になる。
+- U10 帯は「上位調整一覧」（今の `role-hero slim`。画像は足さない）。案件は `cases.id` の大きい順に 10 件ずつ。進捗／終了のチェックは Excel に無いので作らない。
+- U11 今の「返信メール」（`/inbound`）は消さず、上位調整のタブの 2 つ目に置く（タブを押すと上位調整一覧、下の段に「上位調整一覧」「返信メール」）。管理者のタブ（受信メール）と帯は変えない。
+
+## 2. 受け入れ条件（AC）
+
+### A 画面の形
+- A1 PARK窓口担当者・一般担当者が上のタブ「上位調整」を押すと `/ses/upper` が開く。題の行は企業の `id_title`（例 `SE-000011　…`）、その下に帯「上位調整一覧」。下の段に「上位調整一覧」「返信メール」が出て、「返信メール」は今の `/inbound`。
+- A2 表の見出しは「ID｜案件（4 列分）｜必須項目（2 列分）｜案件始動日」。
+- A3 案件の行：`<x-code>`（CA-）、案件名（`/cases/{id}` へのリンク）、必須項目（`skill_items($c->required_skills)` を「、」でつなぐ）、案件始動日（`fmt_date`、空なら空欄）。
+- A4 案件の行の下に、字下げでエンジニアの行。左に `<x-code>`（EG-）＋氏名（`/engineers/{id}` へのリンク）、その下に AP- のリンクと応募の状態（`badge('appStatus', …)`）。氏名の欄は、その人の記録の行の数だけ縦に結合（`rowspan`）。並びは EG- の順（`sort_reg`）。
+- A5 右に記録を新しい順に積む（U9）。1 件は「種別｜日付」（記録の行ぶん縦に結合）＋右に「ラベル：内容」の行。
+  - 面談依頼：タイトル／候補（「第一候補：…　第二候補：…　第三候補：…　オンライン」。空の候補は「未定」、形式が空なら出さない）／主旨。
+  - 面談（日時あり）：タイトル／日時（`fmt_dt`）・場所／主旨／結果（`result` が pending 以外のとき。`badge('ivResult', …)`＋`feedback`）。
+  - 問合せ：ー｜［問合せ履歴］（見出しの色のボタン）。
+  - 契約：契約｜`<x-code>`（CT-。`/contracts/{id}` へ）・期間・`badge('contractStatus', …)`。
+  - 記録が 0 件の人は「まだ記録はありません。」の 1 行。
+- A6 エンジニアの行の操作（氏名の欄の下に小さなボタン）：［応募を開く］（`/applications/{id}`）／応募が `PipelineController::OPEN` のとき［面談依頼を記録］（`/applications/{id}#interview`）／状態が `interview`・`interviewed` で契約が無いとき［契約する］（`/applications/{id}#contract`）／面談の記録ごとに［開く］（`/interviews/{id}`。日程・候補・結果はそこで直す）。
+- A7 10 件ずつ。11 件目からはページ送り（ダッシュボードと同じ形）。下に「全 n 件（10件ずつ）」。
+- A8 0 件のとき、表の中に「プロバイダーが承認した（書類通過の）貴社のエンジニアの応募は、まだありません。」。
+- A9 表の下に折りたたみ「表の見方」（3.3）。
+
+### B 誰が出るか・出さないもの
+- B1 出るのは U1 の応募だけ。`submitted` 止まり・書類通過の前の見送りは出ない。書類通過のあとの見送り・辞退・契約終了は出る。
+- B2 **他社のエンジニアの氏名・イニシャル・EG-・企業名は、この画面に出ない**（SQL で `applications.ses_id = 自社` に絞る）。
+- B3 金額（`cases.price`・`applications.proposed_price`・`contracts.price`・`case_mails.price_text`）とプロバイダーの名前・メールアドレスは出さない（select もしない）。
+- B4 問合せは U5 の範囲だけ。他社が受注 SES の案件では、その会社の PV とのやり取りは出ない。
+- B5 管理者は `/ses/upper` を開けない（今の `role:ses` の動きのまま）。エンジニアも開けない。管理者のタブ・帯・`/admin/inbound` は変わらない。
+
+### C 面談の依頼・日程
+- C1 応募の詳細の「面談依頼が来た（n 回目）」に、タイトル（100 字まで）・第一〜第三候補（各 60 字まで）・オンライン／実地／未定（ラジオ。初めは未定）を足す。「依頼の内容」の欄の名前を「主旨（先方が確かめたいこと）」にする（列は `request_note` のまま。面談スクリプトの材料も今どおり）。日時・場所は任意のまま。
+- C2 日時が空で記録したとき、本人と SES へのお知らせの題は「面談の依頼が来ました：{案件}（n 次）」、本文に候補と形式を入れる（主旨・タイトルも本文に入れてよい。金額・PV の名前は入れない）。日時があれば今どおり「面談が決まりました」。
+- C3 面談の画面 `/interviews/{id}` の「面談」の欄に、タイトル・候補・形式・主旨を出す（管理者・担当者・本人）。
+- C4 面談の画面に、管理者・担当者だけの「日程・候補」の欄（`POST /interviews/{id}/schedule`）：タイトル・候補 3 つ・形式・主旨・日時・場所を直せる。
+  - 日時が空 → 入った とき：応募の出来事に「n 次面談の日時が決まりました：日時／場所」を 1 行、本人と SES に「面談の日時が決まりました」を知らせる（今の面談の知らせと同じ出し方）。
+  - 何も変わっていなければ「変わっていません。」で、記録も知らせも増やさない。
+  - 応募が終わっている（OPEN でない）と「この応募は終わっています。」で断る。
+  - 権限は今の面談の操作と同じ（`Perms::app`：管理者・その企業の担当者。他社の担当者は 403、エンジニアはルートで 403）。
+- C5 結果の欄の「感想・元請けからの印象」を「結果（例：調整可能）・先方の印象」にする（列は `feedback` のまま）。
+
+### D 契約
+- D1 応募の詳細の「成約を記録」を「契約する」、ボタン［成約にする］を［契約する］、確かめの文を「契約として記録し、本人と SES に知らせます。よろしいですか？」にする。動き・お知らせの中身は今のまま。
+- D2 契約すると `contracts` に 1 行でき、`/ses/contracts` と上位調整一覧の両方に出る。もう一度押しても 2 行目はできない（今どおり「この応募はすでに契約になっています」）。
+- D3 契約を終了しても、`/ses/contracts` と上位調整一覧に「終了」で残る。
+
+### E 全体
+- E1 フッターの版が v0.28.0。
+- E2 `php artisan test` が全部通る。
+- E3 SES・エンジニア向けマニュアルが新しい画面・言葉に合っている（6 章）。
+
+## 3. 仕様
+
+### 3.1 migrate `2026_11_30_000002_interview_schedule.php`（足すだけ）
+
+- `interviews` に `title` string(100) nullable、`cand1`・`cand2`・`cand3` string(60) nullable、`style` string(10) nullable。down は 5 列を落とす。
+- helpers の `PARK_LABELS` に `ivStyle`：`['online' => 'オンライン', 'onsite' => '実地']`。
+
+### 3.2 Service `app/Services/UpperBoard.php`
+
+```php
+class UpperBoard {
+    const PER_PAGE = 10;
+    public static function page($u, int $page): array; // ['rows' => 案件の行, 'total', 'page', 'pages']
+    public static function ivKind(object $iv): string;  // 「二次面談依頼」「一次面談」など
+}
+```
+
+- 手順：
+  1. 自社の AP を読む：`applications` で `ses_id = 自社`、かつ（`status` が `UPPER`、または `application_events` に `UPPER` の状態がある）。select は `id, code, case_id, engineer_id, status` だけ。
+  2. その `case_id` の案件を `cases` から `id, code, title, required_skills, start_date` で読み、`id` の大きい順、10 件ずつに切る。
+  3. そのページの分だけ：`engineers`（`id, code, name`）、`interviews`（`application_id` で）、`contracts`（`application_id` で。`id, code, application_id, start_date, end_date, status, created_at`）、`provider_mails`（`case_id`・`engineer_id`・`reply='question'`・`status='sent'`・`ses_id=自社`。`id, case_id, engineer_id, sent_at`）、`Inbound::query($u)->where('i.sender_kind', 'provider')->whereIn('i.case_id', …)->whereIn('i.engineer_id', …)`（`i.id, i.case_id, i.engineer_id, i.received_at` だけを get）。
+  4. エンジニアごとに記録の配列を作る：`['kind' => 種別, 'date' => 表示の日付か 'ー', 'lines' => [[ラベル, 内容], …], 'at' => 並べる時刻, 'link' => 開く先]`。`at` の降順。
+- 案件の行：`id, code, title, skills, start_date, egs`。エンジニアの行：`engineer_id, eg_code, eg_name, app（id, code, status）, contract（あれば）, records`。
+- 金額・PV の名前の列は読まない。
+
+### 3.3 画面 `ses/upper.blade.php`・`SesController::upper`・ルート
+
+- ルート：`role:ses` の `/ses` グループに `Route::get('/upper', [Ses::class, 'upper']);`。`role:admin,ses` のグループに `Route::post('/interviews/{id}/schedule', [Pip::class, 'schedule']);`。
+- コントローラー：`view('ses.upper', ['board' => UpperBoard::page($r->user(), (int) $r->query('page', 1))])`。
+- `@extends('layouts.app', ['title' => '上位調整一覧', 'wide' => true])`。
+- レイアウト：SES の 24 行を `['上位調整', [['/ses/upper', '上位調整一覧'], ['/inbound', '返信メール']]]`。`$bands['/ses/upper'] = '上位調整一覧'`。169 行の一覧に `/ses/upper`。`back_target()` に `/ses/upper` → `/ses`。
+- 表：`<table class="case-board upper-board">`、見出し 8 列（ID 1・案件 4・必須項目 2・案件始動日 1）。案件の行 `<tr class="upper-case">`。エンジニアの行は、記録の行ごとに `<tr class="upper-eg">`：1 列目は空、2〜3 列目（`colspan=2`、字下げ）に EG-・氏名・AP・操作（`rowspan`＝その人の記録の行の合計）、4 列目に種別と日付（`rowspan`＝その記録の行数）、5〜8 列目（`colspan=4`）に「ラベル：内容」。
+- 「表の見方」（`<details class="board-help">`）：
+  - プロバイダーが承認した（書類通過の）貴社のエンジニアの応募が出ます。面談の調整と、その履歴を残す画面です。
+  - 右の記録は新しい順です。日付が「ー」のものは、日程がまだ決まっていない依頼です。
+  - 面談の依頼が来たら［面談依頼を記録］で、タイトル・候補・主旨を残します。日程が決まったら、面談の［開く］で日時を入れます。
+  - ［契約する］で契約を記録すると、契約の一覧にも出ます。終わった契約も、ここと契約の一覧に残ります。
+  - ほかの企業のエンジニアは出ません。
+
+### 3.4 面談の依頼・日程（`Workflow`・`PipelineController`・views）
+
+- `Workflow::scheduleInterview`：`title`・`cand1..3`・`style` を `str_in` して保存（`style` は `online`／`onsite` 以外は null）。C2 の題・本文の出し分け（日時の有無）。
+- 新しい `Workflow::updateInterview(int $ivId, array $d, $actor): array`（戻りは `['type', 'msg']`）：入力の検査（長さ、`style`、日時の形）→ 変化なし判定 → update → 日時が空から入ったときだけ出来事と知らせ（C4）。`request_note` を変えても面談スクリプトは作り直さない（今の［作り直す］で）。
+- `PipelineController::schedule`：`$this->iv()` で権限 → 応募が OPEN でなければ断る → `updateInterview` → `/interviews/{id}` へ。
+- `pipeline/application.blade.php`：面談の form に `id="interview"`、C1 の欄。成約の form に `id="contract"`、D1 の文。［書類が通過した］のそばに「プロバイダーが承認したら押します。上位調整一覧に出ます。」の 1 文。
+- `pipeline/interview.blade.php`：C3 の表示、C4 の欄（`in_array($u->role, ['admin', 'ses'])` のとき）、C5 の名前。
+- 入力の欄の placeholder：タイトル「お客様担当PMとの面談 など（個人名は書かない）」、候補「12/03 14:00〜15:00」。
+
+### 3.5 プレーヤーごと
+
+| | 管理者 | PARK窓口担当者 | 一般担当者 | エンジニア |
+|---|---|---|---|---|
+| `/ses/upper` | 開けない（今どおり。兼任なら担当者の立場で） | 開ける | 開ける（窓口と同じ） | 開けない |
+| 面談依頼の記録（候補など） | 今どおりできる | 自社の応募でできる | 同じ | できない |
+| 日程・候補の直し | できる | 自社の応募でできる | 同じ | できない（見るだけ） |
+| 面談の画面のタイトル・候補・主旨 | 見る | 見る | 見る | 自分の分を見る |
+| 契約する | 今どおり | 今どおり（名前が［契約する］） | 同じ | できない |
+| 上位調整のタブ | 今のまま（受信メール） | 上位調整一覧／返信メール | 同じ | タブなし |
+
+## 4. 警告（グループ全体に効く変更）
+
+- W1 全企業の SES・担当者の「上位調整」タブの行き先が、返信メールから上位調整一覧に変わる（返信メールは下の段に残る）。
+- W2 ［成約にする］が全員の画面で［契約する］になる（動きは同じ）。
+- W3 他社に情報が見えるようになる変更は無い（B2〜B4 をテストで確かめる）。面談のタイトル・主旨は自由な文なので、個人名を書かないよう placeholder で促す。
+
+## 5. テスト（新規 `tests/Feature/V0280UpperBoardTest.php`）
+
+架空の企業 A（自社）・B（他社）、案件、エンジニア、プロバイダーを DB に直接作る（`V0270ApplyBoardTest` の作り方）。氏名は架空、メールは `@park.example`。
+
+| AC | 立場と手順 | 確かめること |
+|---|---|---|
+| A1・A2・A9 | A の窓口・一般で `/ses/upper` | 200。帯「上位調整一覧」、見出しの 4 語、「表の見方」。`/ses/upper` と `/inbound`（返信メール）のリンク |
+| B5 | 管理者・エンジニアで `/ses/upper` | 200 にならない（403）。管理者の画面のタブは「受信メール」のまま |
+| B1・U1 | A の AP を `submitted`／`doc_passed`／`interview`／書類通過のあと `rejected`／書類通過の前に `rejected` | 2〜4 番目だけ出る |
+| A3・A4 | `doc_passed` の AP | CA-・案件名・必須項目・始動日、EG-・氏名、AP-・「書類通過」 |
+| A5・U9 | 1 回目の面談（日時あり・結果 pass・feedback「調整可能」）→ PV への問い合わせ（question・sent）→ 2 回目（日時なし・候補あり）の順に作る | 並びが「二次面談依頼」「問合せ」「一次面談」。依頼は「ー」と候補の行、一次面談に候補の行が無く結果が出る。［問合せ履歴］が `/provider-mails/{id}` |
+| B2 | 同じ案件に B のエンジニアの `doc_passed` の AP | A の画面に B の氏名・EG-・企業名が無い |
+| B3 | 案件の `price`、AP の `proposed_price`、契約の `price` に目立つ数字、案件にプロバイダー（目立つ名前） | どれも A の画面に出ない |
+| B4 | B が受注 SES の案件に A のエンジニアの AP（`doc_passed`）と、B の PV への問い合わせ（sent） | A の画面に行は出るが、問合せの記録は出ない |
+| A7 | 11 件の案件 | 1 ページ目 10 件、`page=2` に 1 件、「全11件」 |
+| A8 | 該当なしの企業 | 0 件の文 |
+| C1・C2 | A の担当者で `POST /applications/{id}/interview`（日時なし・タイトル・候補 3 つ・`style=online`） | `interviews` に値が入る。本人へのお知らせの題が「面談の依頼が来ました」 |
+| C4 | `POST /interviews/{id}/schedule` で日時を入れる → 同じ値でもう一度 | 1 回目で出来事 1 行とお知らせ。2 回目は増えない。B の担当者は 403、エンジニアは 403。終わった応募は断られる |
+| C3 | 本人で `/interviews/{id}` | タイトル・候補・主旨が出る。「日程・候補」の form は出ない |
+| D1・D2 | `interview` の AP | 上位調整一覧に［契約する］（`#contract`）。`POST /applications/{id}/contract` で `contracts` 1 行、`/ses/contracts` と一覧に CT-。2 回目は 1 行のまま |
+| D3 | 管理者で `POST /contracts/{id}/end` | `/ses/contracts` と一覧に「終了」で残る |
+| E1 | どこかの画面 | `v0.28.0` |
+
+- 今のテストで直すもの（grep）：「成約にする」「成約を記録」「面談が決まりました」（日時なしで作っているテスト）「感想・元請けからの印象」「依頼の内容」。期待の語を変えるだけで、確かめる中身は減らさない。SES のタブの「上位調整」の行き先を見ているテストがあれば `/ses/upper` に。
+
+## 6. マニュアル（`resources/manuals/`）
+
+- `ses.md`：新しい節「上位調整一覧」（何が出るか＝書類通過のあとの自社の応募、記録の種類と並び、「ー」の意味、［面談依頼を記録］［開く］［契約する］、契約は契約の一覧にも出て終わっても残ること、ほかの企業のエンジニアは出ないこと）。返信メールの所（183・193・243 行あたり）の「上のメニューの「上位調整」」を「上のメニューの「上位調整」の下の段の「返信メール」」に。
+- `ses-steps.md`：108・191 行の「上位調整」を同じく「上位調整」→「返信メール」に。面談の依頼（タイトル・候補・主旨）→ 日時が決まったら面談の画面の「日程・候補」→ 結果 → ［契約する］の手順を足す。［書類が通過した］は「プロバイダーが承認したら押す」と 1 文。
+- `engineer.md`・`engineer-steps.md`：面談の依頼のお知らせ（候補・形式が届く）、面談の画面にタイトル・候補・主旨が出ること。
+- 管理者向けは変えない（画面が同じ）。ただし［成約にする］の語があれば［契約する］に。`04_Manuals` の写しは Leo。
+
+## 7. 作業の手順（段階ごとにテストを通す）
+
+**段階 1 面談の項目**
+1. migrate（3.1）と `ivStyle`。
+2. `scheduleInterview` の新しい項目と知らせの出し分け、`updateInterview`、`PipelineController::schedule`、ルート（3.4）。
+3. 応募の詳細・面談の画面の欄と言葉（C1・C3〜C5・D1）。
+4. 今のテストの語を直し、テスト C・D。
+
+**段階 2 一覧**
+5. `UpperBoard`（3.2）。
+6. `SesController::upper`・`ses/upper.blade.php`・ルート・レイアウトのタブと帯と題・`back_target`・CSS（`upper-board` の字下げと縦の結合の罫線。今の `case-board` に合わせる）（3.3）。
+7. テスト A・B。
+
+**段階 3 仕上げ**
+8. マニュアル（6 章）。DummySeed が面談を作っていれば、1 件に架空のタイトル・候補を入れる（無ければ足さない）。
+9. `config/park.php` を `v0.28.0`。README に版と migrate が 1 本増えることを足す。
+10. `php artisan test` 全体 → park-reviewer → park-tester。
+
+**Leo がやること（実装の外）**：前の計画をこの下に戻す（冒頭の囲み）、commit・push、公開版への反映（`park-deploy.sh`。migrate は列の追加だけ）、`04_Manuals` の写し、公開版で SES の画面を開いて確かめる（帯・縦の結合・字下げ・記録の並び）。末尾の「TEZZO に確かめる点」を TEZZO へ。
+
+## 8. TEZZO に確かめる点（答えで作る物が大きく変わる）
+
+- Q1 **グループの案件で、受注 SES は他社のエンジニアの面談調整をこの画面で見る・記録するか**。今の仕組みでは、応募と面談の記録はエンジニアの所属の企業のもので、受注 SES からは見えない（パートナーの人は応募の記録自体が無い）。今回は「自社のエンジニアの応募」だけを出す（U2）。受注 SES にも出すなら、他社のエンジニアはイニシャルだけで出し、面談の記録を案件×エンジニアに持たせる作りになり、仕組みが大きく変わる。
+- Q2 **「PV の承認」＝書類通過（［書類が通過した］を押した時点）でよいか**（U1）。「応募の通知を PV に送った時点」なら、出る応募がもっと前から増え、入口の条件と画面の説明が変わる。
+
+---
+
 # PLAN v0.27.0：SES・担当者の「エンジニア応募状況一覧」（/ses/applications の作り直し）
 
 TEZZO の依頼（2026-11-30「SESの選考・応募画面はこの形で」＋ 261130_EG選考.xlsx のシート「EG応募選定」）を、park-implementer がそのまま作れる形にした計画。この下に、前の計画（v0.23.0）をそのまま残している。

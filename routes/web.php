@@ -198,6 +198,7 @@ Route::middleware('role:admin,ses')->group(function () {
     Route::post('/interviews/{id}/qa', [Pip::class, 'qa']);
     Route::post('/interviews/{id}/regen', [Pip::class, 'regen']);
     Route::post('/interviews/{id}/result', [Pip::class, 'result']);
+    Route::post('/interviews/{id}/schedule', [Pip::class, 'schedule']); // 日程・候補の直し（v0.28.0）
     Route::post('/case-mails/{id}/submitted', [CMail::class, 'submitted']);
     Route::post('/interviews/{id}/ai', [Ai::class, 'queueScript']);
     Route::post('/ai-jobs/{id}/apply', [Ai::class, 'apply']);
@@ -311,6 +312,7 @@ Route::middleware('role:ses')->prefix('ses')->group(function () {
     Route::get('/engineers', [Ses::class, 'engineers']);
     Route::get('/cases', [Ses::class, 'cases']);
     Route::get('/applications', [Ses::class, 'applications']);
+    Route::get('/upper', [Ses::class, 'upper']); // 上位調整一覧（v0.28.0）
     Route::get('/contracts', [Ses::class, 'contracts']);
     Route::get('/invoices', [Ses::class, 'invoices']);
     Route::get('/company', [Ses::class, 'company']);

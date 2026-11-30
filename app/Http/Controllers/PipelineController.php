@@ -67,8 +67,23 @@ class PipelineController extends Controller
     {
         $a = $this->app($r, $id);
         if (!in_array($a->status, ['applied', 'submitted', 'doc_passed', 'interview', 'interviewed'])) return $this->go("/applications/$id", 'この応募は終わっています。', 'bad');
-        $ivId = W::scheduleInterview($id, $r->all(), $r->user());
+        try {
+            $ivId = W::scheduleInterview($id, $r->all(), $r->user());
+        } catch (\RuntimeException $e) {
+            return $this->go("/applications/$id", $e->getMessage(), 'bad')->withInput();
+        }
         return $this->go("/interviews/$ivId", '面談依頼を記録し、面談スクリプト（想定質問と答え方）を作りました。中身を確かめて、必要なら直してください。本人にも知らせました。');
+    }
+
+    // 面談の日程・候補を直す（権限は iv() の Perms::app）
+    public function schedule(Request $r, int $id)
+    {
+        [$iv, $a] = $this->iv($r, $id);
+        if (!in_array($a->status, self::OPEN)) return $this->go("/interviews/$id", 'この応募は終わっています。', 'bad');
+        if ($iv->result !== 'pending') return $this->go("/interviews/$id", '結果を記録した面談の日程は直せません。', 'bad');
+        $res = W::updateInterview($id, $r->all(), $r->user());
+        $back = $this->go("/interviews/$id", $res['msg'], $res['type']);
+        return $res['type'] === 'bad' ? $back->withInput() : $back;
     }
 
     public function contract(Request $r, int $id)
@@ -76,7 +91,7 @@ class PipelineController extends Controller
         $this->app($r, $id);
         try {
             $kid = W::makeContract($id, $r->all(), $r->user());
-            return $this->go("/contracts/$kid", '成約を記録しました。おめでとうございます。');
+            return $this->go("/contracts/$kid", '契約を記録しました。おめでとうございます。');
         } catch (\RuntimeException $e) {
             return $this->go("/applications/$id", $e->getMessage(), 'bad');
         }

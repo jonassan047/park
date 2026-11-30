@@ -626,3 +626,9 @@ table.case-board { min-width: 1180px; background: #fff; font-size: 13px; }
 .apply-ops .btn { margin: 0 6px 4px 0; }
 .apply-ops form .btn { margin: 0; }
 .apply-ops select, .apply-ops input[type=text] { width: auto; margin-right: 6px; }
+
+/* ===== SES の「上位調整一覧」（2026-11-30 TEZZO の 261130_上位調整.xlsx） ===== */
+.upper-board tr.upper-case td { background: var(--blue2); }
+.upper-board td.eg-cell { padding-left: 28px; vertical-align: top; min-width: 240px; }
+.upper-app { margin-top: 4px; }
+.upper-ops { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }

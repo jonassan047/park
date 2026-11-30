@@ -1041,22 +1041,83 @@ class Workflow
         self::refreshEngineerStatus($a->engineer_id);
     }
 
+    // 面談の入力の上限（列の長さと同じ）
+    const IV_TITLE_MAX = 100;
+    const IV_CAND_MAX = 60;
+    const IV_PLACE_MAX = 255;
+
+    // 面談の依頼・日程の入力を整える。形や長さが違うときは RuntimeException
+    private static function interviewInput(array $d): array
+    {
+        $v = [];
+        foreach (['title' => ['タイトル', self::IV_TITLE_MAX], 'cand1' => ['第一候補', self::IV_CAND_MAX], 'cand2' => ['第二候補', self::IV_CAND_MAX],
+            'cand3' => ['第三候補', self::IV_CAND_MAX], 'place' => ['場所・URL', self::IV_PLACE_MAX]] as $k => [$label, $max]) {
+            $v[$k] = str_in($d[$k] ?? '');
+            if (mb_strlen((string) $v[$k]) > $max) throw new \RuntimeException("{$label}は {$max} 字までにしてください。");
+        }
+        $style = str_in($d['style'] ?? '');
+        $v['style'] = isset(PARK_LABELS['ivStyle'][$style ?? '']) ? $style : null;
+        $when = str_replace('T', ' ', (string) str_in($d['scheduled_at'] ?? ''));
+        if ($when !== '' && (!preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/', $when) || strtotime($when) === false)) throw new \RuntimeException('日時の形が正しくありません。');
+        $v['scheduled_at'] = $when ?: null;
+        $v['request_note'] = str_in($d['request_note'] ?? '');
+        return $v;
+    }
+
     public static function scheduleInterview(int $appId, array $d, $actor): int
     {
+        $v = self::interviewInput($d);
         $a = self::loadApp($appId);
         $round = (int) DB::table('interviews')->where('application_id', $appId)->max('round') + 1;
-        $when = str_replace('T', ' ', (string) ($d['scheduled_at'] ?? ''));
-        $id = DB::table('interviews')->insertGetId(['application_id' => $appId, 'round' => $round, 'scheduled_at' => $when ?: null, 'place' => str_in($d['place'] ?? ''),
-            'request_note' => str_in($d['request_note'] ?? ''),
-            'qa_json' => json_encode(Qa::generate($a->case_id, $a->engineer_id, str_in($d['request_note'] ?? '')), JSON_UNESCAPED_UNICODE), 'created_at' => now_str()]);
+        $when = (string) $v['scheduled_at'];
+        $id = DB::table('interviews')->insertGetId($v + ['application_id' => $appId, 'round' => $round,
+            'qa_json' => json_encode(Qa::generate($a->case_id, $a->engineer_id, $v['request_note']), JSON_UNESCAPED_UNICODE), 'created_at' => now_str()]);
         DB::table('applications')->where('id', $appId)->update(['status' => 'interview', 'updated_at' => now_str()]);
-        self::addEvent($appId, 'interview', "{$round}回目 $when ".($d['place'] ?? ''), $actor);
-        $whenText = ($when ?: '日時調整中').'／'.(str_in($d['place'] ?? '') ?? '場所・URL は追ってご連絡');
-        N::toEg($a->engineer_id, "面談が決まりました：{$a->title}（{$round}回目）".Ids::tag($a->code), "面談：{$whenText}\n\nこの案件に合わせた「面談対策の Q&A」を用意しました。面談の前に目を通し、自分の言葉で答えられるようにしておいてください。", "/interviews/$id", true, 'interview');
-        N::toSes($a->ses_id, "面談が決まりました：{$a->title}".Ids::tag($a->code), "面談：{$whenText}\n面談スクリプト（想定質問と答え方）を作りました。", "/interviews/$id", true, 'interview');
+        self::addEvent($appId, 'interview', "{$round}回目 $when ".($v['place'] ?? ''), $actor);
+        $whenText = ($when ?: '日時調整中').'／'.($v['place'] ?? '場所・URL は追ってご連絡');
+        $egNote = 'この案件に合わせた「面談対策の Q&A」を用意しました。面談の前に目を通し、自分の言葉で答えられるようにしておいてください。';
+        $sesNote = '面談スクリプト（想定質問と答え方）を作りました。';
+        if ($when) {
+            N::toEg($a->engineer_id, "面談が決まりました：{$a->title}（{$round}回目）".Ids::tag($a->code), "面談：{$whenText}\n\n{$egNote}", "/interviews/$id", true, 'interview');
+            N::toSes($a->ses_id, "面談が決まりました：{$a->title}".Ids::tag($a->code), "面談：{$whenText}\n{$sesNote}", "/interviews/$id", true, 'interview');
+        } else {
+            // 日時が決まっていないときは「依頼」として知らせる（金額・プロバイダーの名前は入れない）
+            $body = "日程はこれから調整します。\n".($v['title'] ? "タイトル：{$v['title']}\n" : '').UpperBoard::candText((object) $v)
+                .($v['request_note'] ? "\n主旨：{$v['request_note']}" : '');
+            $subject = "面談の依頼が来ました：{$a->title}（{$round} 次）".Ids::tag($a->code);
+            N::toEg($a->engineer_id, $subject, "{$body}\n\n{$egNote}", "/interviews/$id", true, 'interview');
+            N::toSes($a->ses_id, $subject, "{$body}\n\n{$sesNote}", "/interviews/$id", true, 'interview');
+        }
         if (($actor->role ?? '') === 'ses') N::toAdmins("SES から面談依頼の報告：{$a->title}".Ids::tag($a->code),"{$a->eg_name} さん／面談：{$whenText}", "/interviews/$id", false, 'interview');
         N::audit($actor->id, 'interview', self::selfMark($actor, $a->engineer_id)."{$a->title} {$round}回目");
         return $id;
+    }
+
+    // 面談の日程・候補の直し。日時が空から入ったときだけ、応募の出来事と知らせを足す。戻りは ['type', 'msg']
+    // 主旨を変えても面談スクリプトは作り直さない（面談の画面の「作り直す」で）
+    public static function updateInterview(int $ivId, array $d, $actor): array
+    {
+        try {
+            $v = self::interviewInput($d);
+        } catch (\RuntimeException $e) {
+            return ['type' => 'bad', 'msg' => $e->getMessage()];
+        }
+        $iv = DB::table('interviews')->find($ivId);
+        // 改行の違いと、日時の秒は、変化に数えない
+        $norm = fn (string $k, $x) => $k === 'scheduled_at' ? substr((string) $x, 0, 16) : str_replace("\r\n", "\n", (string) $x);
+        $changed = array_filter(array_keys($v), fn ($k) => $norm($k, $v[$k]) !== $norm($k, $iv->$k));
+        if (!$changed) return ['type' => 'ok', 'msg' => '変わっていません。'];
+        DB::table('interviews')->where('id', $ivId)->update($v);
+        $a = self::loadApp($iv->application_id);
+        N::audit($actor->id, 'interview', self::selfMark($actor, $a->engineer_id)."{$a->title} {$iv->round}回目の日程・候補を直した");
+        if ($iv->scheduled_at || !$v['scheduled_at']) return ['type' => 'ok', 'msg' => '保存しました。'];
+
+        $whenText = fmt_dt($v['scheduled_at']).'／'.($v['place'] ?? '場所・URL は追ってご連絡');
+        self::addEvent($iv->application_id, 'interview', "{$iv->round} 次面談の日時が決まりました：{$whenText}", $actor);
+        $subject = "面談の日時が決まりました：{$a->title}（{$iv->round} 次）".Ids::tag($a->code);
+        N::toEg($a->engineer_id, $subject, "面談：{$whenText}\n\n面談の前に「面談対策の Q&A」に目を通してください。", "/interviews/$ivId", true, 'interview');
+        N::toSes($a->ses_id, $subject, "面談：{$whenText}", "/interviews/$ivId", true, 'interview');
+        return ['type' => 'ok', 'msg' => '保存しました。面談の日時を、本人と SES に知らせました。'];
     }
 
     public static function interviewResult(int $ivId, string $result, ?string $feedback, $actor): void

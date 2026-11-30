@@ -87,6 +87,12 @@ git pull --ff-only
 
 緑系・丸いフォント（M PLUS Rounded 1c、Google Fonts）の公園風。見本は 41_Park-Project の `99_Data/index.html`（2026-10-16 に適用）。トップの写真（`public/img/`）は Unsplash のフリー画像を取り込んだもの（外部からは読み込まない）。
 
+### SES の「上位調整一覧」（v0.28.0。2026-11-30）
+
+- TEZZO の 261130_上位調整.xlsx。`/ses/upper` に、書類通過より先に進んだ自社の応募を案件ごとに並べ、面談の依頼・面談・問合せ・契約の記録を新しい順に出す（`app/Services/UpperBoard.php`。10件ずつ。他社の応募は読まない。金額・プロバイダーの名前は出さない）。「上位調整」のタブはここが先頭で、「返信メール」は下の段。
+- 面談の依頼にタイトル・第一〜第三候補・形式を足した。日程・候補は面談の画面から直す（`POST /interviews/{id}/schedule`）。［成約にする］の名前は［契約する］（動きは同じ）。
+- **マイグレーションが 1 本増える**：`2026_11_30_000002_interview_schedule.php`（`interviews` に列を 5 つ足すだけ）。テストは `tests/Feature/V0280UpperBoardTest.php`。
+
 ### SES の「エンジニア応募状況一覧」（v0.27.0。2026-11-30）
 
 - TEZZO の 261130_EG選考.xlsx。`/ses/applications` を、案件ごとに自社のエンジニアの返事・応募を並べる形にした（`app/Services/ApplyBoard.php`。10件ずつ。他社のエンジニアは SQL の条件で読まない。金額は出さない）。PV への問い合わせは `POST /case-mails/{id}/provider-draft`（`intent=question`）。

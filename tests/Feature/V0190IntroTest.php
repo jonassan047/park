@@ -329,7 +329,7 @@ class V0190IntroTest extends TestCase
 
     public function test_t36_version(): void
     {
-        $this->assertSame('v0.27.0', config('park.version'));
-        $this->get('/login')->assertOk()->assertSee('v0.27.0');
+        $this->assertSame('v0.28.0', config('park.version'));
+        $this->get('/login')->assertOk()->assertSee('v0.28.0');
     }
 }

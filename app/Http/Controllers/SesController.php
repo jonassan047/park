@@ -119,6 +119,12 @@ class SesController extends Controller
         ]);
     }
 
+    public function upper(Request $r)
+    {
+        // 「上位調整一覧」（2026-11-30 TEZZO の 261130_上位調整.xlsx）
+        return view('ses.upper', ['board' => \App\Services\UpperBoard::page($r->user(), (int) $r->query('page', 1))]);
+    }
+
     public function contracts(Request $r)
     {
         $list = DB::table('contracts as k')->join('cases as c', 'c.id', '=', 'k.case_id')->join('engineers as e', 'e.id', '=', 'k.engineer_id')
