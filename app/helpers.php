@@ -550,6 +550,7 @@ function back_target(string $path)
     // SES
     if (preg_match('#^/ses/(engineers|cases|applications|upper|contracts|invoices|company)$#', $path)) return '/ses';
     if (preg_match('#^/ses/company/(edit|users/new)$#', $path)) return '/ses/company';
+    if (preg_match('#^/ses/engineers/\d+/results$#', $path)) return list_url('engineers');
     // エンジニア
     if (preg_match('#^/eg/(offers|applications)$#', $path)) return '/eg';
     // 案件

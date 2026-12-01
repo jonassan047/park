@@ -512,7 +512,7 @@ table.eg-list { min-width: 1100px; font-size: 13px; }
 .eg-list td.mail { word-break: break-all; font-size: 12px; }
 .eg-list td.skills { width: 18%; }
 .eg-list td.addr { font-size: 12px; min-width: 120px; }
-.eg-list td.ops { width: 170px; text-align: center; white-space: normal; }
+.eg-list td.ops { width: 250px; min-width: 250px; text-align: center; white-space: normal; } /* 停止・退会・実績・詳細が1行に並ぶ幅 */
 .eg-list td.ops > div { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; align-items: center; }
 
 /* ===== デザインテンプレート（2026-11-30 TEZZO）：画面全体を立場の色にする。SES＝緑（上の :root のまま）、管理者＝青、エンジニア＝紫 ===== */

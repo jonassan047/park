@@ -144,13 +144,27 @@ class SesController extends Controller
     public function contracts(Request $r)
     {
         // 「エンジニア契約状況一覧」（2026-12-01 TEZZO の Excel「契約」シート）。チェックは、はじめは両方入り
+        return $this->contractList($r);
+    }
+
+    // エンジニア1人の「実績一覧」（2026-12-01 TEZZO）：契約状況一覧と同じ表を、その人だけにする。自社のエンジニアでなければ 404
+    public function results(Request $r, int $id)
+    {
+        $eg = DB::table('engineers')->where('id', $id)->where('ses_id', $r->user()->ses_id)->first(['id', 'code', 'name', 'status']);
+        abort_unless($eg, 404);
+        return $this->contractList($r, $eg);
+    }
+
+    // 出すのは、どちらも自社の契約だけ
+    private function contractList(Request $r, ?object $eg = null)
+    {
         $state = ['active', 'ended'];
         if ($r->query('f') === '1') $state = array_values(array_intersect($state, array_filter((array) $r->query('state', []), 'is_string')));
         $list = DB::table('contracts as k')->join('cases as c', 'c.id', '=', 'k.case_id')->join('engineers as e', 'e.id', '=', 'k.engineer_id')
-            ->where('k.ses_id', $r->user()->ses_id)->whereIn('k.status', $state)
+            ->where('k.ses_id', $r->user()->ses_id)->whereIn('k.status', $state)->when($eg, fn ($q) => $q->where('k.engineer_id', $eg->id))
             ->select('k.*', 'c.code as case_code', 'c.title', 'c.required_skills', 'e.code as eg_code', 'e.name as eg_name', 'e.ses_id as eg_ses_id')
             ->orderBy('k.status')->orderBy('c.code')->orderBy('e.code')->get();
-        return view('ses.contracts', compact('list', 'state'));
+        return view('ses.contracts', compact('list', 'state', 'eg'));
     }
 
     public function invoices(Request $r)

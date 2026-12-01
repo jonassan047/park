@@ -310,6 +310,7 @@ Route::middleware('role:ses')->prefix('ses')->group(function () {
     Route::get('/providers/{id}', [Prov::class, 'show'])->whereNumber('id');
     Route::get('/', [Ses::class, 'dashboard']);
     Route::get('/engineers', [Ses::class, 'engineers']);
+    Route::get('/engineers/{id}/results', [Ses::class, 'results'])->whereNumber('id'); // エンジニア1人の実績一覧
     Route::get('/cases', [Ses::class, 'cases']);
     Route::get('/applications', [Ses::class, 'applications']);
     Route::get('/applications/{case}/{eg}', [Ses::class, 'application'])->whereNumber(['case', 'eg']); // 案件×エンジニアの詳細（v0.29.0）

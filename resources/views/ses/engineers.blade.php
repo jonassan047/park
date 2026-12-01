@@ -22,6 +22,7 @@
 @if($e->status !== 'left')@if($e->suspended_at)<x-post :action="$egBase.'/resume'" label="再開" cls="small" :fields="$back" confirm="このエンジニアを再開します。ログインでき、案件の配信の候補にも出るようになります。" />
 @else<x-post :action="$egBase.'/suspend'" label="停止" cls="ghost small" :fields="$back" :confirm="engineer_stop_confirm(isset($working[$e->id]), (int) ($inSel[$e->id] ?? 0))" />@endif
 <x-post :action="$egBase.'/delete'" label="退会" cls="danger small" :fields="$back" confirm="このエンジニアを退会済みにします。ログインできなくなり、元に戻せません（記録は残ります）。よろしいですか？" />@endif
+<a class="btn small" href="{{ url('/ses/engineers/'.$e->id.'/results') }}">実績</a>
 <a class="btn small" href="{{ url($egBase) }}">詳細</a></div></td></tr>
 <tr @class(['is-left' => $gone])><td>{{ work_badge($e) }}</td><td>{{ age_short($e->birth_year) }}</td><td>{{ $e->account }}</td><td>{{ $e->staff_name ?: '—' }}</td>
 <td>{{ $e->apps }}</td><td>{{ man_short($e->min_price) }}</td><td class="addr">{{ city_only($e->address) }}</td></tr></tbody>
