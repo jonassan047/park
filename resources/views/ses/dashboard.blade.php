@@ -1,7 +1,7 @@
 @extends('layouts.app', ['title' => id_title($s->code, $s->name), 'wide' => true])
 @section('content')
 {{-- 構成は TEZZO の 261130_ダッシュボード.xlsx（2026-11-30）：たためる「稼働状況」→「案件一覧」（表示の選択・案件を登録・10件ずつ） --}}
-@if(!$engs->count())<x-card title="エンジニアを登録しましょう"><p>貴社のエンジニアを登録すると、合う案件が届くようになります。</p><a class="btn small" href="{{ url('/engineers/new') }}">エンジニアを登録する</a></x-card>@endif
+@if(!$engs->count())<x-card title="エンジニアを登録しましょう"><p>貴社のエンジニアを登録すると、合う案件が届くようになります。</p><a class="btn small reg" href="{{ url('/engineers/new') }}">エンジニアを登録する</a></x-card>@endif
 <details class="dash-work" data-remember="ses-work" open>
 <summary><div class="role-hero slim" style="background-image:url('{{ asset('img/hero.jpg') }}')"><p>稼働状況</p></div></summary>
 <x-card><x-table :head="['', '所属エンジニア', '稼働中', '提案可', '選考中', '直近実績（今月）', '年度累計（4月から）']">
@@ -16,7 +16,7 @@
 @foreach(['own' => '自社案件', 'group' => 'グループ案件'] as $k => $t)<label><input type="checkbox" name="owner[]" value="{{ $k }}" @checked(in_array($k, $owner)) onchange="this.form.submit()"> {{ $t }}</label>@endforeach
 <noscript><button class="btn small">表示</button></noscript>
 </form>
-<a class="btn" href="{{ url('/cases/new') }}">案件を登録</a>
+<a class="btn reg" href="{{ url('/cases/new') }}">案件を登録</a>
 </div>
 <div class="tablewrap"><table class="case-board">
 <thead><tr><th>ID</th><th>案件</th><th>必須項目</th><th>案件受信日</th><th>返信期日</th><th>案件始動日</th><th>EG検索</th><th>P堤</th><th>G堤</th><th>見送</th><th>提案</th><th>上位</th><th>受注</th><th></th></tr></thead>
@@ -29,7 +29,7 @@
 <td class="date">{{ $c->created_at ? fmt_date($c->created_at) : '' }}</td>
 <td class="date">{{ $c->deadline ? fmt_date($c->deadline) : '' }}</td>
 <td class="date">{{ $c->start_date ? fmt_date($c->start_date) : '' }}</td>
-<td class="mid nw">@if($c->search === 'todo')<a class="search-todo" href="{{ url('/cases/'.$c->id) }}#keywords">検索</a>@elseif($c->search === 'done')<span class="search-done">検索済</span>@else<span>ー</span>@endif</td>
+<td class="mid nw">@if($c->search === 'todo')<a class="btn small search-todo" href="{{ url('/cases/'.$c->id) }}#keywords">検索</a>@elseif($c->search === 'done')<span class="search-done">検索済</span>@else<span>ー</span>@endif</td>
 @foreach([$c->p, $c->g, $c->skip, $c->proposed, $c->upper] as $v)<td class="num{{ $c->counted ? ' on' : '' }}">{{ $v }}</td>@endforeach
 <td class="res {{ ['P' => 'res-p', 'G' => 'res-g', '失' => 'res-lost'][$c->result] ?? '' }}">{{ $c->result }}</td>
 <td><a class="btn small" href="{{ url('/cases/'.$c->id) }}">開く</a></td></tr>

@@ -48,13 +48,13 @@ $egState = engineer_state($e, $eu);
 <dt>アピール</dt><dd>{!! nl2br(e($e->appeal)) ?: '—' !!}</dd><dt>本人希望</dt><dd>{!! nl2br(e($e->wishes)) ?: '—' !!}</dd>
 </dl></x-card>
 
-<x-card title="スキル"><x-slot:actions><a class="btn small" href="{{ url('/engineers/'.$e->id.'/skills') }}">スキルを登録・編集</a></x-slot:actions>
+<x-card title="スキル"><x-slot:actions><a class="btn small reg" href="{{ url('/engineers/'.$e->id.'/skills') }}">スキルを登録・編集</a></x-slot:actions>
 @if($skills)<dl class="dl">@foreach($skills as $line)<dt>{{ $line['title'] }}</dt><dd>{{ $line['text'] }}</dd>@endforeach</dl>
 @else<p class="empty">まだ登録がありません。</p>@endif</x-card>
 
 @if($introView)
 <section id="intro"></section>
-<x-card title="推薦文（社内用）"><x-slot:actions>@if($introCanEdit)<a class="btn small" href="{{ url('/engineers/'.$e->id.'/intro') }}">{{ $introRows->isEmpty() ? '推薦文を登録する' : '推薦文を更新する' }}</a>@else<a class="btn ghost small" href="{{ url('/engineers/'.$e->id.'/intro') }}">開く</a>@endif</x-slot:actions>
+<x-card title="推薦文（社内用）"><x-slot:actions>@if($introCanEdit)<a class="btn small{{ $introRows->isEmpty() ? ' reg' : '' }}" href="{{ url('/engineers/'.$e->id.'/intro') }}">{{ $introRows->isEmpty() ? '推薦文を登録する' : '推薦文を更新する' }}</a>@else<a class="btn ghost small" href="{{ url('/engineers/'.$e->id.'/intro') }}">開く</a>@endif</x-slot:actions>
 @forelse($introRows as $ir)
 @if($u->role === 'admin')<p class="muted small">{{ $ir->ses_name }}{{ !empty($ir->former) ? '（前の所属）' : '' }}</p>@endif
 <details><summary>本文を開く（{{ mb_strlen($ir->body) }}文字・更新 {{ fmt_date($ir->updated_at) }} {{ $ir->updater_name }}）</summary><pre class="mailbody">{{ $ir->body }}</pre></details>

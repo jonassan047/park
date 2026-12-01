@@ -23,7 +23,7 @@
 <x-card title="いま管理者がやること"><x-table :head="['案件', 'エンジニア', '状態', '次の手順', '']" :count="$todo->count()" empty="ありません。">
 @foreach($todo as $a)<tr><td><x-code :v="$a->case_code" />　{{ $a->title }}</td><td><x-code :v="$a->eg_code" />　{{ $a->eg_name }}</td><td>{{ badge('appStatus', $a->status) }}</td><td>{{ $next[$a->status] }}</td><td><a class="btn small" href="{{ url('/applications/'.$a->id) }}">開く</a></td></tr>@endforeach
 </x-table></x-card>
-<x-card title="募集中の案件"><x-slot:actions><a class="btn small" href="{{ url('/cases/new') }}">案件を登録</a></x-slot:actions>
+<x-card title="募集中の案件"><x-slot:actions><a class="btn small reg" href="{{ url('/cases/new') }}">案件を登録</a></x-slot:actions>
 <x-table :head="['案件', '金額', '配信', '応募', '']" :count="$openCases->count()" empty="募集中の案件はありません。「案件を登録」から入れます。">
 @foreach($openCases as $c)<tr><td><x-code :v="$c->code" />　{{ $c->title }}</td><td>{{ man($c->price) }}</td><td>{{ $c->offers }}</td><td>{{ $c->apps }}</td><td><a class="btn small" href="{{ url('/cases/'.$c->id) }}">開く</a></td></tr>@endforeach
 </x-table></x-card>

@@ -606,7 +606,7 @@ class V090DisplayIdTest extends TestCase
     // T26：版
     public function test_t26_version(): void
     {
-        $this->assertSame('v0.31.0', config('park.version'));
-        $this->get('/login')->assertOk()->assertSee('v0.31.0');
+        $this->assertSame('v0.32.0', config('park.version'));
+        $this->get('/login')->assertOk()->assertSee('v0.32.0');
     }
 }

@@ -603,12 +603,12 @@ table.case-board { min-width: 1180px; background: #fff; font-size: 13px; }
 .case-board td.skills { max-width: 170px; }
 .case-board td.mid, .case-board td.num, .case-board td.res { text-align: center; }
 .case-board td.num { width: 34px; }
-.case-board td.num.on { background: #ffff66; color: #222; }
+.case-board td.num.on { background: var(--blue3); color: rgb(var(--darkest-rgb)); font-size: 18px; font-weight: 800; }
 .case-board td.res { width: 34px; font-weight: 800; }
 .case-board td.res-p { background: #e60000; color: #fff; }
 .case-board td.res-g { background: #ffc000; color: #222; }
 .case-board td.res-lost { background: #bdd7ee; color: #222; }
-.case-board .search-todo { font-weight: 800; }
+.case-board .search-todo { color: #fff; }
 .case-board .search-done { color: #999; }
 .pager { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; margin: 12px 0 0; }
 .board-help summary { cursor: pointer; color: var(--sub); }
@@ -690,3 +690,7 @@ table.apply-sheet.contract-sheet th { text-align: left; }
 .findbar button { border: 1px solid var(--grid); background: #fff; color: var(--ink); font-family: inherit; font-weight: 700; cursor: pointer; }
 .tablewrap > table.eg-list tbody { border-bottom: 2px solid var(--grid); }
 .tablewrap > table tr.is-left > td { background: #f2f2f2; }
+
+/* 「登録」の入口のボタンは、紫がかった赤（どの立場でも同じ。2026-12-01 TEZZO） */
+.btn.reg { background: #b0285f; border-color: #b0285f; color: #fff; box-shadow: 0 2px 6px rgba(176, 40, 95, .28); }
+.btn.reg:hover { background: #8d1e4b; border-color: #8d1e4b; color: #fff; box-shadow: 0 4px 12px rgba(176, 40, 95, .32); }

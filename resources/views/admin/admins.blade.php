@@ -1,6 +1,6 @@
 @extends('layouts.app', ['title' => '管理者', 'wide' => true])
 @section('content')
-<p class="right"><a class="btn small" href="{{ url('/admin/admins/new') }}">管理者を登録</a></p>
+<p class="right"><a class="btn small reg" href="{{ url('/admin/admins/new') }}">管理者を登録</a></p>
 <x-table :head="['ID', '名前', '企業名', 'メール', '登録状況', '最終ログイン', '']" :count="$admins->count()">
 @foreach($admins as $u)@php
 $state = user_state($u);

@@ -21,7 +21,7 @@
 </x-card>
 </div><div>
 @include('partials.left-toggle')
-<x-card title="担当者"><x-slot:actions>@if($s->status === 'active')<a class="btn small" href="{{ url('/admin/ses/'.$s->id.'/users/new') }}">一般担当者を登録</a>@endif</x-slot:actions>
+<x-card title="担当者"><x-slot:actions>@if($s->status === 'active')<a class="btn small reg" href="{{ url('/admin/ses/'.$s->id.'/users/new') }}">一般担当者を登録</a>@endif</x-slot:actions>
 @if($noUsable === 'stopped')<p class="bad-text">使える担当者がいません。止めている担当者を再開するか、一般担当者を登録してください。</p>@endif
 @if($noUsable === 'left')<p class="bad-text">使える担当者がいません。一般担当者を登録してください。</p>@endif
 @if($usersShown->count() + $dualAdminsShown->count() || !$staffLeft['hidden'])
@@ -73,7 +73,7 @@ $isRepRow = (int) $u->id === (int) $s->rep_user_id || (int) $u->id === (int) $s-
 @endif
 </x-card>
 @endif
-<x-card title="エンジニア">@if($s->status === 'active')<x-slot:actions><a class="btn small" href="{{ url('/engineers/new?ses='.$s->id) }}">エンジニアを登録</a></x-slot:actions> @endif
+<x-card title="エンジニア">@if($s->status === 'active')<x-slot:actions><a class="btn small reg" href="{{ url('/engineers/new?ses='.$s->id) }}">エンジニアを登録</a></x-slot:actions> @endif
 @if($engsShown->count() || !$egLeft['hidden'])
 <x-table :head="['ID', '名前', '稼働状況', '登録状況', '希望', '']" :count="$engsShown->count()">
 @foreach($engsShown as $e)@php $egBase = '/engineers/'.$e->id; $back = ['back' => 'ses']; @endphp<tr @class(['is-left' => is_left_row('eg', $e)])><td><x-code :v="$e->code" /></td><td>{{ $e->name }}</td><td>{{ work_badge($e) }}</td><td>{{ $e->account }}<br><small class="muted">{{ $e->mail }}</small></td><td>{{ man($e->desired_price) }}</td>
