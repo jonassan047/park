@@ -698,6 +698,12 @@ table.apply-sheet.contract-sheet th { text-align: left; }
 /* 大きいボタン（SES・担当者一覧の［SES を仮登録］。2026-12-01 TEZZO） */
 .btn.big { font-size: 16px; padding: 12px 28px; }
 
+/* ===== エンジニアの画面（v0.36.0） ===== */
+/* できないボタン：薄くして、押せない見た目にする（理由の title を出すので、pointer-events は止めない） */
+.btn.is-off, .btn.is-off:hover { opacity: .4; cursor: default; transform: none; background: var(--blue); border-color: var(--blue); }
+/* 上位調整：応募ごとの見出しの行に色を付けて、区切りを分かりやすく */
+.tablewrap > table.eg-upper tr.upper-case > td { background: var(--blue2); }
+
 /* ===== 管理者の一覧（v0.35.0 SES の画面に合わせた表） ===== */
 .board-filter label select { width: auto; margin-left: 4px; }
 .board-filter.apply-filter { align-items: center; }

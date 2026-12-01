@@ -8,6 +8,7 @@ use App\Services\CaseAi;
 use App\Services\CaseParser;
 use App\Services\CaseSearch;
 use App\Services\CaseThread;
+use App\Services\EgOffer;
 use App\Services\Ids;
 use App\Services\Matcher;
 use App\Services\Notifier as N;
@@ -298,23 +299,41 @@ class CaseController extends Controller
         abort_unless(Perms::caseView($u, $c), 403);
         $eid = $u->role === 'eg' ? $u->engineer_id : (int) $r->input('engineer_id');
         if ($u->role === 'ses') abort_unless(DB::table('engineers')->where('id', $eid)->where('ses_id', $u->ses_id)->exists(), 403);
+        // 失敗の戻り先：「案件」の応募の画面から送ったとき（from=offers）はその画面へ、ほかは案件の画面へ
+        $back = $u->role === 'eg' && $r->input('from') === 'offers' ? "/eg/offers/$id/apply" : "/cases/$id";
+        // エンジニア本人の応募は、画面と同じ判定でサーバーでも断る
+        if ($u->role === 'eg' && ($why = EgOffer::applyWhy($c, DB::table('engineers')->find($eid), EgOffer::offer($id, (int) $eid), EgOffer::application($id, (int) $eid)))) {
+            return $this->go($back, $why, 'bad');
+        }
         if ($u->role === 'eg' && !($r->boolean('start_ok') && $r->boolean('price_ok') && $r->boolean('style_ok')) && !str_in($r->input('condition_note'))) {
-            return $this->go("/cases/$id", '条件で合わない点がある場合は、「気になること」に書いてから応募してください。', 'bad');
+            return $this->go($back, '条件で合わない点がある場合は、「気になること」に書いてから応募してください。', 'bad')->withInput();
         }
         try {
-            $appId = W::apply($id, $eid, $r->all(), $u);
+            // エンジニアからは確認の項目だけを受け取る（本人確認の省略 skip_confirm・提示の金額 proposed_price は指定させない）
+            $appId = W::apply($id, $eid, $u->role === 'eg' ? $r->only(['start_ok', 'price_ok', 'style_ok', 'condition_note']) : $r->all(), $u);
             CM::reply($id, $eid, 'interested', str_in($r->input('condition_note')), $u->role === 'eg' ? 'app' : 'ses', (int) $u->id);
             return $this->go("/applications/$appId", '応募しました。管理者がスキルシートを案件に合わせて整え、提出します。');
         } catch (\RuntimeException $e) {
-            return $this->go("/cases/$id", $e->getMessage(), 'bad');
+            return $this->go($back, $e->getMessage(), 'bad')->withInput();
         }
     }
 
+    // 見送り：自分に案内が届いていて、まだ応募も見送りもしていない募集中の案件だけ
     public function decline(Request $r, int $id)
     {
-        DB::table('case_offers')->where('case_id', $id)->where('engineer_id', $r->user()->engineer_id)->update(['status' => 'declined', 'decline_reason' => str_in($r->input('reason'))]);
-        N::audit($r->user()->id, 'offer-decline', "案件 {$id}：".$r->input('reason'));
-        CM::reply($id, (int) $r->user()->engineer_id, 'declined', str_in($r->input('reason')), 'app', (int) $r->user()->id);
+        $c = $this->load($id);
+        $eid = (int) $r->user()->engineer_id;
+        $offer = EgOffer::offer($id, $eid);
+        abort_unless($offer, 404);
+        $back = $r->input('from') === 'offers' ? "/eg/offers/$id/decline" : "/cases/$id";
+        if ($why = EgOffer::declineWhy($c, $offer, EgOffer::application($id, $eid))) return $this->go($back, $why, 'bad');
+        $reason = $r->input('reason');
+        if (!in_array($reason, EgOffer::DECLINE_REASONS, true)) return $this->go($back, '見送りの理由を選んでください。', 'bad');
+        // 二重に送られても、記録と返事は1回だけ
+        $done = DB::table('case_offers')->where('id', $offer->id)->where('status', '!=', 'declined')->update(['status' => 'declined', 'decline_reason' => $reason]);
+        if (!$done) return $this->go($back, EgOffer::DECLINED, 'bad');
+        N::audit($r->user()->id, 'offer-decline', "案件 {$id}：".$reason);
+        CM::reply($id, $eid, 'declined', $reason, 'app', (int) $r->user()->id);
         return $this->go('/eg/offers', '見送りました。');
     }
 

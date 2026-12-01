@@ -1,4 +1,4 @@
-{{-- 案件のやり取りの中身（発言の一覧と入力欄）。$threads は発言つき、$e はエンジニア、$why は書けない理由（書けるなら null）、$action は送り先 --}}
+{{-- 案件のやり取りの中身（発言の一覧と入力欄）。$threads は発言つき、$e はエンジニア、$why は書けない理由（書けるなら null）、$action は送り先。$from は送ったあとの戻り先の印（無ければ付けない） --}}
 @php
   $u = auth()->user();
   $partnerId = $partnerId ?? \App\Services\CaseThread::currentPartner($c, $e);
@@ -15,6 +15,7 @@
   <p class="muted">{{ $why }}</p>
 @else
   <form method="post" action="{{ url($action) }}">@csrf
+  @if(!empty($from))<input type="hidden" name="from" value="{{ $from }}">@endif
   <x-field label="メッセージ（1〜2000 字）" name="body" type="textarea" rows="4" required />
   <button class="btn">送る</button></form>
 @endif

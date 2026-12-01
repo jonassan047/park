@@ -33,7 +33,9 @@ class PipelineController extends Controller
             'cm' => $canProvider ? $cm : null,
             'pm' => $canProvider ? DB::table('provider_mails')->where('case_mail_id', $cm->id)->orderByDesc('id')->first() : null,
             'a' => $a, 'open' => in_array($a->status, self::OPEN),
-            'events' => DB::table('application_events as ev')->leftJoin('users as u', 'u.id', '=', 'ev.user_id')->where('application_id', $id)->select('ev.*', 'u.name')->orderBy('ev.id')->get(),
+            'events' => DB::table('application_events as ev')->leftJoin('users as u', 'u.id', '=', 'ev.user_id')->where('application_id', $id)
+                ->when($r->user()->role === 'eg', fn ($q) => $q->where('ev.status', '!=', 'note')) // 担当者のメモは本人に出さない
+                ->select('ev.*', 'u.name')->orderBy('ev.id')->get(),
             'ivs' => DB::table('interviews')->where('application_id', $id)->orderBy('round')->get(),
             'contract' => DB::table('contracts')->where('application_id', $id)->first(),
             'sheetUrl' => url("/engineers/{$a->engineer_id}/sheet?case={$a->case_id}&anon=1"),

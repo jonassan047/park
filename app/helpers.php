@@ -554,6 +554,7 @@ function back_target(string $path)
     if (preg_match('#^/ses/engineers/\d+/results$#', $path)) return list_url('engineers');
     // エンジニア
     if (preg_match('#^/eg/(offers|applications)$#', $path)) return '/eg';
+    if (preg_match('#^/eg/offers/\d+/(apply|question|decline)$#', $path)) return '/eg/offers';
     // 案件
     if ($path === '/cases/new' || preg_match('#^/cases/\d+$#', $path)) return list_url('cases');
     if (preg_match('#^/cases/(\d+)/threads/\d+$#', $path, $m)) return $role === 'eg' ? '/cases/'.$m[1] : '/threads';

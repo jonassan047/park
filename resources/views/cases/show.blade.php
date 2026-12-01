@@ -86,17 +86,8 @@ $newLayout = $canMail;
   @elseif($offer && $offer->status === 'declined')
     <x-card title="見送りました"><p class="muted">{{ $offer->decline_reason }}</p></x-card>
   @else
-    <x-card title="応募する"><form method="post" action="{{ url('/cases/'.$c->id.'/apply') }}">@csrf
-    <p class="muted">面談で条件が合わずに落ちるのを防ぐため、応募の前に確かめてください。</p>
-    <x-field :label="'開始（'.fmt_date($c->start_date).'）に間に合う'" name="start_ok" type="checkbox" />
-    <x-field :label="'金額（'.\App\Services\CaseMail::priceFor($c, (int) $u->engineer_id).'）で問題ない'" name="price_ok" type="checkbox" />
-    <x-field :label="'働き方・場所（'.lbl('workStyle', $c->work_style).($c->location ? '／'.$c->location : '').'）で問題ない'" name="style_ok" type="checkbox" />
-    <x-field label="気になること・伝えたいこと" name="condition_note" type="textarea" rows="2" />
-    <button class="btn">この案件に応募する</button></form></x-card>
-    @php $reasons = ['スキルが合わない', '金額が合わない', '時期が合わない', '場所・働き方が合わない', '内容に興味がない', 'その他']; @endphp
-    <x-card title="見送る"><form method="post" action="{{ url('/cases/'.$c->id.'/decline') }}">@csrf
-    <x-field label="理由（今後の案件選びに使います）" name="reason" type="select" :options="array_combine($reasons, $reasons)" />
-    <button class="btn ghost">見送る</button></form></x-card>
+    <x-card title="応募する">@include('cases._eg_apply_form')</x-card>
+    <x-card title="見送る">@include('cases._eg_decline_form')</x-card>
   @endif
   {{-- 応募の前でも後でも、同じ1本が続く。どの状態でも出す（書けないときは理由を出す） --}}
   <x-card title="担当者とのやり取り" id="thread">

@@ -31,6 +31,23 @@ class UpperBoard
         return ['rows' => $rows, 'total' => $total, 'page' => $page, 'pages' => $pages];
     }
 
+    // v0.36.0 エンジニアの「上位調整」：本人の応募を全部（状態を問わない。前の所属の分も）と、その面談・契約の記録。
+    // 金額の列は読まない。プロバイダーへの問合せと受信メールは読まない（records に空を渡す）
+    public static function forEngineer(int $eid): Collection
+    {
+        $apps = DB::table('applications as a')->join('cases as c', 'c.id', '=', 'a.case_id')->where('a.engineer_id', $eid)
+            ->orderByDesc('a.updated_at')->orderByDesc('a.id')
+            ->get(['a.id', 'a.code', 'a.status', 'a.applied_at', 'a.updated_at', 'c.id as case_id', 'c.code as case_code', 'c.title', 'c.start_date']);
+        $ids = $apps->pluck('id')->all();
+        $ivs = DB::table('interviews')->whereIn('application_id', $ids)
+            ->get(['id', 'application_id', 'round', 'title', 'cand1', 'cand2', 'cand3', 'style', 'request_note', 'scheduled_at', 'place', 'result', 'feedback', 'created_at'])
+            ->groupBy('application_id');
+        $contracts = DB::table('contracts')->whereIn('application_id', $ids)
+            ->get(['id', 'code', 'application_id', 'start_date', 'end_date', 'status', 'created_at'])->keyBy('application_id');
+        foreach ($apps as $a) $a->records = self::records($ivs->get($a->id, collect()), collect(), collect(), $contracts->get($a->id));
+        return $apps;
+    }
+
     // 「二次面談依頼」（日時が決まっていない）・「一次面談」など
     public static function ivKind(object $iv): string
     {

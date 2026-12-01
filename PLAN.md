@@ -1,3 +1,184 @@
+# PLAN v0.36.0：エンジニアの画面（ホームの実績・「案件」の応募／問合／見送の画面・「上位調整」）
+
+TEZZO の依頼（2026-12-01。原文）「EG権限／ホーム ⇒実績を掲載する／届いた案件⇒タイトルは「案件」だけでよい　開くの前に、応募・問合・見送ボタンを設置　⇒それぞれに画面が必要　⇒問い合わせは履歴が残るように／応募・面談⇒「上位調整」に変更　SES画面と連動し、面談予定などを表示」。解釈と決定は Leo（下の D1〜D3）。
+
+> **Leo へ（commit の前に必ず）**：このファイルは Write で書き直したので、前の計画（v0.35.0 ほか）が外れている。commit の前に park で次を実行し、この下に戻してから commit する。
+> ```
+> printf '\n---\n\n' >> PLAN.md && git show HEAD:PLAN.md >> PLAN.md
+> ```
+> 版は v0.35.1 → v0.36.0。
+
+- プレーヤー：
+  - **エンジニア**（`role=eg`）：この版で変わるのはエンジニアの画面だけ（ホーム・`/eg/offers`・`/eg/applications`、新しい 3 つの画面）。
+  - **PARK窓口担当者・一般担当者**（`role=ses`）：画面は変わらない。上位調整一覧・応募の画面・面談の画面で記録したもの（面談依頼・日程・結果・契約）が、そのままエンジニアの「上位調整」に出る（連動。新しい操作は無い）。エンジニアの「問合」は今の「案件のやり取り」（`case_threads`）なので、今までどおり `/threads`・案件の画面・知らせで受ける。
+  - **管理者**：変わらない（やり取りは読むだけ、のまま）。
+  - **兼任の人**：エンジニアの立場で入ったときだけ新しい画面。担当者・管理者の立場では変わらない（`ActingRole` のまま）。
+- **他社に見える・動く変更は無い**。エンジニアに見せるものは、今のエンジニア向け画面（`/cases/{id}`・`/applications/{id}`・`/interviews/{id}`・`/contracts/{id}`）で見せている範囲を超えない。
+- DB の変更なし（migrate なし）。外部のライブラリなし。メールの一斉送信・データの削除なし。テストは架空の名前・`@example.test`。
+
+## 0. コードで確かめた今の形
+
+- メニュー：`layouts/app.blade.php` 28〜35 行の `'eg'`（「届いた案件」`/eg/offers`、「応募・面談」`/eg/applications`）。帯：181 行の `$bands`（`'/eg/offers' => '案件情報'`、`'/eg/applications' => '選考・応募情報'`）。戻る先：54 行（`/cases`・`/applications`・`/interviews`・`/contracts` → eg の一覧）。
+- `EgController::home`：`eg/home.blade.php`。実績（契約）の欄は無い（`$contract` は「配属後のひとこと」用の稼働中 1 件だけ）。
+- `EgController::offers`：`case_offers` × `cases`。列は ID・案件・相性・合う点・金額（`price_text`）・開始・状態・やり取り（未読／あり → `/cases/{id}#thread`）・［開く］。
+- `EgController::applications`：本人の応募を全部（状態つき）、次の面談の日時。［開く］→ `/applications/{id}`。
+- 応募：`cases/show.blade.php` 89〜95 行（確認の 3 つのチェック＋気になること）→ POST `/cases/{id}/apply`（`CaseController::apply`。3 つ全部か「気になること」が要る。中身の判定は `Workflow::apply`：募集中・退会／停止／仮登録でない・本人確認済み・応募済みでない）。成功で `/applications/{id}`、失敗で `/cases/{id}`。
+- 見送り：同 96〜99 行（理由の選択 6 つ）→ POST `/cases/{id}/decline`（`CaseController::decline`、`role:eg`）。**サーバー側の確かめが無い**（下の D2-6）。
+- やり取り：`partials/case-thread`（`$threads`・`$e`・`$why`・`$action`、中で `$c` を使う）。投稿は POST `/cases/{id}/threads/{eid}`（`CaseThreadController::store`。エンジニアは成功・失敗とも `/cases/{id}#thread` へ戻る）。書けるかは `CaseThread::canPost`（書けないときも履歴は読める）。既読は `CaseThread::markRead`。
+- `Perms::caseView`（エンジニア）：案内（`case_offers`）か応募がある案件だけ。
+- 上位調整：`UpperBoard::page`（SES 用。プロバイダーへの問合せ `provider_mails` と受信 `Inbound` を記録に混ぜる）と `partials/upper-sheet`（SES 用のリンク・氏名・プロバイダーへの問合せ履歴）。記録の作り方は `UpperBoard::records`（private）、`ivKind`・`candText`（public）。
+- エンジニアが今見ている範囲：`/interviews/{id}` はタイトル・候補・形式・主旨（`request_note`）・日時・場所・結果・感想（`feedback`）を全員に出している。`/contracts/{id}` は期間・状態（と金額）。
+- 実績：`ContractBoard::rows($sesId, $state, $engineerId)`（`k.*` を読む。金額の列も読むので、画面で出さないこと）。
+
+## 1. 決定（Leo）
+
+- **D1 ホームに「実績」**：本人の契約（今の所属・前の所属の全社分、契約中・終了とも）。金額・プロバイダー名・ほかの人の情報は出さない。0 件は「まだありません。」。
+- **D2 「案件」**（`/eg/offers`）：
+  1. メニュー名・ページの題・帯を全部「案件」。
+  2. 各行の［開く］の前に［応募］［問合］［見送］。それぞれ専用の画面：`GET /eg/offers/{case}/apply`・`/question`・`/decline`。
+  3. 応募：今の確認チェックつきのフォーム（同じ POST `/cases/{id}/apply`）。見送：理由の選択（同じ POST `/cases/{id}/decline`）。問合：今の `case_threads` の履歴と投稿（同じ POST `/cases/{id}/threads/{eid}`。新しい表は作らない）。
+  4. できない状態はボタンを無効の見た目にし、理由を `title` に出す。直接 URL で開いたら、画面にフォームの代わりに理由を出す（200）。POST はサーバーで弾く。問合は書けないときも履歴は読める。
+  5. 自分に案内（`case_offers`）が無い案件は、3 つの画面とも 404。
+  6. `CaseController::decline` の穴を塞ぐ（案内が無い・応募済み・見送り済み・募集終了・理由が選択肢に無い）。
+  7. 送ったあとの戻り先：新しい画面から送ったときは新しい画面（の流れ）へ、案件の画面から送ったときは今のまま（`from=offers` の印。値は決め打ちで照合し、任意の URL へは戻さない）。
+  8. 今の案件の画面（`/cases/{id}`）のフォーム・やり取りは今のまま動くこと。
+- **D3 「上位調整」**（`/eg/applications`。URL は変えない）：
+  1. メニュー名・題・帯を「上位調整」。
+  2. SES の上位調整一覧と同じ記録（面談依頼の候補・主旨、面談の日時と場所、結果と感想、契約）を本人分だけ。書類通過の前の応募も含め、本人の応募は全部出す（状態つき）。
+  3. プロバイダーへの問合せ・受信メール（`provider_mails`・`inbound`）は絶対に出さない。金額も出さない。
+  4. 面談の各項目は `/interviews/{id}` で今エンジニアに出している範囲だけ。SES が記録すれば、そのまま出る（同じ `interviews`・`contracts` を読む）。
+  5. ほかの画面の、エンジニア向けの「応募・面談」の文も直す。
+
+## 2. 仮定（Leo の判断で変えてよい）
+
+- U1 実績の列：**契約 ID（`<x-code>`）｜案件（`<x-code>`＋案件名。`/cases/{id}` へのリンクは、`Perms::caseView` が通る＝応募がある、ので付けてよい）｜業務開始日｜今契約（始）（`Workflow::termStart`）｜今契約（至）｜状態（`badge('contractStatus')`）｜［開く］（`/contracts/{id}`）**。所属の企業の列は出さない。並びは契約中が先、そのあと新しい順（`start_date` 降順）。場所はホームの「あなたに届いた案件」の上（左の列の先頭）。
+- U2 3 つの画面の上に、同じ案件の要約カード：`id_title(案件ID, 案件名)` を題に、金額（`CaseMail::priceFor($c, $eid)`）・開始・働き方／場所・相性（`Matcher::score`）と［案件の詳細を開く］。ページの題は「応募：CA-…　案件名」「問合：…」「見送：…」（`id_title` で ID とセット）。
+- U3 3 つの画面を開いたら、案内の状態が `sent` なら `viewed` にする（案件の画面と同じ）。問合の画面を開いたら `markRead`（相手の発言を既読）。
+- U4 無効の条件（サーバーの条件と同じ。判定は 1 か所 `App\Services\EgOffer` に置き、一覧・画面・POST で共用）：
+
+| ボタン | 無効になるとき（理由の文） |
+|---|---|
+| 応募 | 応募済み（「応募済みです。上位調整で状況を見られます。」）／募集終了（「この案件は募集を終えました。」）／見送り済み（「見送り済みです。」）／退会・停止・仮登録（`Workflow::apply` と同じ文）／本人確認前（「ホームの『登録の内容の確認』を済ませてから応募してください。」） |
+| 見送 | 応募済み（「応募済みです。やめるときは応募の画面の『取り下げ』から。」）／見送り済み／募集終了 |
+| 問合 | 無効にしない（履歴はいつでも読める）。書けないときは画面で `CaseThread::canPost` の理由を出し、入力欄を出さない |
+
+  順番は 応募済み → 見送り済み → 募集終了 → 本人の状態。
+- U5 見送り済みの人の応募は、サーバーでも断る（`CaseController::apply` のエンジニア分。今は案件の画面にフォームが出ないだけで、POST は通る）。気が変わったときは担当者に問合で伝える、とマニュアルに書く。
+- U6 「上位調整」の表（エンジニア用の部品を新しく作る。SES 用の `upper-sheet` は使わない＝問合せ履歴・氏名のリンク・`#contract` などの担当者向けの行き先を持ち込まないため）。応募ごとに 1 かたまり：
+  - 見出しの行：**応募 ID（`<x-code>`、`/applications/{id}` へ）｜案件（`<x-code>`＋案件名、`/cases/{id}` へ）｜状態（`badge('appStatus')`）｜応募日｜案件始動日**。
+  - その下に記録の行（新しい順）：**種類（「一次面談依頼」「二次面談」「契約」など。`UpperBoard::ivKind`）｜日付（無ければ「ー」）｜項目｜中身**。面談：タイトル／候補（依頼中だけ。`candText`）／日時・場所（予定のときだけ）／主旨／結果（結果が出たときだけ、`badge('ivResult')`＋感想）。種類の文字は `/interviews/{id}` へ。契約：`<x-code>`（`/contracts/{id}` へ）＋期間＋状態（金額なし）。
+  - 記録が無いときは「まだ記録はありません。」。
+  - 並び：応募の `updated_at` 降順。ページ送りは `page_slice`（今の一覧と同じ）。0 件は「まだ応募はありません。」。
+  - 表の上に短い説明：「担当者が記録した面談の予定・結果・契約が、ここに出ます。」
+- U7 帯の言葉：`/eg/offers` → 「案件」、`/eg/applications` → 「上位調整」。新しい 3 つの画面は帯なし（今の `$bands` は完全一致なので、何もしなければ出ない）。メニューで「案件」が選ばれた見た目になること（`TabTest` の判定を確かめ、前方一致でなければ `/eg/offers/` で始まる道を足す）。戻るボタンは `/eg/offers` へ。
+- U8 ホームの「応募・選考」の欄は名前を「上位調整」にし、［上位調整を見る］（`/eg/applications`）を足す。中身は今のまま。ホームの「あなたに届いた案件」は今のまま（`DualRoleTest` が見ている）。案内メールの本文の「あなたに届いた案件の一覧」（`CaseMail.php` 154 行・`Workflow.php` 946 行）は自然な言い方なので変えない。
+
+## 3. 受け入れ条件
+
+| AC | 立場 | 条件 |
+|---|---|---|
+| AC1 | エンジニア | ホームに「実績」。本人の契約が全社分（前の所属の分も）、契約中・終了とも出る。各行に契約 ID・案件 ID＋案件名。金額・プロバイダー名・ほかの人は出ない。0 件は「まだありません。」 |
+| AC2 | エンジニア | `/eg/offers` のメニュー名・題・帯が「案件」。「届いた案件」「案件情報」の文字がこの画面に無い |
+| AC3 | エンジニア | 各行の［開く］の前に［応募］［問合］［見送］。それぞれ `/eg/offers/{case}/apply`・`/question`・`/decline` |
+| AC4 | エンジニア | 応募の画面：確認 3 つ＋気になること。送ると応募ができ（`applications`）、`/applications/{id}` へ。条件が足りないと応募の画面へ戻り、理由が出る |
+| AC5 | エンジニア・担当者 | 問合の画面：今までのやり取り（前の所属の分も）が出て、書ける。書いた文が `case_thread_posts` に残り、問合の画面に戻る。受注 SES の担当者に今までどおり知らせが届き、`/threads` で読める（連動） |
+| AC6 | エンジニア | 見送の画面：理由を選んで送ると `case_offers.status=declined`・`decline_reason`、`/eg/offers` へ戻り「見送りました。」 |
+| AC7 | エンジニア | できない状態（U4）はボタンが無効の見た目（リンクでない）。直接 URL では、フォームの代わりに理由。POST も弾かれ、DB は変わらない。問合は書けないときも履歴が見える |
+| AC8 | エンジニア・ほか | 案内の無い案件の 3 つの画面は 404。担当者・管理者は 3 つの画面とも 403（`role:eg`） |
+| AC9 | エンジニア | 案件の画面（`/cases/{id}`）の応募・見送り・やり取りは今までどおり動き、戻り先も今まで（`/cases/{id}`・`#thread`） |
+| AC10 | エンジニア | POST `/cases/{id}/decline`：案内が無い→404、応募済み・見送り済み・募集終了・選択肢に無い理由→断って DB を変えない（知らせ・`case_mail_replies` も増えない） |
+| AC11 | エンジニア | `/eg/applications` のメニュー名・題・帯が「上位調整」。URL は同じ |
+| AC12 | エンジニア・担当者 | 本人の応募が全部（書類通過の前も、見送り・辞退も）状態つきで出る。担当者が記録した面談依頼（候補・主旨）・面談の日時と場所・結果と感想・契約が、そのまま出る |
+| AC13 | エンジニア | 上位調整に、プロバイダーへの問合せ・受信メール（「問合せ」の行・`/provider-mails/`・`/inbound/` のリンク）、金額、ほかのエンジニアが出ない |
+| AC14 | 全員 | エンジニア向けの「応募・面談」の文が無い（メニュー・題・マニュアル）。マニュアル・README・版（v0.36.0）が新しい形 |
+| AC15 | 管理者・担当者 | 今の画面・テストが変わらない（回帰） |
+
+## 4. 作業の手順
+
+### ステップ 1 判定を 1 か所に（`app/Services/EgOffer.php` を新しく）
+- `const DECLINE_REASONS = ['スキルが合わない', '金額が合わない', '時期が合わない', '場所・働き方が合わない', '内容に興味がない', 'その他'];`（`cases/show.blade.php` 96 行の配列をここへ移し、ビューから参照）。
+- `offer(int $caseId, int $eid): ?object`（`case_offers` の 1 行）。
+- `applyWhy(object $c, object $e, ?object $offer, ?object $app): ?string`・`declineWhy(...)`：U4 の表のとおり。文は `Workflow::apply` と食い違わないように（退会・停止・仮登録・本人確認は同じ判定）。
+- `forList(int $eid, Collection $offers): array`：一覧の行ごとの理由をまとめて読む（応募は `applications` を `case_id` で 1 回、エンジニアは 1 回。N+1 にしない）。
+
+### ステップ 2 ルート（`routes/web.php` の `role:eg` の組）
+```
+Route::get('/eg/offers/{case}/apply', [Eg::class, 'applyForm'])->whereNumber('case');
+Route::get('/eg/offers/{case}/question', [Eg::class, 'questionForm'])->whereNumber('case');
+Route::get('/eg/offers/{case}/decline', [Eg::class, 'declineForm'])->whereNumber('case');
+```
+POST は今のものを使う（新しく作らない）。
+
+### ステップ 3 `EgController`
+- 共通の `offerTarget($r, $case)`：案件が無い・案内が無い → `abort(404)`。`sent` → `viewed`（U3）。`$c`・`$e`・`$offer`・`$app`（本人の応募）・`fit`・金額の文を返す。
+- `applyForm`：`$why = EgOffer::applyWhy(...)`。ビュー `eg/offer-apply`。
+- `declineForm`：`$why = EgOffer::declineWhy(...)`、`reasons`。ビュー `eg/offer-decline`。
+- `questionForm`：`CaseThread::withPosts(CaseThread::threadsFor(...))`、`markRead`、`$why = CaseThread::canPost(...)`。ビュー `eg/offer-question`。
+- `offers`：`EgOffer::forList` の結果をビューへ。やり取りの列のリンク先を `/eg/offers/{case}/question` に。
+- `home`：`results` = `ContractBoard::rows(null, ['active', 'ended'], $eid)` を U1 の並びに（金額の列はビューで使わない）。
+- `applications`：`UpperBoard::forEngineer($eid)`（ステップ 5）の結果を `page_slice` して渡す。
+- 頭のコメント（11 行）を「ホーム・案件・上位調整」に。
+
+### ステップ 4 POST の直し（`CaseController`）
+- `decline`（D2-6）：`$c = $this->load($id)`。`EgOffer::offer` が無ければ 404。`declineWhy` があれば戻して `bad`。`reason` が `DECLINE_REASONS` に無ければ `bad`。通ったときだけ今の 3 つ（`update`・`audit`・`CM::reply`）。戻り先は今と同じ `/eg/offers`（どちらの画面から来ても）。失敗の戻り先：`from=offers` なら `/eg/offers/{id}/decline`、無ければ `/cases/{id}`。
+- `apply`：エンジニアで、案内が `declined` なら `bad`「見送り済みです。」（U5）。失敗の戻り先：`from=offers` なら `/eg/offers/{id}/apply`（`withInput()` でチェック・文を残す）、無ければ今の `/cases/{id}`。成功は今のまま `/applications/{id}`。
+- `CaseThreadController::store`：エンジニアで `from=offers` なら戻り先を `/eg/offers/{id}/question`（成功・失敗とも。失敗は `withInput()`）。無ければ今の `/cases/{id}#thread`。
+- `from` は `=== 'offers'` のときだけ効かせる（それ以外の値は無視）。
+
+### ステップ 5 上位調整の読み方（`UpperBoard::forEngineer(int $eid): Collection`）
+- 本人の応募を全部（状態を問わない）：`applications` × `cases`（`a.id, a.code, a.status, a.applied_at, a.updated_at, c.id, c.code, c.title, c.start_date`）。**`proposed_price`・`c.price` は読まない**。
+- 面談：`interviews` を `application_id` で（`UpperBoard::fill` と同じ列。`qa_json`・`eg_memo` は要らない）。契約：`contracts`（`id, code, application_id, start_date, end_date, status, created_at`。**`price` は読まない**）。
+- 記録は今の `records()` を使い、`$sent`・`$received` に空の `collect()` を渡す（**`provider_mails`・`Inbound` を読む処理を通らない**）。`records` は private のままでよい（同じクラスの中）。
+- 他人の応募は `where('a.engineer_id', $eid)` だけで絞る（`ses_id` では絞らない＝前の所属の応募も出る）。
+
+### ステップ 6 ビュー
+- `eg/offers.blade.php`：題 `'案件'`。最後の列を `［応募］［問合］［見送］［開く］` に（`partials/eg-offer-buttons` を作ってもよい）。無効は `<span class="btn small is-off" aria-disabled="true" title="理由">応募</span>`。問合は未読があれば `問合（未読 n）`。
+- `eg/offer-apply.blade.php`：要約カード（U2）＋ `$why` があれば理由のカード＋［案件に戻る］、無ければ `cases/show` 89〜95 行と同じフォーム（action は `/cases/{id}/apply`、hidden `from=offers`）。フォームは `cases/_eg_apply_form.blade.php` に切り出し、案件の画面と共用（案件の画面には `from` を付けない）。
+- `eg/offer-decline.blade.php`：同じく。理由の選択は `EgOffer::DECLINE_REASONS`。`cases/_eg_decline_form.blade.php` に切り出して共用。
+- `eg/offer-question.blade.php`：要約カード＋「担当者とのやり取り」（`partials.case-thread`、`$c` を渡す、`action` は `/cases/{id}/threads/{eid}`）。`case-thread` の `<form>` に hidden `from` を差せるよう、変数 `$from`（無ければ出さない）を足す。説明「書いたやり取りは、ここと案件の画面に残ります。」
+- `eg/applications.blade.php`：題 `'上位調整'`。U6 の表（`partials/eg-upper-sheet.blade.php`。`/provider-mails/`・`/inbound/`・`/engineers/` へのリンクを書かない）。
+- `eg/home.blade.php`：「実績」の欄（U1）、「応募・選考」→「上位調整」＋リンク（U8）。
+- `layouts/app.blade.php`：30〜31 行を `['案件', [['/eg/offers', '案件']]]`・`['上位調整', [['/eg/applications', '上位調整']]]`。181 行の帯を `'/eg/offers' => '案件'`・`'/eg/applications' => '上位調整'`。U7 の選ばれた見た目・戻る先。
+- `public/css/park.css`：`.btn.is-off { opacity: .4; pointer-events: none; cursor: default; }`（色は今の `.btn` のまま）。
+
+### ステップ 7 文言・マニュアル・README・版
+- grep：`応募・面談`・`届いた案件`（エンジニア向け）を `app`・`resources`・`README.md` で拾う。
+- `resources/manuals/engineer.md`：1 章のメニューの説明、4 章（111・127・137・183 行の「届いた案件」→「案件」）に［応募］［問合］［見送］の画面の説明（無効のとき・問合の履歴は残る・見送り後に応募したいときは問合で）、5 章 144 行「応募・面談」→「上位調整」と、そこに出るもの（面談依頼・予定・結果・契約）、ホームの「実績」。
+- `resources/manuals/engineer-steps.md`：83・87・92・154・157 行。4-1 に「案件」の画面のボタンの手順、4-2（面談が決まったら）に「上位調整で日時・場所を確かめる」、4-6 を「案件」の［問合］から。
+- `manual/index.blade.php` の説明（「応募・面談の準備」）は活動の説明なので変えない。
+- README：48 行（エンジニアの機能）を新しい画面名に。183・325・329 行の「届いた案件」を「案件（`/eg/offers`）」に。版の節（105 行の近く）に v0.36.0 を 2〜3 行（新しい道、`EgOffer`、`UpperBoard::forEngineer`、decline の確かめ、マイグレーションなし、テストのファイル名）。
+- `config/park.php`：`v0.36.0`。版を見ているテスト（`v0.35.1` を grep）を直す。
+
+### ステップ 8 確かめる
+- `php artisan test` を全部通す。エンジニア（見本の `eg1`）で `/eg`・`/eg/offers`・3 つの画面・`/eg/applications` を開き、スクリーンショットで確かめる（できなければ「作ったが未確認」と書く）。担当者で `/threads`・`/ses/upper` が変わらないこと。
+
+## 5. テスト
+
+- 直す：「届いた案件」「応募・面談」「案件情報」「選考・応募情報」をエンジニアの画面で見ているテスト（grep。`DualRoleTest` 309 行はホームの「あなたに届いた案件」なので、そのまま通るはず）、版。
+- 足す `tests/Feature/V0360EgScreensTest.php`（架空の名前・`@example.test`。企業 A（受注 SES）と B、A のエンジニア E1・E2、B のエンジニア E3。案件 C1（E1 に案内・募集中）、C2（E1 に案内・募集終了）、C3（E1 に案内・E1 が応募済み）、C4（E1 に案内・見送り済み）、C5（E1 に案内なし・E2 に案内）。E1 の応募 P1（`applied`）・P2（面談依頼→面談→契約まで、A の担当者が `/applications/{id}/interview`・`/interviews/{id}/result`・`/applications/{id}/contract` で記録）、P2 の案件に `provider_mails`（`question`・`sent`）と受信メールを 1 件ずつ。前の所属（B）のときの E1 の契約 1 件）：
+  - T1（AC1）：E1 で `/eg` に「実績」、P2 の契約と前の所属の契約の `CT-`・`CA-`。契約の `price` の数字・プロバイダー名・E2 の名前が無い。契約の無い E2 は「まだありません。」。
+  - T2（AC2・AC11）：`/eg/offers` のメニュー・`<h1>`・帯が「案件」、`/eg/applications` が「上位調整」。両画面に「届いた案件」「応募・面談」が無い。
+  - T3（AC3・AC7）：C1 の行に 3 つのリンク（`/eg/offers/{C1}/apply` など）が［開く］より前。C2・C3・C4 の［応募］は `is-off`（リンクでない）、C3・C4・C2 の［見送］も `is-off`、［問合］はどれもリンク。
+  - T4（AC4）：C1 の応募の画面で 3 つにチェックして POST（`from=offers`）→ `/applications/{id}`、`applications` が 1 件増え、`case_offers.status=applied`。チェックも文も無いと `/eg/offers/{C1}/apply` に戻り理由、増えない。本人確認前の E2 は C5 の応募の画面に理由が出てフォームが無い。
+  - T5（AC5）：C1 の問合の画面で POST（`from=offers`）→ `/eg/offers/{C1}/question` に戻り、文が出る。`case_thread_posts` に 1 件。A の担当者にお知らせ、A の担当者の `/threads` に出る。担当者が返事を書くと、E1 の問合の画面に出て、開くと既読。C2（募集終了・応募なし）の問合の画面は履歴が出て入力欄が無い。
+  - T6（AC6）：C1 の見送の画面で理由を選んで POST → `/eg/offers`、`declined` と理由。
+  - T7（AC7・AC10）：C3・C4・C2 の見送の画面に理由が出てフォームが無い。POST `/cases/{C3}/decline` で `case_offers` が `applied` のまま、`case_mail_replies` が増えない。C4 にもう一度 POST で知らせ・記録が増えない。選択肢に無い理由で断られる。C4 に POST `/cases/{C4}/apply` で応募が増えない（U5）。
+  - T8（AC8）：E1 で `/eg/offers/{C5}/apply`・`/question`・`/decline` が 404。POST `/cases/{C5}/decline` が 404。A の担当者・管理者で `/eg/offers/{C1}/apply` が 403。
+  - T9（AC9）：E1 で `/cases/{C1}` から（`from` なし）応募の失敗が `/cases/{C1}`、やり取りの投稿が `/cases/{C1}#thread` に戻る（回帰）。
+  - T10（AC12）：`/eg/applications` に P1（「応募」）と P2、C3 の応募が状態つきで出る。P2 の記録に面談依頼の候補・主旨、面談の日時・場所、結果の感想、契約の `CT-`。担当者が面談の日程を直すと（`/interviews/{id}/schedule`）、E1 の画面の日時が変わる。見送り（`rejected`）の応募も出る。
+  - T11（AC13）：`/eg/applications` に「問合せ」「問合せ履歴」、`/provider-mails/`、`/inbound/`、契約・応募の金額の数字、E2 の名前が無い。
+  - T12（AC15）：A の担当者で `/ses/upper` の中身（問合せの行を含む）が今と同じ（今のテストが無修正で通ること）。
+  - T13（AC14）：`config('park.version') === 'v0.36.0'`。`resources/manuals/engineer*.md` に「応募・面談」「届いた案件」が無く、「上位調整」がある。
+
+## 6. 気づいたこと（今回は直さない。Leo の判断）
+
+- `/contracts/{id}`（`pipeline/contract.blade.php` 9 行）は、エンジニアにも契約の金額（`man($k->price)`）を出している。v0.16.0 の「プロバイダーからの金額はエンジニアの画面に出さない」と食い違う恐れがある。実績・上位調整からこの画面へリンクするので、出してよい金額かを Leo が確かめる（直すなら別の版）。
+
+## 終わったら（Leo）
+park-reviewer → park-tester → commit・push → `park-deploy.sh`（migrate なし）。41_Park-Project の `04_Manuals/エンジニア` の写し直し、`90_Histories/History.md`、`92_FromJoe/CURRENT.md`。
+
+---
+
 # PLAN v0.35.0：管理者の画面を SES の画面に合わせる（ダッシュボード・SES・エンジニア・案件・選考・上位調整・契約）
 
 TEZZO の依頼（2026-12-01。全部「管理者」の機能）「ダッシュボード ⇒SES画面に準拠する ⇒案件は見るだけ、登録できない／SES・担当者 ⇒「SESを仮登録」ボタンを大きく ⇒SESで検索・ソートできる／エンジニア ⇒SES同様「実績」ボタン設置 ⇒SESで検索・ソートできる／案件 ⇒登録できない、見るだけ／選考・応募/上位調整/契約 ⇒SESの機能に準拠し、呼応して作業が捗るように手配する」。解釈と決定は Leo。

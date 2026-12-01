@@ -27,8 +27,8 @@
         ],
         'eg' => [
             ['ホーム', [['/eg', 'ホーム']]],
-            ['届いた案件', [['/eg/offers', '届いた案件']]],
-            ['応募・面談', [['/eg/applications', '応募・面談']]],
+            ['案件', [['/eg/offers', '案件']]],
+            ['上位調整', [['/eg/applications', '上位調整']]],
             ['プロフィール', [['/eg/profile', 'プロフィール']]],
             ['スキルシート', [['/eg/sheet', 'スキルシート']]],
             ['連絡・問合せ', [['/eg/messages', '管理者とのやり取り'], ['/mails', '連絡メール']], 'contact'],
@@ -178,7 +178,7 @@
     $bands = ['/admin/ses' => 'SES・担当者情報', '/admin/engineers' => 'エンジニア情報', '/admin/providers' => 'プロバイダー情報', '/ses/providers' => 'プロバイダー情報',
         '/admin/cases' => '案件情報', '/ses/cases' => '案件情報', '/admin/applications' => 'エンジニア応募状況一覧', '/ses/applications' => 'エンジニア応募状況一覧', '/admin/upper' => '上位調整一覧', '/ses/upper' => '上位調整一覧',
         '/admin/inbound' => '上位調整情報', '/inbound' => '上位調整情報', '/admin/contracts' => 'エンジニア契約状況一覧', '/ses/contracts' => 'エンジニア契約状況一覧', '/ses/invoices' => '請求情報',
-        '/eg/offers' => '案件情報', '/eg/applications' => '選考・応募情報'];
+        '/eg/offers' => '案件', '/eg/applications' => '上位調整'];
     $band = ($passed && !$print && !$noPersonal) ? ($bands[$path] ?? null) : null;
 @endphp
 @if($band)<div class="role-hero slim" style="background-image:url('{{ asset('img/hero.jpg') }}')"><p>{{ $band }}</p></div>@endif

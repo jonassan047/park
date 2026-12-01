@@ -9,16 +9,16 @@
 <dt>エンジニア</dt><dd><a href="{{ url('/engineers/'.$a->engineer_id) }}">{{ $a->eg_name }}</a> <x-code :v="($u->role !== 'ses' || (int) $a->eg_ses_id === (int) $u->ses_id) ? $a->eg_code : null" />@if($u->role === 'admin' && base_role() === 'admin' && (int) $u->engineer_id === (int) $a->engineer_id) <span class="badge warn">管理者ご本人の応募</span>@endif</dd>
 <dt>SES</dt><dd><x-code :v="$a->ses_code ?? null" />　{{ $a->ses_name }}</dd><dt>状態</dt><dd>{{ badge('appStatus', $a->status) }}</dd>
 @php $caseRow = (object) ['id' => $a->case_id, 'price' => $a->case_price, 'source_ses_id' => $a->case_source_ses_id]; $showPrice = $u->role === 'admin' || \App\Services\CaseMail::canSend($u, $caseRow); @endphp
-<dt>提示の金額</dt><dd>{{ $showPrice ? man($a->proposed_price) : \App\Services\CaseMail::priceForSes($u, $caseRow) }}</dd><dt>応募日</dt><dd>{{ fmt_dt($a->applied_at) }}</dd>
+<dt>提示の金額</dt><dd>{{ $u->role === 'eg' ? \App\Services\CaseMail::priceFor($caseRow, (int) $a->engineer_id) : ($showPrice ? man($a->proposed_price) : \App\Services\CaseMail::priceForSes($u, $caseRow)) }}</dd><dt>応募日</dt><dd>{{ fmt_dt($a->applied_at) }}</dd>
 <dt>開始に間に合う</dt><dd>{{ $yes($a->start_ok) }}</dd><dt>金額</dt><dd>{{ $yes($a->price_ok) }}</dd><dt>働き方・場所</dt><dd>{{ $yes($a->style_ok) }}</dd>
 <dt>気になること</dt><dd>{!! nl2br(e($a->condition_note)) ?: '—' !!}</dd>
 @if($a->status === 'rejected')<dt>見送りの理由</dt><dd>{{ $a->reject_reason }} {{ $a->reject_note }}</dd>@endif
 <dt>スキルシート</dt><dd><a href="{{ $sheetUrl }}" target="_blank">この案件に合わせたスキルシート</a></dd>
-@if($contract)<dt>契約</dt><dd><a href="{{ url('/contracts/'.$contract->id) }}">{{ fmt_date($contract->start_date) }}〜{{ fmt_date($contract->end_date) }}（{{ man($contract->price) }}）</a> <x-code :v="$contract->code" /></dd>@endif
+@if($contract)<dt>契約</dt><dd><a href="{{ url('/contracts/'.$contract->id) }}">{{ fmt_date($contract->start_date) }}〜{{ fmt_date($contract->end_date) }}@if($u->role !== 'eg')（{{ man($contract->price) }}）@endif</a> <x-code :v="$contract->code" /></dd>@endif
 </dl></x-card>
 
 </div><div>
-<x-card title="経過"><ol class="timeline">@foreach($events as $ev)<li><b>{{ lbl('appStatus', $ev->status) }}</b> <small>{{ fmt_dt($ev->at) }}・{{ $ev->name }}</small>@if($ev->note)<div>{{ $ev->note }}</div>@endif</li>@endforeach</ol></x-card>
+<x-card title="経過"><ol class="timeline">@foreach($events as $ev)<li><b>{{ lbl('appStatus', $ev->status) }}</b> <small>{{ fmt_dt($ev->at) }}・{{ $ev->name }}</small>@if($ev->note && !($u->role === 'eg' && $ev->status === 'won'))<div>{{ $ev->note }}</div>@endif</li>@endforeach</ol></x-card>
 @if($staff)
 <x-card title="メモ・フィードバックを残す"><form method="post" action="{{ url('/applications/'.$a->id.'/note') }}">@csrf
 <x-field name="note" type="textarea" rows="2" placeholder="元請けからの印象、落ちた理由など（次の応募・面談に活かす）" /><button class="btn ghost small">残す</button></form></x-card>
@@ -72,5 +72,5 @@
 <x-field label="理由" name="note" required /><button class="btn ghost">取り下げる</button></form></x-card>
 @endif
 @endif
-<p class="backrow"><a class="btn ghost" href="{{ list_url('applications') }}">応募・選考の一覧に戻る</a></p>
+<p class="backrow"><a class="btn ghost" href="{{ list_url('applications') }}">{{ $u->role === 'eg' ? '上位調整に戻る' : '応募・選考の一覧に戻る' }}</a></p>
 @endsection

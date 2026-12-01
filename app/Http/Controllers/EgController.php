@@ -2,13 +2,19 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\CaseMail;
+use App\Services\CaseThread;
+use App\Services\ContractBoard;
+use App\Services\EgOffer;
+use App\Services\Matcher;
 use App\Services\Notifier as N;
 use App\Services\Qa;
+use App\Services\UpperBoard;
 use App\Services\Workflow as W;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
-// エンジニアの画面：ホーム・届いた案件・応募と面談。プロフィール・経験票・スキルシート・やり取りは共通の画面へ
+// エンジニアの画面：ホーム・案件・上位調整。プロフィール・経験票・スキルシート・やり取りは共通の画面へ
 class EgController extends Controller
 {
     // 届いた案内メールの単価の文（プロバイダーからの金額は、エンジニアの画面に出さない。v0.16.0）。o は case_offers の別名
@@ -21,7 +27,11 @@ class EgController extends Controller
     {
         $eid = $r->user()->engineer_id;
         $contract = DB::table('contracts as k')->join('cases as c', 'c.id', '=', 'k.case_id')->where('k.engineer_id', $eid)->where('k.status', 'active')->select('k.*', 'c.title')->first();
+        // 実績：本人の契約を全社分。契約中を先に、そのあと業務開始日の新しい順（金額の列は画面で使わない）
+        $results = ContractBoard::rows(null, ['active', 'ended'], (int) $eid)
+            ->sort(fn ($a, $b) => [$a->status !== 'active', $b->start_date, $b->id] <=> [$b->status !== 'active', $a->start_date, $a->id])->values();
         return view('eg.home', [
+            'results' => $results,
             'e' => DB::table('engineers')->find($eid), 'check' => Qa::sheetCheck($eid), 'contract' => $contract,
             'offers' => DB::table('case_offers as o')->join('cases as c', 'c.id', '=', 'o.case_id')->where('o.engineer_id', $eid)->whereIn('o.status', ['sent', 'viewed'])
                 ->where('c.status', 'open')->select('o.*', 'c.title', 'c.start_date', 'c.code as case_code')->selectSub($this->priceTextQuery(), 'price_text')->orderByDesc('o.sent_at')->get(),
@@ -58,14 +68,51 @@ class EgController extends Controller
             ->selectSub($posts()->selectRaw('count(*)'), 'thread_posts')
             ->selectSub($posts()->where('p.from_side', '!=', 'eg')->where('p.read_by_eg', false)->selectRaw('count(*)'), 'thread_unread')
             ->orderByDesc('o.sent_at')->get();
-        return view('eg.offers', compact('list'));
+        $why = EgOffer::forList((int) $eid, $list);
+        return view('eg.offers', compact('list', 'why'));
+    }
+
+    // 「案件」の 3 つの画面で共通：自分に案内が無い案件は 404。開いたら案内を既読にする（案件の画面と同じ）
+    private function offerTarget(Request $r, int $caseId): array
+    {
+        $eid = (int) $r->user()->engineer_id;
+        $c = DB::table('cases')->find($caseId);
+        $offer = $c ? EgOffer::offer($caseId, $eid) : null;
+        abort_unless($offer, 404);
+        if ($offer->status === 'sent') {
+            DB::table('case_offers')->where('id', $offer->id)->update(['status' => 'viewed', 'viewed_at' => now_str()]);
+            $offer->status = 'viewed';
+        }
+        $e = DB::table('engineers')->find($eid);
+        return ['c' => $c, 'e' => $e, 'offer' => $offer, 'app' => EgOffer::application($caseId, $eid),
+            'fit' => Matcher::score($c, $e), 'price' => CaseMail::priceFor($c, $eid)];
+    }
+
+    public function applyForm(Request $r, int $case)
+    {
+        $d = $this->offerTarget($r, $case);
+        return view('eg.offer-apply', $d + ['why' => EgOffer::applyWhy($d['c'], $d['e'], $d['offer'], $d['app'])]);
+    }
+
+    public function declineForm(Request $r, int $case)
+    {
+        $d = $this->offerTarget($r, $case);
+        return view('eg.offer-decline', $d + ['why' => EgOffer::declineWhy($d['c'], $d['offer'], $d['app'])]);
+    }
+
+    // 問合：今の「担当者とのやり取り」（case_threads）をそのまま使う。書けないときも履歴は読める
+    public function questionForm(Request $r, int $case)
+    {
+        $d = $this->offerTarget($r, $case);
+        $u = $r->user();
+        $threads = CaseThread::withPosts(CaseThread::threadsFor($u, $case, $d['e']), $d['e']);
+        foreach ($threads as $t) CaseThread::markRead($u, $t);
+        return view('eg.offer-question', $d + ['threads' => $threads, 'why' => CaseThread::canPost($u, $d['c'], $d['e'])]);
     }
 
     public function applications(Request $r)
     {
-        $list = DB::table('applications as a')->join('cases as c', 'c.id', '=', 'a.case_id')->where('a.engineer_id', $r->user()->engineer_id)->select('a.*', 'c.title', 'c.code as case_code')
-            ->selectSub(DB::table('interviews')->whereColumn('application_id', 'a.id')->where('result', 'pending')->selectRaw('min(scheduled_at)'), 'next_iv')
-            ->orderByDesc('a.updated_at')->get();
-        return view('eg.applications', compact('list'));
+        [$list, $pager] = page_slice(UpperBoard::forEngineer((int) $r->user()->engineer_id));
+        return view('eg.applications', compact('list', 'pager'));
     }
 }

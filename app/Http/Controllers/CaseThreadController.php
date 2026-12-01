@@ -68,7 +68,9 @@ class CaseThreadController extends Controller
         [$u, $c, $e] = $this->target($r, $id, $eid);
         $body = $r->input('body');
         $res = CT::post($u, $c, $e, is_string($body) ? $body : '');
-        $to = $u->role === 'eg' ? "/cases/$id#thread" : "/cases/$id/threads/$eid";
+        // エンジニアが「案件」の問合の画面から送ったとき（from=offers）は、その画面へ戻る
+        $egTo = $r->input('from') === 'offers' ? "/eg/offers/$id/question" : "/cases/$id#thread";
+        $to = $u->role === 'eg' ? $egTo : "/cases/$id/threads/$eid";
         if ($res['type'] === 'bad') return redirect($to)->withInput()->with('flash', ['msg' => $res['msg'], 'type' => 'bad']);
         return $this->go($to, $res['msg']);
     }

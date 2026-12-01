@@ -334,6 +334,10 @@ Route::middleware('role:eg')->group(function () {
     Route::post('/eg/consent', [Eg::class, 'consent']);
     Route::get('/eg', [Eg::class, 'home']);
     Route::get('/eg/offers', [Eg::class, 'offers']);
+    // 「案件」の応募・問合・見送の画面（v0.36.0）。送り先は /cases/{id}/… の今の道
+    Route::get('/eg/offers/{case}/apply', [Eg::class, 'applyForm'])->whereNumber('case');
+    Route::get('/eg/offers/{case}/question', [Eg::class, 'questionForm'])->whereNumber('case');
+    Route::get('/eg/offers/{case}/decline', [Eg::class, 'declineForm'])->whereNumber('case');
     Route::get('/eg/applications', [Eg::class, 'applications']);
     Route::post('/cases/{id}/decline', [Cas::class, 'decline']);
     Route::post('/interviews/{id}/memo', [Pip::class, 'memo']);
