@@ -531,7 +531,7 @@ class V060CaseAiTest extends TestCase
 
     public function test_version_shown(): void // T26
     {
-        $this->get('/login')->assertOk()->assertSee('v0.36.0');
+        $this->get('/login')->assertOk()->assertSee('v0.36.1');
     }
 
     // 2026-11-26 TEZZO：工事中の間は「AI の読み直し（現在工事中）」のタイトル行だけを出す。エンジニアには今までどおり出さない
@@ -543,5 +543,11 @@ class V060CaseAiTest extends TestCase
             ->assertDontSee('手元の AI が必須・尚可を読み直しています')->assertDontSee('AI に読み直してもらう')->getContent();
         $this->assertMatchesRegularExpression('#<section[^>]*class="card title-only"[^>]*>\s*<header><h2>AI の読み直し（現在工事中）</h2></header>\s*<div class="body">\s*</div>#u', $html);
         $this->as(self::EG1)->get("/cases/$cid")->assertDontSee('AI の読み直し');
+    }
+
+    // 2026-12-02 TEZZO：工事中を外し、欄の中身を出す（設定の既定は「出す」）
+    public function test_wip_is_off_by_default(): void
+    {
+        $this->assertFalse((require config_path('park.php'))['case_ai_wip']);
     }
 }
