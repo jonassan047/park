@@ -72,13 +72,15 @@ class EmptyStateTest extends TestCase
         $this->assertSame(0, DB::table('cases')->count());
     }
 
-    public function test_p1_start_card_with_four_steps(): void
+    public function test_p1_start_card_with_three_steps(): void
     {
         $a = $this->admin();
         $r = $this->as($a)->get('/admin')->assertOk();
         $r->assertSee('PARK をはじめましょう');
-        $r->assertSeeInOrder(['href="'.url('/admin/admins/new').'"', 'href="'.url('/admin/ses/new').'"', 'href="'.url('/admin/ses?view=company').'"', 'href="'.url('/cases/new').'"'], false);
-        $r->assertSee('ほかの管理者を登録する')->assertSee('SES を仮登録して、PARK窓口担当者にご案内を送る')->assertSee('エンジニアを登録する（SES を選んでから）')->assertSee('案件を登録する');
+        $r->assertSeeInOrder(['href="'.url('/admin/admins/new').'"', 'href="'.url('/admin/ses/new').'"', 'href="'.url('/admin/ses?view=company').'"'], false);
+        $r->assertSee('ほかの管理者を登録する')->assertSee('SES を仮登録して、PARK窓口担当者にご案内を送る')->assertSee('エンジニアを登録する（SES を選んでから）');
+        // 管理者は案件を登録しない（v0.35.0）
+        $r->assertDontSee('案件を登録する')->assertDontSee('href="'.url('/cases/new').'"', false);
         $r->assertDontSee('<span class="badge ok">済み</span>', false);
     }
 
@@ -133,7 +135,7 @@ class EmptyStateTest extends TestCase
     {
         $a = $this->admin();
         $r = $this->as($a)->get('/admin')->assertOk();
-        $r->assertSee('募集中の案件はありません。「案件を登録」から入れます。')->assertSee('まだ応募はありません。')->assertSee('ありません。')
+        $r->assertSee('当てはまる案件はありません。')->assertSee('まだ応募はありません。')->assertSee('ありません。')
             ->assertDontSee('参加の申し込み')->assertDontSee('1か月以内に終わる契約')->assertDontSee('未読のメッセージ');
     }
 
@@ -143,13 +145,15 @@ class EmptyStateTest extends TestCase
         $this->as($a);
         $tabs = ['/admin/ses', '/admin/engineers', '/admin/cases', '/admin/applications', '/admin/contracts', '/admin/invoices', '/admin/messages',
             '/admin/mail', '/admin/reports', '/admin/ai', '/admin/settings', '/admin/admins', '/admin/audit', '/admin/skills', '/manual', '/notifications', '/account', '/account/profile',
-            '/cases/new', '/admin/ses/new', '/admin/admins/new'];
+            '/admin/upper', '/admin/ses/new', '/admin/admins/new'];
         foreach ($tabs as $t) $this->get($t)->assertOk();
         foreach (['/admin/ses', '/admin/engineers', '/admin/cases', '/admin/contracts', '/admin/invoices', '/admin/messages'] as $t) {
             $this->assertMatchesRegularExpression('/ありません|まだ|ない|0件/u', $this->get($t)->getContent(), $t);
         }
-        // ボードは各列 0 と「終わったもの：まだありません。」
-        $this->get('/admin/applications')->assertSee('終わったもの')->assertSee('まだありません');
+        // 応募状況・上位調整の表も、空の文が出る
+        $this->get('/admin/applications')->assertSee('エンジニアの返事・応募がある案件は、まだありません。')->assertSee('全0件');
+        $this->get('/admin/upper')->assertSee('エンジニアの応募は、まだありません。');
+        $this->get('/cases/new')->assertForbidden(); // 管理者は案件を登録しない（v0.35.0）
     }
 
     public function test_p1_disappears_after_registering_ses_and_p3_shows_invite(): void
@@ -173,7 +177,8 @@ class EmptyStateTest extends TestCase
         DB::table('engineers')->delete();
         DB::table('ses_companies')->where('kind', 'ses')->update(['status' => 'left']); // 参加中の SES が残っていると「はじめましょう」は出ない
         $this->get('/admin')->assertSee('PARK をはじめましょう');
-        $this->post('/cases', ['title' => '最初の案件', 'price' => '60', 'status' => 'open'])->assertRedirect();
+        // 管理者は画面から案件を登録できない（v0.35.0）ので、案件だけがある状態は処理を直接呼んで作る
+        W::saveCase(['title' => '最初の案件', 'price' => '60', 'status' => 'open'], DB::table('users')->where('id', $a->id)->first());
         $this->get('/admin')->assertDontSee('PARK をはじめましょう');
     }
 
@@ -226,10 +231,10 @@ class EmptyStateTest extends TestCase
         $this->completeProfile($eu->id);
         DB::table('engineers')->where('id', $e->id)->update(['kana_sei' => 'じつざい', 'kana_mei' => 'たろう']);
 
-        // 管理者が案件を登録して配信する
-        $this->as($a)->post('/cases', ['title' => '実データの案件', 'price' => '70', 'required_skills' => 'PHP', 'status' => 'open'])->assertRedirect();
+        // 受注 SES の担当者が案件を登録する
+        $this->as('contact@example.com')->post('/cases', ['title' => '実データの案件', 'price' => '70', 'required_skills' => 'PHP', 'status' => 'open'])->assertRedirect();
         $caseId = (int) DB::table('cases')->where('title', '実データの案件')->value('id');
-        $this->get('/admin')->assertDontSee('PARK をはじめましょう');
+        $this->as($a)->get('/admin')->assertDontSee('PARK をはじめましょう');
         // 管理者は案件を発信できない（画面の入口は 403）。案内は、受注 SES の担当者が行う（ここでは処理を直接呼ぶ）
         $this->assertSame($sesId, (int) DB::table('cases')->where('id', $caseId)->value('source_ses_id'));
         $this->post("/cases/$caseId/distribute", ['engineer_id' => [$e->id], 'message' => 'どうぞ'])->assertForbidden();

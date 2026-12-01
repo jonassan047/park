@@ -7,26 +7,27 @@ use Illuminate\Support\Facades\DB;
 
 // v0.28.0 SES・担当者の「上位調整一覧」（2026-11-30 TEZZO の 261130_上位調整.xlsx）。
 // プロバイダーが承認した（書類通過より先に進んだ）自社の応募を、案件ごとに並べる。他社の応募は SQL の条件で読まない。金額・プロバイダーの名前の列は読まない
+// v0.35.0 管理者も同じ表を見る。$sid は見る範囲：省略（ApplyBoard::OWN）は見ている人の企業、null は全社（管理者だけ）、数字はその企業
 class UpperBoard
 {
     const PER_PAGE = 10;
     const NO_DATE = 'ー';
 
-    public static function page($u, int $page): array
+    public static function page($u, int $page, ?int $sid = ApplyBoard::OWN): array
     {
-        $sid = (int) $u->ses_id;
+        if ($u->role !== 'admin' || $sid === ApplyBoard::OWN) $sid = (int) $u->ses_id;
         // 今の状態か、これまでの出来事のどれかが書類通過より先の、自社の応募
-        $apps = DB::table('applications')->where('ses_id', $sid)->where(fn ($w) => $w->whereIn('status', CaseBoard::UPPER)
+        $apps = DB::table('applications')->when($sid !== null, fn ($q) => $q->where('ses_id', $sid))->where(fn ($w) => $w->whereIn('status', CaseBoard::UPPER)
             ->orWhereExists(fn ($q) => $q->select(DB::raw(1))->from('application_events as ev')
                 ->whereColumn('ev.application_id', 'applications.id')->whereIn('ev.status', CaseBoard::UPPER)))
-            ->get(['id', 'code', 'case_id', 'engineer_id', 'status']);
+            ->get(['id', 'code', 'case_id', 'engineer_id', 'ses_id', 'status']);
         $cases = DB::table('cases')->whereIn('id', $apps->pluck('case_id')->unique()->values()->all())
             ->orderByDesc('id')->get(['id', 'code', 'title', 'required_skills', 'start_date']);
         $total = $cases->count();
         $pages = max(1, (int) ceil($total / self::PER_PAGE));
         $page = min(max(1, $page), $pages);
         $rows = $cases->slice(($page - 1) * self::PER_PAGE, self::PER_PAGE)->values();
-        self::fill($u, $rows, $apps->whereIn('case_id', $rows->pluck('id')->all()));
+        self::fill($u, $sid, $rows, $apps->whereIn('case_id', $rows->pluck('id')->all()));
         return ['rows' => $rows, 'total' => $total, 'page' => $page, 'pages' => $pages];
     }
 
@@ -47,9 +48,11 @@ class UpperBoard
     }
 
     // そのページの案件に、エンジニアの行と記録を付ける
-    private static function fill($u, Collection $rows, Collection $apps): void
+    private static function fill($u, ?int $sid, Collection $rows, Collection $apps): void
     {
-        $sid = (int) $u->ses_id;
+        $admin = $u->role === 'admin';
+        // 管理者の表の「SES企業」（応募の企業）。SES の画面では読まない
+        $companies = $admin ? DB::table('ses_companies')->whereIn('id', $apps->pluck('ses_id')->unique()->values()->all())->get(['id', 'code', 'name'])->keyBy('id') : collect();
         $caseIds = $rows->pluck('id')->all();
         $egIds = $apps->pluck('engineer_id')->unique()->values()->all();
         $appIds = $apps->pluck('id')->all();
@@ -63,9 +66,12 @@ class UpperBoard
             ->get(['id', 'code', 'application_id', 'start_date', 'end_date', 'status', 'created_at'])->keyBy('application_id');
         // 問合せ：自社が送ったプロバイダーへの問い合わせと、自社に見えるプロバイダーからの受信メール
         $sent = DB::table('provider_mails')->whereIn('case_id', $caseIds)->whereIn('engineer_id', $egIds)
-            ->where('ses_id', $sid)->where('reply', 'question')->where('status', 'sent')
+            ->when($sid !== null, fn ($q) => $q->where('ses_id', $sid))->where('reply', 'question')->where('status', 'sent')
             ->get(['id', 'case_id', 'engineer_id', 'sent_at'])->groupBy($key);
-        $received = Inbound::query($u)->where('i.sender_kind', 'provider')->whereIn('i.case_id', $caseIds)->whereIn('i.engineer_id', $egIds)
+        // 管理者が企業を選んだときは、その企業の SES として読む。全社のときは、SES と同じく紐付け済みだけ
+        $viewer = $admin && $sid !== null ? (object) ['role' => 'ses', 'ses_id' => $sid] : $u;
+        $received = Inbound::query($viewer)->where('i.sender_kind', 'provider')->whereIn('i.case_id', $caseIds)->whereIn('i.engineer_id', $egIds)
+            ->when($admin && $sid === null, fn ($q) => $q->where('i.status', 'linked'))
             ->select('i.id', 'i.case_id', 'i.engineer_id', 'i.received_at')->get()->groupBy($key);
 
         foreach ($rows as $c) {
@@ -78,7 +84,8 @@ class UpperBoard
                 $contract = $contracts->get($app->id);
                 $egs->push((object) [
                     'id' => (int) $e->id, 'engineer_id' => (int) $e->id, 'eg_code' => $e->code, 'eg_name' => $e->name,
-                    'own' => (int) $e->ses_id === $sid, // ほかの企業へ移った人は、詳細へのリンクを出さない
+                    'own' => $sid === null || (int) $e->ses_id === $sid, // ほかの企業へ移った人は、詳細へのリンクを出さない
+                    'ses_code' => $companies->get($app->ses_id)?->code, 'ses_name' => $companies->get($app->ses_id)?->name,
                     'app' => $app, 'contract' => $contract,
                     'ivs' => $ivs->get($app->id, collect())->sortByDesc('round')->values(),
                     'records' => self::records($ivs->get($app->id, collect()), $sent->get($k, collect()), $received->get($k, collect()), $contract),

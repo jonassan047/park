@@ -1,7 +1,12 @@
 @extends('layouts.app', ['title' => 'SES・担当者一覧'])
 @section('content')
 @include('partials.ses-view-tabs', ['view' => 'company'])
-@include('partials.left-toggle')
+{{-- 検索・SES 企業・並び・退会済み。ページは1に戻る --}}
+<form method="get" class="filters"><input type="hidden" name="view" value="company">
+<x-field name="q" :value="$q" placeholder="企業名・企業 ID・PARK窓口担当者の氏名で探す" />
+<x-field name="ses" type="select" :options="$sesOptions" blank="すべての SES 企業" :value="$ses" />
+<x-field name="order" type="select" :options="$orders" :value="$order" />
+<x-field name="left" type="select" :options="['' => '退会済みを表示しない', '1' => '退会済みを表示する']" :value="show_left() ? '1' : ''" /><button class="btn ghost small">絞り込む</button></form>
 {{-- 退会済みを隠して 0 行のときは、「まだありません」を出さず、件数の文だけにする --}}
 @if($list->isNotEmpty() || !$left['hidden'])
 <x-table :head="['ID', '企業', 'PARK窓口担当者', '参加状況', 'エンジニア', '稼働中', '参加日', '']" :count="$list->count()" empty="SES はまだありません。「SES を仮登録」から入れます。">

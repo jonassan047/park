@@ -50,7 +50,7 @@ class V0140CaseKeywordsTest extends TestCase
         return 'staff140@example.com';
     }
 
-    // 案件を登録する（管理者は受注 SES を選ぶ）
+    // 案件を登録する（担当者。受注 SES は自社）
     private function register(string $email, array $over = []): object
     {
         $form = $over + ['title' => 'K テスト案件', 'status' => 'open', 'raw_text' => self::RAW, 'source_ses_id' => $this->sesId(self::SES1), 'price' => 60,
@@ -106,7 +106,7 @@ class V0140CaseKeywordsTest extends TestCase
     {
         $cases = DB::table('cases')->count();
         $terms = DB::table('skill_terms')->count();
-        $r = $this->as(self::ADMIN)->post('/cases/import', ['raw_text' => self::RAW])->assertOk();
+        $r = $this->as(self::SES1)->post('/cases/import', ['raw_text' => self::RAW])->assertOk();
         $r->assertSee('アジャイル、スクラムマスター', false);
         $html = $r->getContent();
         preg_match('#<textarea name="preferred_skills"[^>]*>(.*?)</textarea>#s', $html, $m);
@@ -123,7 +123,9 @@ class V0140CaseKeywordsTest extends TestCase
     // ---------- 保存（K1・K4〜K8） ----------
     public function test_save_for_each_player(): void
     {
-        foreach ([self::ADMIN, self::SES1, $this->staff()] as $email) {
+        // 管理者は案件を登録できない（v0.35.0）
+        $this->as(self::ADMIN)->post('/cases', ['title' => 'K 管理者', 'status' => 'open'])->assertForbidden();
+        foreach ([self::SES1, $this->staff()] as $email) {
             $c = $this->register($email);
             $this->assertSame(self::RAW, $c->raw_text, "{$email}：全文がそのまま入る");
             $this->assertSame('アジャイル、スクラムマスター、PM', $c->required_skills, $email);
@@ -137,7 +139,7 @@ class V0140CaseKeywordsTest extends TestCase
 
     public function test_save_adds_only_one_word_new_terms(): void // K6
     {
-        $c = $this->register(self::ADMIN, ['required_skills' => 'PHP、Hotwire、コミュニケーション能力', 'confirm_items' => '']);
+        $c = $this->register(self::SES1, ['required_skills' => 'PHP、Hotwire、コミュニケーション能力', 'confirm_items' => '']);
         $this->assertSame('PHP、Hotwire', $c->required_skills);
         $this->assertStringContainsString('コミュニケーション能力', (string) $c->confirm_items);
         $this->assertSame('auto', DB::table('skill_terms')->where('name', 'Hotwire')->value('source'));
@@ -150,19 +152,19 @@ class V0140CaseKeywordsTest extends TestCase
 
     public function test_update_keeps_lines_unless_raw_changes(): void
     {
-        $c = $this->register(self::ADMIN);
+        $c = $this->register(self::SES1);
         DB::table('cases')->where('id', $c->id)->update(['required_lines' => 'AI が入れた行']);
         $form = ['title' => $c->title, 'status' => 'open', 'raw_text' => self::RAW, 'required_skills' => $c->required_skills, 'confirm_items' => $c->confirm_items];
-        $this->as(self::ADMIN)->post("/cases/{$c->id}", $form)->assertRedirect();
+        $this->as(self::SES1)->post("/cases/{$c->id}", $form)->assertRedirect();
         $this->assertSame('AI が入れた行', DB::table('cases')->where('id', $c->id)->value('required_lines'), '本文を変えない保存では、元の行を変えない');
-        $this->as(self::ADMIN)->post("/cases/{$c->id}", ['raw_text' => "【必須】\n・Java の経験"] + $form)->assertRedirect();
+        $this->as(self::SES1)->post("/cases/{$c->id}", ['raw_text' => "【必須】\n・Java の経験"] + $form)->assertRedirect();
         $this->assertSame('Java の経験', DB::table('cases')->where('id', $c->id)->value('required_lines'), '本文を変えると、読み直す');
     }
 
     // ---------- AI（K5・K12） ----------
     public function test_ai_apply_replaces_confirm_and_lines(): void
     {
-        $c = $this->register(self::ADMIN);
+        $c = $this->register(self::SES1);
         $row = fn ($t) => ['text' => $t, 'mark' => 'ok', 'from' => null];
         CaseAi::apply($c, ['req' => [], 'pref' => [$row('AI駆動開発経験'), $row('社員相当としての活躍')]], true); // 人が「使う」を押したとき
         $n = DB::table('cases')->find($c->id);
@@ -176,12 +178,12 @@ class V0140CaseKeywordsTest extends TestCase
     {
         config(['services.park_ai.token' => 'test-token']);
         $raw = "案件名：テスト用の在庫管理画面開発\n\n■必須\n・Java での開発経験が3年以上\n・SQL の基本的な知識\n\n■尚可\n・AWS の利用経験\n";
-        $c = $this->register(self::ADMIN, ['raw_text' => $raw, 'required_skills' => 'Java、SQL', 'preferred_skills' => 'AWS', 'confirm_items' => '']);
+        $c = $this->register(self::SES1, ['raw_text' => $raw, 'required_skills' => 'Java、SQL', 'preferred_skills' => 'AWS', 'confirm_items' => '']);
         $h = ['X-Park-Ai-Token' => 'test-token'];
         $job = $this->postJson('/ai/worker/next', [], $h)->json('job');
         $out = json_encode(['required' => ['Java での開発経験が3年以上', 'SQL の基本的な知識', 'AWS の利用経験'], 'preferred' => ['AWS の利用経験']], JSON_UNESCAPED_UNICODE);
         $this->postJson("/ai/worker/{$job['id']}/result", ['output' => $out, 'engine' => 'test'], $h)->assertOk();
-        $r = $this->as(self::ADMIN)->get("/cases/{$c->id}")->assertOk();
+        $r = $this->as(self::SES1)->get("/cases/{$c->id}")->assertOk();
         $r->assertSee('AI の読み直しの結果を確かめてください');
         $r->assertSee('エンジニアに確認：');
         $r->assertDontSee('今だけ'); // 「今」は元の行なので、AI の行と同じ文は「今だけ」にならない
@@ -191,7 +193,7 @@ class V0140CaseKeywordsTest extends TestCase
     {
         config(['services.park_ai.token' => 'test-token']);
         $raw = "案件名：テスト用の在庫管理画面開発\n\n■必須\n・Java での開発経験が3年以上\n・SQL の基本的な知識\n\n■尚可\n・AWS の利用経験\n";
-        $c = $this->register(self::ADMIN, ['raw_text' => $raw, 'required_skills' => 'Java、SQL', 'preferred_skills' => 'AWS', 'confirm_items' => '人が書いた確認の文']);
+        $c = $this->register(self::SES1, ['raw_text' => $raw, 'required_skills' => 'Java、SQL', 'preferred_skills' => 'AWS', 'confirm_items' => '人が書いた確認の文']);
         $lines = DB::table('cases')->where('id', $c->id)->value('required_lines');
         $h = ['X-Park-Ai-Token' => 'test-token'];
         $job = $this->postJson('/ai/worker/next', [], $h)->json('job');
@@ -222,7 +224,7 @@ class V0140CaseKeywordsTest extends TestCase
     public function test_exp_only_item_goes_to_confirm_on_save(): void // M1
     {
         // 「英語」は v0.19.0 から技術マスタの語（語学・海外）になったので、業務にだけ当たる別の文で確かめる
-        $c = $this->register(self::ADMIN, ['required_skills' => 'PHP、ステークホルダーとの合意形成ができる方', 'confirm_items' => '']);
+        $c = $this->register(self::SES1, ['required_skills' => 'PHP、ステークホルダーとの合意形成ができる方', 'confirm_items' => '']);
         $this->assertSame('PHP', $c->required_skills);
         $this->assertStringContainsString('ステークホルダーとの合意形成ができる方', (string) $c->confirm_items);
     }
@@ -236,7 +238,7 @@ class V0140CaseKeywordsTest extends TestCase
     // ---------- 画面と権限（K9・K10） ----------
     public function test_eg_sees_confirm_but_not_raw_or_lines(): void
     {
-        $c = $this->register(self::ADMIN, ['raw_text' => self::RAW."\n架空の株式会社ゼロの案件です"]);
+        $c = $this->register(self::SES1, ['raw_text' => self::RAW."\n架空の株式会社ゼロの案件です"]);
         DB::table('case_offers')->insert(['case_id' => $c->id, 'engineer_id' => $this->engId(self::EG1), 'score' => 50, 'sent_at' => now_str()]);
         $r = $this->as(self::EG1)->get("/cases/{$c->id}")->assertOk();
         $r->assertSee('ご確認ください'); // EG の画面の見出し（管理者・SES・担当者は「エンジニアに確認」）
@@ -248,8 +250,8 @@ class V0140CaseKeywordsTest extends TestCase
 
     public function test_original_lines_only_for_editors(): void
     {
-        $c = $this->register(self::ADMIN); // 受注 SES は SES1 の会社
-        $this->as(self::ADMIN)->get("/cases/{$c->id}")->assertSee('元の必須・尚可の文');
+        $c = $this->register(self::SES1); // 受注 SES は SES1 の会社
+        $this->as(self::ADMIN)->get("/cases/{$c->id}")->assertOk()->assertDontSee('元の必須・尚可の文'); // 管理者は見るだけ（v0.35.0）
         $this->as(self::SES1)->get("/cases/{$c->id}")->assertSee('元の必須・尚可の文');
         $r = $this->as(self::SES2)->get("/cases/{$c->id}")->assertOk(); // ほかの会社の SES は、見られても直せない
         $r->assertSee('エンジニアに確認');
@@ -259,7 +261,7 @@ class V0140CaseKeywordsTest extends TestCase
     public function test_mail_has_confirm_line_only_when_present(): void
     {
         $e = (object) ['nickname' => 'テスト', 'name' => 'テスト 太郎', 'initials' => 'T.T'];
-        $c = $this->register(self::ADMIN);
+        $c = $this->register(self::SES1);
         // 案件の画面の案内（CaseMail）は今の一行のまま。検索のメールは v0.15.0 から「確認事項の節」（チェックした項目。CaseSearch::confirmBlock）
         $body = CaseMail::render(CaseMail::defaultBody(), $c, $e, ['reasons' => []], true, '送り主');
         $this->assertStringContainsString('■ご確認ください：技術的知見を有している人材', $body);
@@ -288,7 +290,7 @@ class V0140CaseKeywordsTest extends TestCase
     // ---------- 既存の案件（K14） ----------
     public function test_command_dry_run_then_apply(): void
     {
-        $c = $this->register(self::ADMIN, ['required_skills' => 'Java', 'confirm_items' => '']);
+        $c = $this->register(self::SES1, ['required_skills' => 'Java', 'confirm_items' => '']);
         DB::table('cases')->where('id', $c->id)->update(['required_skills' => 'Java経験3年以上、技術的知見を有している人材', 'required_lines' => null, 'confirm_items' => null]);
         $before = (array) DB::table('cases')->find($c->id);
         Artisan::call('park:case-keywords');
@@ -308,7 +310,7 @@ class V0140CaseKeywordsTest extends TestCase
     public function test_migration_adds_columns_only(): void
     {
         $this->assertTrue(\Illuminate\Support\Facades\Schema::hasColumns('cases', ['required_lines', 'preferred_lines', 'confirm_items']));
-        $c = $this->register(self::ADMIN, ['required_skills' => 'Java', 'raw_text' => null]);
+        $c = $this->register(self::SES1, ['required_skills' => 'Java', 'raw_text' => null]);
         $this->assertSame('Java', $c->required_skills);
     }
 
@@ -321,7 +323,7 @@ class V0140CaseKeywordsTest extends TestCase
         $clean = fn ($s) => array_values(array_filter(array_map('trim', preg_split('/[、\n]/u', html_entity_decode((string) $s)))));
         // 1) 取り込み（画面の欄に出る）
         $raw = "【案件名】三経路\n【必須】\n・".implode("\n・", $lines);
-        $html = $this->as(self::ADMIN)->post('/cases/import', ['raw_text' => $raw])->assertOk()->getContent();
+        $html = $this->as(self::SES1)->post('/cases/import', ['raw_text' => $raw])->assertOk()->getContent();
         preg_match('#<textarea name="required_skills"[^>]*>(.*?)</textarea>#s', $html, $m1);
         preg_match('#<textarea name="confirm_items"[^>]*>(.*?)</textarea>#s', $html, $m2);
         $this->assertSame($expectSkills, $clean($m1[1] ?? ''), '取り込み');
@@ -343,7 +345,7 @@ class V0140CaseKeywordsTest extends TestCase
     public function test_mail_to_eg_has_no_raw_or_original_lines(): void
     {
         $e = (object) ['nickname' => 'テスト', 'name' => 'テスト 太郎', 'initials' => 'T.T'];
-        $c = $this->register(self::ADMIN, ['raw_text' => self::RAW."\n架空の株式会社ゼロの案件です"]);
+        $c = $this->register(self::SES1, ['raw_text' => self::RAW."\n架空の株式会社ゼロの案件です"]);
         foreach ([CaseMail::defaultBody(), CaseSearch::defaultBody()] as $tpl) {
             $body = CaseMail::render($tpl, $c, $e, ['reasons' => []], true, '送り主');
             $this->assertStringNotContainsString('架空の株式会社ゼロ', $body);

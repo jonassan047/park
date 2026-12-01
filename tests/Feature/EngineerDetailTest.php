@@ -47,11 +47,12 @@ class EngineerDetailTest extends TestCase
         $p = CaseParser::parse("【案件名】在庫システム\n【必須】PHP、Laravel\n【概要】Docker と AWS 上で、Vue.js の画面も触ります");
         $this->assertContains('Docker', $p['detected']);
         $this->assertStringContainsString('Vue.js', $p['preferred_skills']);
-        $this->as('admin@park.example');
+        $this->as('ses1@park.example'); // 案件の登録は担当者（管理者は見るだけ。v0.35.0）
         $this->post('/cases', ['title' => '新技術の案件', 'required_skills' => 'PHP、Hotwire', 'preferred_skills' => 'Postgres', 'status' => 'open'])->assertRedirect();
         $this->assertDatabaseHas('skill_terms', ['name' => 'Hotwire', 'source' => 'auto', 'reviewed' => 0]);
         // 別名は正式な名前にそろえて保存する
         $this->assertDatabaseHas('cases', ['title' => '新技術の案件', 'preferred_skills' => 'PostgreSQL']);
+        $this->as('admin@park.example');
         $this->get('/admin/skills')->assertOk()->assertSee('Hotwire')->assertSee('確認待ち');
         $id = DB::table('skill_terms')->where('name', 'Hotwire')->value('id');
         $this->post("/admin/skills/$id", ['name' => 'Hotwire', 'category' => 'fw', 'aliases' => 'Turbo'])->assertRedirect();

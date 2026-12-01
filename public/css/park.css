@@ -695,3 +695,23 @@ table.apply-sheet.contract-sheet th { text-align: left; }
 /* 「登録」の入口のボタンは、紫がかった赤（どの立場でも同じ。2026-12-01 TEZZO） */
 .btn.reg { background: #b0285f; border-color: #b0285f; color: #fff; box-shadow: 0 2px 6px rgba(176, 40, 95, .28); }
 .btn.reg:hover { background: #8d1e4b; border-color: #8d1e4b; color: #fff; box-shadow: 0 4px 12px rgba(176, 40, 95, .32); }
+/* 大きいボタン（SES・担当者一覧の［SES を仮登録］。2026-12-01 TEZZO） */
+.btn.big { font-size: 16px; padding: 12px 28px; }
+
+/* ===== 管理者の一覧（v0.35.0 SES の画面に合わせた表） ===== */
+.board-filter label select { width: auto; margin-left: 4px; }
+.board-filter.apply-filter { align-items: center; }
+.case-board td.source { max-width: 120px; }
+/* 管理者の案件一覧は受注SES の列があるぶん、案件・必須項目を詰めて［開く］まで収める */
+.case-board:has(td.source) td.title { max-width: 200px; }
+.case-board:has(td.source) td.skills { max-width: 120px; }
+.case-board:has(td.source) th, .case-board:has(td.source) td { padding-left: 5px; padding-right: 5px; }
+/* 長い企業名の選択肢で、狭い画面が横にはみ出さないようにする */
+.board-filter label { min-width: 0; max-width: 100%; }
+.board-bar > .board-filter { min-width: 0; max-width: 100%; }
+.board-filter label select { max-width: min(60vw, 320px); }
+.case-board td.won { text-align: center; white-space: nowrap; font-weight: 800; }
+
+/* 長い企業名で「SES 企業」の選択欄が広がりすぎないようにする */
+.filters select[name="ses"] { max-width: min(300px, 100%); }
+form.filters:has(select[name="ses"]) { margin-bottom: 12px; }

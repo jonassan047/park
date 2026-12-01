@@ -1,6 +1,7 @@
 @extends('layouts.app', ['title' => 'エンジニア', 'wide' => true])
 @section('content')
 <form method="get" class="filters"><x-field name="q" :value="$q" placeholder="名前・スキル・SES・ID で探す" />
+<x-field name="ses" type="select" :options="$sesOptions" blank="すべての SES 企業" :value="$ses" />
 <x-field name="status" type="select" :options="array_diff_key(PARK_LABELS['engStatus'], ['left' => 1])" blank="すべての稼働状況" :value="$st" />
 <x-field name="order" type="select" :options="PARK_ORDERS" :value="$order" />
 <x-field name="left" type="select" :options="['' => '退会済みを表示しない', '1' => '退会済みを表示する']" :value="show_left() ? '1' : ''" /><button class="btn ghost small">絞り込む</button>
@@ -15,6 +16,7 @@
 @if($e->status !== 'left')@if($e->suspended_at)<x-post :action="$egBase.'/resume'" label="再開" cls="small" :fields="$back" confirm="このエンジニアを再開します。ログインでき、案件の配信の候補にも出るようになります。" />
 @else<x-post :action="$egBase.'/suspend'" label="停止" cls="ghost small" :fields="$back" :confirm="engineer_stop_confirm(isset($working[$e->id]), (int) ($inSel[$e->id] ?? 0))" />@endif
 <x-post :action="$egBase.'/delete'" label="退会" cls="danger small" :fields="$back" confirm="このエンジニアを退会済みにします。ログインできなくなり、元に戻せません（記録は残ります）。よろしいですか？" />@endif
+<a class="btn small" href="{{ url('/admin/engineers/'.$e->id.'/results') }}">実績</a>
 <a class="btn small" href="{{ url($egBase) }}">詳細</a></td></tr>@endforeach
 </x-table>
 @endif

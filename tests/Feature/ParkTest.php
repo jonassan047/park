@@ -21,6 +21,7 @@ class ParkTest extends TestCase
     private function as(string $email): static
     {
         $u = User::where('email', $email)->firstOrFail();
+        $this->flushSession(); // 前の人への知らせの文を持ち越さない
         return $this->actingAs($u->fresh())->withSession([TwoFactor::SESSION_KEY => $u->id]);
     }
 
@@ -43,7 +44,7 @@ class ParkTest extends TestCase
         $this->as('admin@park.example');
         $this->pages(['/admin', '/admin/ses', '/admin/ses/1', '/admin/ses/4', '/admin/ses/new', '/admin/engineers', '/admin/engineers?q=java', '/admin/cases', '/admin/cases?status=all',
             '/admin/applications', '/admin/contracts', '/admin/invoices', '/admin/messages', '/admin/mail', '/admin/mail/1', '/admin/reports', '/admin/settings', '/admin/admins', '/admin/audit',
-            '/cases/1', '/cases/1?all=1', '/cases/2', '/cases/new', '/cases/1/edit', '/engineers/1', '/engineers/1/sheet', '/engineers/1/sheet?case=1&anon=1', '/engineers/1/skills',
+            '/admin/upper', '/cases/1', '/cases/1?all=1', '/cases/2', '/engineers/1', '/engineers/1/sheet', '/engineers/1/sheet?case=1&anon=1', '/engineers/1/skills',
             '/engineers/1/projects/new', '/engineers/1/projects/1/edit', '/engineers/2/messages', '/applications/1', '/applications/2', '/interviews/1', '/contracts/1',
             '/notifications', '/account', '/engineers/new?ses=1', '/admin/admins/new']);
 
@@ -51,10 +52,14 @@ class ParkTest extends TestCase
         $this->post('/admin/ses/4/approve', ['name' => 'こもれび開発', 'rep_sei' => '木下', 'rep_mei' => 'さくら', 'email' => 'ses4@park.example'])->assertRedirect();
         $this->assertDatabaseHas('ses_companies', ['id' => 4, 'status' => 'provisional']);
 
-        $this->post('/cases/import', ['raw_text' => "【案件名】在庫管理システム開発\n【単価】〜65万円\n【必須】Java、SQL\n【尚可】AWS\n【場所】リモート可\n【開始】12月〜\n【面談】1回"])
+        // 管理者は案件を見るだけ（登録・編集の画面は 403。v0.35.0）。取り込みと登録は担当者
+        $this->get('/cases/new')->assertForbidden();
+        $this->get('/cases/1/edit')->assertForbidden();
+        $this->as('ses1@park.example')->post('/cases/import', ['raw_text' => "【案件名】在庫管理システム開発\n【単価】〜65万円\n【必須】Java、SQL\n【尚可】AWS\n【場所】リモート可\n【開始】12月〜\n【面談】1回"])
             ->assertOk()->assertSee('在庫管理システム開発')->assertSee('65');
         $this->post('/cases', ['title' => '在庫管理システム開発', 'price' => '65', 'required_skills' => 'Java、SQL', 'work_style' => 'any', 'status' => 'open'])->assertRedirect();
         $caseId = DB::table('cases')->where('title', '在庫管理システム開発')->value('id');
+        $this->as('admin@park.example');
         // 管理者は案件を発信できない（v0.11.0）。案内は、受注 SES の担当者が行う
         $this->get("/cases/$caseId")->assertDontSee('エンジニアに案内する')->assertSee('案内は、受注 SES');
         $this->get("/cases/$caseId/mail")->assertForbidden();

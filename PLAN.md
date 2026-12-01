@@ -1,3 +1,220 @@
+# PLAN v0.35.0：管理者の画面を SES の画面に合わせる（ダッシュボード・SES・エンジニア・案件・選考・上位調整・契約）
+
+TEZZO の依頼（2026-12-01。全部「管理者」の機能）「ダッシュボード ⇒SES画面に準拠する ⇒案件は見るだけ、登録できない／SES・担当者 ⇒「SESを仮登録」ボタンを大きく ⇒SESで検索・ソートできる／エンジニア ⇒SES同様「実績」ボタン設置 ⇒SESで検索・ソートできる／案件 ⇒登録できない、見るだけ／選考・応募/上位調整/契約 ⇒SESの機能に準拠し、呼応して作業が捗るように手配する」。解釈と決定は Leo。
+
+> **Leo へ（commit の前に必ず）**：前の計画（v0.34.0 ほか）は、このファイルを書き直したときに外れた。commit の前に park で次を実行し、この下に戻してから commit する。
+> ```
+> printf '\n---\n\n' >> PLAN.md && git show HEAD:PLAN.md >> PLAN.md
+> ```
+> v0.34.1（「P堤」→「P提」）は別の作業。その変更（`ses/dashboard.blade.php` ほか）は消さずに生かす。版は v0.34.1 → v0.35.0。
+
+- プレーヤー：
+  - **管理者**（`role=admin` の立場で入った人）：この版で変わるのは管理者だけ。案件を変える操作が全部なくなり（見るだけ）、選考・上位調整・契約は SES と同じ表を全社分で見られる。
+  - **PARK窓口担当者・一般担当者**（`role=ses`）：画面も動きも変わらない。ただし `ApplyBoard`・`UpperBoard`・契約の一覧の処理を管理者と共用にするので、今の SES のテストが全部そのまま通ること（回帰）。案件の登録・編集は今までどおり受注 SES の担当者だけ。
+  - **管理者が担当者を兼ねる人**：SES の立場で入れば今までどおり（`role` は選んだ立場。`ActingRole` で決まる）。管理者の立場で入ったときは見るだけ。
+  - **エンジニア**：変わらない。
+- **他社に見える・動く変更は無い**（SES に見えるものは増やさない。他社の企業名・人は、今までどおり管理者の画面にだけ出る）。
+- DB の変更なし（migrate なし）。外部のライブラリなし。メール送信・データ削除なし。テストは架空の名前・`@example.test`。
+
+## 0. コードで確かめた今の形
+
+- 管理者のメニュー：`layouts/app.blade.php` の `$nav['admin']`。選考・応募＝`/admin/applications`（段階ごとのボード）、上位調整＝`/admin/inbound`（受信メール）だけ、契約＝`/admin/contracts`（金額・延長回数の表）・`/admin/invoices`。帯は `$bands`。
+- `/admin`（`AdminController::dashboard` → `admin/dashboard.blade.php`）：役割の大きな絵（`partials.role-hero`）、はじめましょう（4 手順目が「案件を登録する」）、数字の帯、技術の確認、承認待ち、いま管理者がやること、募集中の案件（［案件を登録］あり）、登録の状況、ファネル、面談の予定、終わる契約、未読。
+- `/ses`（`SesController::dashboard`）：たためる帯「稼働状況」（企業内／グループ内の 6 つの数）→ 帯「案件一覧」（`board-bar`：進捗/終了・自社/グループのチェック＋［案件を登録］）→ `table.case-board`（`CaseBoard::page`）→ ページ送り・件数・「表の見方」。
+- 案件を変える道（`routes/web.php` の `role:admin,ses`）と今の管理者の扱い：
+
+| 道 | 処理 | 今の管理者 |
+|---|---|---|
+| GET `/cases/new`・POST `/cases/import`・POST `/cases` | `CaseController::create`・`import`・`store` | **できる**（受注 SES を選んで登録） |
+| GET `/cases/{id}/edit`・POST `/cases/{id}` | `edit`・`update`（`Perms::caseEdit`） | **できる** |
+| POST `/cases/{id}/status` | `status`（`caseEdit`） | **できる**（案件の画面の「状態の変更」） |
+| POST `/cases/{id}/ai-parse` | `aiParse`（`caseEdit`） | **できる** |
+| POST `/ai-jobs/{id}/apply-case`・`/ai-jobs/{id}/drop`（案件の仕事） | `AiController::applyCase`・`drop` → `job()`（`caseEdit`） | **できる** |
+| POST `/cases/{id}/distribute` | `distribute` | 403 済み |
+| POST `/cases/{id}/recommend` | `recommend` | 403 済み（`role=ses` だけ） |
+| `/cases/{id}/mail`・`mail/preview`・`mail/send`、`/case-mails/{id}/result`・`submitted`・`doc` | `CaseMailController`（`CM::canSend` は `role=ses` だけ） | 403 済み |
+| `/case-mails/{id}/reply`・`handoff`・`outcome` | 同上（`canSend`／`PartnerTrack::canTrack`） | 403 済み |
+| `/cases/{id}/search`・`keywords`、`/searches/...`、`/cases/{id}/referral/...` | `CaseSearchController`（`canUse`／`canOpen` は `role=ses` だけ） | 403 済み |
+| `/provider-mails/{id}` の POST 全部、`/inbound/{id}/provider-draft`・`/case-mails/{id}/provider-draft` | `ProviderMailController`（中で管理者は 403） | 403 済み（GET は見るだけ） |
+| POST `/cases/{id}/apply` | `CaseController::apply`（`caseView`） | 画面にボタンは無いが、道は通る |
+
+  → 直すのは `Perms::caseEdit` から管理者を外すことと、`create`・`import`・`store`・`apply` に管理者の 403 を足すこと。`Perms::caseEdit` を使っているのは `CaseController`（edit・update・aiParse・show の AI 欄・status）、`AiController::job`、`cases/show.blade.php`（［編集］2 か所）、`cases/_card_case.blade.php`（元の文）。SES の判定（`source_ses_id` が自社）は変えない。
+- 見るだけで残すもの：`/cases/{id}`（案件の画面。管理者は「案内」「配信済み」と、案内メール・プロバイダーへの返信の読み取り）、`/cases/{id}/threads/{eid}`（やり取り）、`/threads`、`/inbound`（受信メール。紐付け・対象外などは受信メールの仕事なので残す）、`/provider-mails/{id}`（GET）、`/admin/providers/cases`。
+- 選考・契約の操作（管理者に残す）：`/applications/{id}`（`PipelineController::status`・`note`・`interview`・`contract`）、`/interviews/{id}`（qa・regen・result・schedule・AI）、`/contracts/{id}`（`extend`・`end`・`followup`）、請求（`/admin/invoices`）。
+- `ApplyBoard`・`UpperBoard`・`CaseBoard` は、どれも `$u->ses_id`（自社）を前提に書いてある。`ApplyBoard::listUrl`・`detailUrl` は `/ses/applications` 決め打ち。契約の一覧は `SesController::contractList`（private）。
+- 管理者の一覧の並び：`PARK_ORDERS = ['reg' => '登録順', 'company' => '企業ごと', 'kana' => '名前順']`（`helpers.php`）。`/admin/engineers`・`/admin/ses`（担当者の表示）は文字の検索（企業名・ID も当たる）と「企業ごと」の並びがすでにある。`/admin/ses?view=company` は絞り込み・並び替えが無い（企業名順で固定）。
+- ［SES を仮登録］は `partials/ses-view-tabs.blade.php` 5 行（`btn small reg`。担当者・企業の両方の表示で使う）。
+- `CaseThread::threadsFor` は管理者なら全部の本を返す。`Inbound::query($u)` は `role=ses` のときだけ自社に絞る（管理者は全部）。
+
+## 1. 決定（Leo）
+
+- D1 管理者は**案件を変えられない**（登録・取り込み・編集・状態の変更・AI の読み直しと反映・配信・推薦・EG検索・案内メール・応募の代行）。画面から入口を消し、サーバー側でも 403。見る・やり取り・メールの履歴を読むのは残す。
+- D2 `/admin` は `/ses` と同じ組み立て（たためる「稼働状況」→「案件一覧」の表・10 件ずつ・表の見方）。今の管理者だけの欄は、その下のたためる帯「管理の状況」にまとめる。
+- D3 選考・応募／上位調整／契約は、SES の 3 つの一覧と同じ表を全社分で出す（同じ部品・同じサービス）。「SES 企業」を選ぶと、**その企業の SES が見ている表と同じ中身**になる（電話で同じ表を開くため）。行ごとに SES 企業（`SE-`＋企業名）を出す。管理者の画面にボタン・入力欄は増やさない（見るだけ。選考の記録・契約の延長と終了は、今までどおり応募・契約の画面で）。
+- D4 SES の画面・権限・数え方は変えない。処理を共用にするときは、SES の呼び方（引数なし）で今と同じ結果になるようにする。
+
+## 2. 仮定（Leo の判断で変えてよい）
+
+- U1 管理者のダッシュボードの表の列（SES の「EG検索・P提・G提・受注 P/G」の置き換え）：**ID｜案件｜必須項目｜案件受信日｜返信期日｜案件始動日｜受注SES｜応募｜見送｜提案｜上位｜受注｜［開く］**。受注SES＝案件の `source_ses_id` の `<x-code>`＋企業名（無ければ「未設定」）。応募＝全社の応募の数。見送・提案・上位は SES と同じ数え方（全社）。受注＝成約した SES の `<x-code>`（複数なら並べる）、成約なしで終了は「失」、ほかは空。
+- U2 ダッシュボードのチェックは「進捗案件」「終了案件」（SES と同じ）。「自社案件／グループ案件」の代わりに「SES 企業」の選択（受注SES で絞る。はじめは「すべての SES 企業」）。
+- U3 管理者の「稼働状況」の表：行＝参加中の SES 企業ごと（`<x-code>`＋企業名）＋最後に「グループ内（全社）」。列と数え方は SES と同じ 6 つ。
+- U4 下書き（`status=draft`）の案件は、管理者の表には全部出す（管理者は今も全部見られる）。
+- U5 役割の大きな絵（`partials.role-hero`）は、SES に合わせて `/admin` から外す。題は「ダッシュボード」のまま。「募集中の案件」の欄は「案件一覧」と重なるので外す（［案件を登録］も消える）。
+- U6 契約の表の右端の空き列は、管理者の表では「SES企業」の列にする（`k.ses_id` の `<x-code>`＋企業名）。管理者の今の契約一覧の「金額」「延長」の列は、契約の詳細（`/contracts/{id}`）で見るものとして外す。
+- U7 応募状況の表で、管理者の行の SES 企業は、応募があればその `ses_id`、無ければエンジニアの今の `ses_id`。
+- U8 応募の詳細（管理者）は `/admin/applications/{case}/{eg}`。SES の詳細と同じ部品で、フォームは出さない（`can_act` は管理者では常に空）。プロバイダーへのメールは管理者も開けるので、リンクは出す。
+- U9 管理者が過去に登録した、受注 SES の無い案件は、この版から誰も編集・案内できなくなる（4 章の影響）。手当ての仕組みは作らず、`/admin/cases` に「受注SES 未設定」で絞れる選択を置いて見えるようにする。
+
+## 3. 受け入れ条件（AC）
+
+### A ダッシュボード `/admin`
+- A1 上から：（SES・エンジニア・案件がどれも 0 のとき）「PARK をはじめましょう」（手順は 3 つ：管理者・SES の仮登録・エンジニア。「案件を登録する」は無い）→ たためる帯「稼働状況」（`details.dash-work`、はじめは開く）→ 帯「案件一覧」→ 表 → ページ送り → 件数 → 「表の見方」→ たためる帯「管理の状況」。
+- A2 「稼働状況」は U3 の表。数は `/ses` と同じ数え方（SES の「企業内」と、その企業の行の数が一致する）。
+- A3 「案件一覧」の上の `board-bar` に、チェック「進捗案件」「終了案件」と「SES 企業」の選択（U2）。押す・選ぶとすぐ絞る。［案件を登録］は無い。
+- A4 表は `table.case-board`（SES と同じクラス・見た目）、列は U1。10 件ずつ、件数の文は「全N件（10件ずつ）」。0 件は「当てはまる案件はありません。」。
+- A5 「表の見方」は管理者向けの文（受注SES・応募・見送・提案・上位・受注の意味）。
+- A6 「管理の状況」の中に、今の欄を全部残す：数字の帯（`x-stats`）、確認待ちの技術、参加の申し込み（承認待ち）、いま管理者がやること、登録の状況、応募 → 成約、面談の予定、1 か月以内に終わる契約、未読のメッセージ。
+- A7 `/admin` のどこにも `/cases/new` へのリンクが無い。
+
+### B SES・担当者 `/admin/ses`
+- B1 ［SES を仮登録］は大きいボタン（`btn reg big`。今の `btn small reg` より文字・余白とも大きい）。担当者の表示・企業の表示の両方で同じ位置（タブの行の右）。
+- B2 両方の表示に「SES 企業」の選択（`ses`：`SE-000011　企業名` の一覧。はじめは「すべての SES 企業」）。選ぶとその企業の行だけ。表示の切り替え（担当者／企業）で `ses` と `left` を引き継ぐ。
+- B3 担当者の表示：今の検索・区分・登録状況・並び（登録順・企業ごと・名前順）はそのまま。「企業ごと」の名前は「SES企業ごと」にする。
+- B4 企業の表示：文字の検索 `q`（企業名・企業 ID・PARK窓口担当者の氏名）と並び `order`（`name` 企業名順＝はじめ／`reg` 企業ID順／`joined` 参加日順）を足す。退会済みの切り替え・ページ送りはそのまま。
+
+### C エンジニア `/admin/engineers`
+- C1 各行の［退会］と［詳細］の間に［実績］（`btn small`。退会済みの行にも出す。SES の一覧と同じ）。
+- C2 ［実績］は `/admin/engineers/{id}/results`：題は `id_title(EG-, 氏名)`、帯「実績一覧」、SES の実績一覧と同じ表で、そのエンジニアの全社の契約（前の所属の契約も）。右端の列は SES企業（U6）。チェック「契約期間中」「契約終了」。無い ID は 404。
+- C3 「SES 企業」の選択（`ses`）で絞れる。並びの「SES企業ごと」（B3 と同じ名前）で SES 企業の ID 順に並ぶ。今の検索・稼働状況・退会済みの切り替えはそのまま。
+
+### D 案件（見るだけ）
+- D1 管理者の立場で、次は全部 403：GET `/cases/new`、POST `/cases/import`、POST `/cases`、GET `/cases/{id}/edit`、POST `/cases/{id}`、POST `/cases/{id}/status`、POST `/cases/{id}/ai-parse`、POST `/ai-jobs/{id}/apply-case`、POST `/ai-jobs/{id}/drop`（案件の仕事）、POST `/cases/{id}/apply`。DB は変わらない。（ほかの案件の道は今も 403。テストで確かめる。）
+- D2 `/cases/{id}` を管理者で開くと、［編集］・「状態の変更」・「AI の読み直し」の欄・元の文が出ない。「案内」の欄の文は「受注 SES がまだ決まっていません。案件の「編集」で選んでください。」をやめ「受注 SES がまだ決まっていません。この案件は、SES の担当者が登録し直すまで案内できません。」。配信済み・やり取り・案内メール・プロバイダーへの返信の読み取りは今どおり。
+- D3 PARK窓口担当者・一般担当者は、自社が受注 SES の案件を今どおり登録・編集・状態の変更・AI の読み直しができる（回帰）。管理者を兼ねる人が SES の立場で入ったときも同じ。
+- D4 `/admin/cases`：［案件を登録］が無い。上に状態のタブ（今どおり）と「受注SES」の選択（`ses`：すべて／各 SES 企業／`none`＝受注SES 未設定）。表は `x-table`：ID｜案件（`/cases/{id}` への文字リンク）｜受注SES（`<x-code>`＋企業名／「未設定」）｜金額｜必須｜開始｜配信｜応募｜状態｜［開く］。
+
+### E 選考・応募 `/admin/applications`
+- E1 メニュー「選考・応募」の画面名と帯は「エンジニア応募状況一覧」。今の段階ごとのボードと「終わったもの」はやめる。
+- E2 SES の `/ses/applications` と同じ表（`table.apply-sheet`、同じ列・チェック「進捗案件」「終了案件」・10 件ずつ）。チェックの横に「SES 企業」の選択（`ses`）。
+- E3 「すべての SES 企業」のとき：返事か応募がある全部の案件と、全社のエンジニアの行。「SES 企業」を選んだとき：その企業でログインした SES の `/ses/applications` と、案件の行・エンジニアの行・状態・件数が同じ。
+- E4 エンジニアの行：EG ID｜氏名（`/engineers/{id}` へのリンク）｜状態の文字（`/admin/applications/{case}/{eg}`＋今の `f`・`state`・`ses`・`page`）｜問合せ履歴（必須項目の列）｜**SES企業**（案件受信日〜案件始動日の 3 列ぶん、`<x-code>`＋企業名、U7）｜残りは空白。
+- E5 詳細 `/admin/applications/{case}/{eg}`：SES の詳細と同じカード（案件・エンジニア（＋SES企業）・状態・進み具合・見送り理由・問合せ履歴）。フォームは無く、「次の操作」は「開ける画面」という名前で、［応募を開く］（`/applications/{id}`。選考の記録はここで）・下書き／送ったメール（`/provider-mails/{id}`）・［案件を開く］・やり取りのリンクだけ。文「管理者は見るだけです。返事の記録やプロバイダーへの連絡は、SES の担当者が行います。」。［← 戻る］は一覧の同じチェック・SES・ページへ。一覧に出ない組は 404。
+- E6 SES・エンジニアは `/admin/applications...` が 403（今どおり `role:admin`）。管理者は `/ses/applications...` が 403（今どおり）。
+
+### F 上位調整 `/admin/upper`
+- F1 メニュー「上位調整」の下の段は「上位調整一覧」（先頭。タブを押すとこれが開く）・「受信メール」（`/admin/inbound`）。帯は「上位調整一覧」。
+- F2 SES の `/ses/upper` と同じ表（`table.case-board.upper-board`、同じ列・記録の並び・10 件ずつ・表の見方は管理者向けの文）。「SES 企業」の選択（`ses`）。選んだときは、その企業の SES の `/ses/upper` と同じ中身（問合せは `Inbound::query` をその企業の SES として読む）。
+- F3 氏名の欄の下に SES企業（`<x-code>`＋企業名。応募の `ses_id`）。行き先（EG-ID＝`/applications/{id}`、状態＝`/interviews/{id}`・`/provider-mails/{id}`・`/inbound/{id}`・`/contracts/{id}`）は全部管理者が開ける。
+
+### G 契約 `/admin/contracts`
+- G1 下の段は「エンジニア契約状況一覧」（帯も同じ）・「請求一覧」。
+- G2 SES の `/ses/contracts` と同じ表（`table.apply-sheet.contract-sheet`、同じ列・チェック）。右端の列は SES企業（U6）。「SES 企業」の選択（`ses`、`k.ses_id` で絞る）。氏名は全員 `/engineers/{id}` へのリンク。
+- G3 「自動更新」の文字から `/contracts/{id}` を開き、今どおり延長・終了ができる。
+
+### H 共通
+- H1 管理者の新しい画面の名前・行は、すべて ID とセット（企業 `SE-`、エンジニア `EG-`、案件 `CA-`、契約 `CT-`、応募 `AP-`）。
+- H2 `/ses`・`/ses/applications`・`/ses/applications/{c}/{e}`・`/ses/upper`・`/ses/contracts`・`/ses/engineers/{id}/results` の HTML と見える範囲は変わらない（今のテストが無修正で通る）。
+
+## 4. 影響（Leo の判断用。作業はしない）
+
+- 受注 SES の無い案件（管理者が受注 SES を選ばずに登録した古い案件。v0.11.0 より前、`source_ses_id` が null）は、管理者が編集で受注 SES を決める道が無くなり、**誰も案内・編集・状態の変更ができない**（SES の `caseEdit` も `canSend` も自社が受注 SES の案件だけ）。推薦（`recommend`）は今どおり管理者に知らせが行くが、管理者は動かせない。件数は、実装のときに手元の DB を読むだけで数えて報告する（`php artisan tinker --execute="echo DB::table('cases')->whereNull('source_ses_id')->count();"`。公開版は `park-remote-status.sh` の範囲で見られなければ数えない）。手当て（SES が登録し直す／管理者に受注 SES の設定だけ残す）は TEZZO に上げる。
+- 管理者が HTTP で案件を作っているテストが多い（`post('/cases'` などで約 20 ファイル）。テストの目的が「管理者の登録」でないものは、案件の受注 SES の担当者で作る（または `Workflow::saveCase($data, $sesUser)`）に替える。
+
+## 5. 作り方
+
+### ステップ 1 案件を見るだけにする（D）
+1. `app/Support/Perms.php` `caseEdit`：`return $u->role === 'ses' && (int) $c->source_ses_id === (int) $u->ses_id;`（管理者を外す）。
+2. `CaseController`：`create`・`import`・`store`・`apply` の頭に `abort_if($r->user()->role === 'admin', 403);`。`store` の管理者の分岐（受注 SES を選ぶ）と、成功の文の管理者の分は消す。`sesList` は空を返すだけにする（または消して `cases/form` の受注 SES の欄が出ないことを確かめる）。
+3. `AiController::job`：案件の分岐は `Perms::caseEdit` だけで足りる（`in_array(role, ['admin','ses'])` は残してよい）。
+4. `cases/show.blade.php`：管理者の「状態の変更」カード（55 行）を消す。「案内」カードの受注 SES 未設定の文を D2 の文に。
+5. `admin/cases.blade.php`・`AdminController::cases`：D4（`ses` の選択、`none`、［案件を登録］を消す、文字リンク、「管理者」→「未設定」）。企業名と一緒に `s.code as ses_code` を読む。
+
+### ステップ 2 共用の部品を作る（D3・D4・H2）
+1. `AdminController` に `private function sesOptions(): array`（`kind='ses'`、退会済みを除く、`[id => id_title(code, name)]`、code 順）と `private function sesFilter(): ?int`（`query_str('ses')` が数字で、`sesOptions` にある id だけ。ほかは null）。
+2. `ApplyBoard`：
+   - `page($u, array $state, int $page, ?int $sid = -1)`・`pair($u, int $caseId, int $egId, ?int $sid = -1)`：`-1`（省略）なら `(int) $u->ses_id`（SES の今の呼び方）。管理者は `null`（全社）か企業の id。
+   - `caseIds`・`cases`・`mails`・`fill`・`row` に `$sid`（null＝全社）を渡す。null のとき：`mails` は `reply != 'none'` の全部（`e.ses_id` と送り主の条件なし）、`cases` は下書きの条件なし、`applications` は `ses_id` の条件なし、代表の案内は新しい 1 通、履歴は全部・要点の伏せ（127〜129 行）と「受注 SES」の言い換えはしない、`row` の `own` は true・`$marks` と `$pms` は全部・`eg_state` は全員に。
+   - 行に `ses_id`・`ses_code`・`ses_name`（U7。まとめて 1 回読む）を足す。SES の画面は使わない。
+   - `query(array $in, bool $withSes = false)`：`$withSes` のとき `ses`（数字）も通す。`listUrl(array $q, string $base = '/ses/applications')`・`detailUrl(int $case, int $eg, array $q, string $base = '/ses/applications')`。
+3. `UpperBoard::page($u, int $page, ?int $sid = -1)`：同じ考え方。null のとき応募の `ses_id` の条件なし、問合せの `provider_mails.ses_id` の条件なし、`Inbound::query($u)`（管理者＝全部）。企業を選んだときは `Inbound::query((object) ['role' => 'ses', 'ses_id' => $sid])`。`own` は管理者なら true。行に `ses_code`・`ses_name`（応募の `ses_id`）。
+4. 契約：`app/Services/ContractBoard.php` を作り、`SesController::contractList` のクエリを移す。`rows(?int $sesId, array $state, ?int $engineerId): Collection`（`k.ses_id` の条件は `$sesId` があるときだけ。`ses_companies` を join して `ses_code`・`ses_name`）と `state(Request $r): array`（今の `f`・`state[]` の読み方）。`SesController::contractList` はこれを使う（結果は今と同じ）。
+5. `CaseBoard`：SES の `page`・`fill` は触らない。`adminPage(array $state, ?int $ses, int $page): array` と `private adminFill($rows, $won)` を足す（U1・U4。`ended`・`SENT`・`UPPER` を使い回す。受注は `won` の `ses_id` から `ses_companies.code`）。
+6. 「稼働状況」の数：`SesController::dashboard` の `$count` を `public static function workCounts(?int $ses): array` に出し、SES と管理者で使う（結果は今と同じ）。
+7. 表の部品（`resources/views/partials/`）：SES のビューから表の部分を切り出し、`$asAdmin`（既定 false）で列を足す。SES のビューは include に置き換えるだけで HTML を変えない。
+   - `apply-sheet.blade.php`（`ses/applications` 8〜34 行。`$asAdmin` のときエンジニアの行の SES企業の列＝E4、状態のリンク先は `$base`）
+   - `upper-sheet.blade.php`（`ses/upper` 5〜64 行。`$asAdmin` のとき氏名の下に SES企業）
+   - `contract-sheet.blade.php`（`ses/contracts` 10〜31 行。`$asAdmin` のとき右端の見出し「SES企業」と中身、氏名は全員リンク）
+   - `board-pager.blade.php`（3 画面のページ送り。`$link` を受け取る）
+   - `case-board` は SES と列が違うので、管理者は `admin/dashboard` に直接書く（クラスは同じ `case-board`）。
+
+### ステップ 3 ダッシュボード（A）
+1. `AdminController::dashboard(Request $r)`：今の値は全部残し、`openCases` を消す。`start` の 4 手順目を消す。足す：`rows`（U3：参加中の SES ごとに `SesController::workCounts($id)`、最後に `'グループ内（全社）' => workCounts(null)`。行の見出しは企業の code と name を持つ形）、`state`・`ses`・`filtered`（`f=1` のときだけ読む。はじめは進捗・終了の両方）、`board`（`CaseBoard::adminPage`）、`sesOptions`。
+2. `admin/dashboard.blade.php` を A1 の順に組み直す。`role-hero` を外す。帯は SES と同じ `div.role-hero.slim`（「稼働状況」は `summary` の中、`data-remember="admin-work"`）。「管理の状況」は `<details class="dash-work" data-remember="admin-more" open>` の中に今の欄（`cols` の 2 列）を移す。表の見方は A5。ページ送りのリンクは `/admin?…#cases`。
+
+### ステップ 4 SES・担当者（B）
+1. `partials/ses-view-tabs.blade.php`：`$keep` に `ses` を足す。ボタンを `btn reg big` に。`public/css/park.css` に `.btn.big { font-size: 16px; padding: 12px 28px; }`（今の `.btn` より大きいことを画面で確かめ、数は合わせてよい）。
+2. `AdminController::sesPeople`：`sesFilter()` で `u.ses_id` を絞る。ビューに `sesOptions`・`ses`。`ses-people.blade.php` の `filters` に選択を足す。
+3. `AdminController::sesCompanies`：`q`・`order`（B4）・`ses`。`ses-index.blade.php` に `form.filters`（検索・SES 企業・並び・退会済み）を置く（今の `partials.left-toggle` はこのフォームに含める）。
+4. `helpers.php` `PARK_ORDERS['company']` を「SES企業ごと」に（テストの「企業ごと」を grep して直す）。
+
+### ステップ 5 エンジニア（C）
+1. ルート（`role:admin` の `admin` の中）：`Route::get('/engineers/{id}/results', [Adm::class, 'engineerResults'])->whereNumber('id');`
+2. `AdminController::engineerResults(Request $r, int $id)`：エンジニアが無ければ 404。`ContractBoard::rows($this->sesFilter(), ContractBoard::state($r), $id)`。ビュー `admin/contracts.blade.php`（ステップ 7 と共用、`$eg` があるとき題と帯「実績一覧」、フォームの行き先は `/admin/engineers/{id}/results`）。
+3. `AdminController::engineers`：`sesFilter()` で絞る、`sesOptions` を渡す。`admin/engineers.blade.php`：`filters` に選択、18 行の［詳細］の前に `<a class="btn small" href="{{ url('/admin/engineers/'.$e->id.'/results') }}">実績</a>`（退会済みの行にも出す）。
+
+### ステップ 6 選考・応募・上位調整（E・F）
+1. ルート：`Route::get('/applications/{case}/{eg}', [Adm::class, 'application'])->whereNumber(['case', 'eg']);`、`Route::get('/upper', [Adm::class, 'upper']);`（どちらも `admin` の中）。
+2. `AdminController::applications(Request $r)`：`SesController::applications` と同じ読み方に `ses` を足す。`ApplyBoard::page($r->user(), $state, $page, $this->sesFilter())`。ビュー `admin/applications.blade.php` を作り直し：`board-filter apply-filter`（チェック＋SES 企業の選択）→ `partials.apply-sheet`（`asAdmin`・`base='/admin/applications'`）→ ページ送り → 件数。
+3. `AdminController::application(Request $r, int $case, int $eg)`：`ApplyBoard::pair($r->user(), $case, $eg, $this->sesFilter())`、無ければ 404。ビューは `ses.application` を使い、`asAdmin => true`、`isSource => true`、`keep => []`、`back => ApplyBoard::listUrl($q, '/admin/applications')`。`ses/application.blade.php` に `$asAdmin`（既定 false）で E5 の出し分け（SES の HTML は変えない）。
+4. `AdminController::upper(Request $r)`：`UpperBoard::page($r->user(), $page, $this->sesFilter())`。ビュー `admin/upper.blade.php`：SES 企業の選択 → `partials.upper-sheet`（`asAdmin`）→ ページ送り（`ses` を引き継ぐ）→ 件数 → 表の見方（管理者向け：「プロバイダーが承認した応募を、全社分出します。面談の記録・契約は EG-ID から開く応募の画面で行います。」）。
+
+### ステップ 7 契約（G）
+1. `AdminController::contracts(Request $r)`：`ContractBoard::rows($this->sesFilter(), ContractBoard::state($r), null)`。`admin/contracts.blade.php` を作り直し：`board-filter apply-filter`（チェック「契約期間中」「契約終了」＋SES 企業）→ `partials.contract-sheet`（`asAdmin`）→ 件数。`$eg` のとき C2。
+
+### ステップ 8 メニュー・帯（E1・F1・G1）
+- `layouts/app.blade.php` `$nav['admin']`：
+  - `['選考・応募', [['/admin/applications', 'エンジニア応募状況一覧']]]`
+  - `['上位調整', [['/admin/upper', '上位調整一覧'], ['/admin/inbound', '受信メール']]]`
+  - `['契約', [['/admin/contracts', 'エンジニア契約状況一覧'], ['/admin/invoices', '請求一覧']]]`
+- `$bands`：`'/admin/applications' => 'エンジニア応募状況一覧'`、`'/admin/upper' => '上位調整一覧'`、`'/admin/contracts' => 'エンジニア契約状況一覧'`。
+- 画面のタイトル（ブラウザのタブ）も同じ名前に。
+
+### ステップ 9 マニュアル・README・版
+1. `resources/manuals/admin.md`：15 行（管理者は案件を登録しない。SES の担当者が登録し、管理者は見るだけ）、38 行（はじめましょうの手順から「案件を登録する」を消す）、97 行（［SES を仮登録］は大きいボタン。SES 企業の選択・並び）、244 行の「案件を登録」の節を「案件を見る」に書き直す、307 行（応募・選考のボード → エンジニア応募状況一覧と詳細）、322 行（契約 → エンジニア契約状況一覧・SES企業の列・実績）。ダッシュボードの節を新しい組み立てに。上位調整一覧の節を足す。エンジニア一覧の［実績］。
+2. `resources/manuals/admin-steps.md`：13 行（はじめましょう）、56 行、114 行の「案件を登録」の手順（管理者の手順から外し、「案件は SES が登録します」）、「いま管理者がやること」が「管理の状況」の中にあること。
+3. `ses.md`・`ses-steps.md` を「管理者が案件を登録」「管理者が.*案件」で grep し、あれば直す（SES の操作は変えない）。
+4. README：版の節に 2〜3 行。384 行の「`Perms::caseEdit`（管理者・その案件の SES・担当者）」を「その案件の SES・担当者だけ（管理者は見るだけ。v0.35.0）」。
+5. `config/park.php` を `v0.35.0`。版を見るテスト（`v0.34.1` を grep）を全部直す。
+
+### ステップ 10 確かめる
+- `php artisan test` を全部通す。管理者・PARK窓口担当者でログインし、`/admin`・`/admin/ses`（両方の表示）・`/admin/engineers` と実績・`/admin/cases`・`/admin/applications` と詳細・`/admin/upper`・`/admin/contracts`、`/ses`・`/ses/applications`・`/ses/upper`・`/ses/contracts` を開いてスクリーンショットで確かめる（できなければ「作ったが未確認」）。
+
+## 6. テスト
+
+- 直す：管理者で案件を作っているテスト（4 章）。`/admin/applications`・`/admin/contracts`・`/admin/cases`・「PARK をはじめましょう」・「募集中の案件」を見ているテスト（`EmptyStateTest`・`ParkTest`・`TabTest`・`V0230WordsAndCeoTest`・`V0110AdminStaffDualTest` など。grep で拾う）は新しい画面の文に。「企業ごと」→「SES企業ごと」。版。
+- 足す `tests/Feature/V0350AdminLikeSesTest.php`（架空の名前・`@example.test`。2 社 A・B、各社にエンジニア、A が受注 SES の案件・B が受注 SES の案件、A のエンジニアの応募・面談・契約、B のエンジニアの案内の返事）：
+  - A1・A7：管理者で `/admin` に「稼働状況」「案件一覧」「管理の状況」「いま管理者がやること」「登録の状況」、`/cases/new` が無い。空の DB で「PARK をはじめましょう」に「案件を登録する」が無い。
+  - A2：A の行の 6 つの数が、A の担当者の `/ses` の「企業内」と同じ。
+  - A3・A4：`?f=1&state[]=ended` で終了の案件だけ。`ses=A` で A が受注 SES の案件だけ。受注の列に成約した SES の `SE-`。11 件で 2 ページ。
+  - B1：`/admin/ses` と `?view=company` の両方に `btn reg big` の［SES を仮登録］。
+  - B2・B4：`ses=A` で A の行だけ（両方の表示）。企業の表示の `q`・`order=reg`。表示の切り替えのリンクに `ses=` が付く。
+  - C1・C2：`/admin/engineers` の行に `/admin/engineers/{id}/results`。開くと題が `EG-…　氏名`、その人の契約（A の分も前の所属の分も）、右端に `SE-`。無い ID は 404。SES は 403。C3：`ses=A` で A のエンジニアだけ。
+  - D1：管理者で 3 章 D1 の道が全部 403、DB の `cases` が変わらない。ほかの案件の道（`/cases/{id}/mail`・`distribute`・`search`・`/case-mails/{id}/reply` など）も 403（回帰）。
+  - D2：管理者の `/cases/{id}` に「編集」「状態の変更」「AI に読み直してもらう」が無い。
+  - D3：A の一般担当者が A の案件を編集・状態の変更できる。管理者を兼ねる人が SES の立場で入っても同じ。
+  - D4：`/admin/cases` に［案件を登録］が無い。`ses=none` で受注SES 未設定の案件だけ。
+  - E2・E3：`/admin/applications` に A と B の両方のエンジニアの行と `SE-`。`ses=A` の案件・エンジニアの行・件数が、A の担当者の `/ses/applications` と同じ（`data-case`・`data-eg` の並びで比べる）。
+  - E5：状態のリンクから `/admin/applications/{c}/{e}` が開き、フォーム（`<form method="post"`）が無く、［応募を開く］がある。一覧に出ない組は 404。
+  - F：`/admin/upper` の下の段に「上位調整一覧」「受信メール」。A の書類通過の応募が出て `SE-`。`ses=B` で出ない。
+  - G：`/admin/contracts` の右端に `SE-`、`ses=B` で A の契約が出ない、「自動更新」が `/contracts/{id}`。管理者がそこで延長できる（回帰）。
+  - H2：SES の 3 つの一覧と実績、`/ses` は今のテストが無修正で通ること（新しいテストでは、A の担当者で開いて `SE-` の列・「SES企業」が出ないことも確かめる）。
+  - 4 者：エンジニアで `/admin/...` の新しい道が全部 403（今の `role:admin` のまま）。
+
+## 終わったら（Leo）
+park-reviewer → park-tester → commit・push → `park-deploy.sh`（migrate なし）。41_Park-Project の `04_Manuals/管理者` の写し直し、`90_Histories/History.md`、`92_FromJoe/CURRENT.md`。4 章の受注 SES の無い案件の件数と手当ては TEZZO に上げる。
+
+---
+
 # PLAN v0.34.0：SES ダッシュボードの数字の大きさと、未確認・経験票の欄をエンジニア情報へ移す
 
 TEZZO の依頼（2026-12-01「案件一覧のP提G提の数字を『開く』と同じフォントサイズに／『ご本人の確認がまだのエンジニア』は『本人未確認』、『経験票がまだのエンジニア』は『経験票未提出』としてエンジニア画面に移動／エンジニア一覧の下に、左右に中分類で分けて ID と名前（リンク）を列挙」）。解釈と決定は Leo。

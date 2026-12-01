@@ -84,7 +84,7 @@ class V060ExtraTest extends TestCase
 
     public function test_worker_endpoints_need_token(): void
     {
-        $this->register(self::ADMIN);
+        $this->register(self::SES1);
         $this->postJson('/ai/worker/next', [])->assertStatus(403);
         $this->postJson('/ai/worker/next', [], ['X-Park-Ai-Token' => 'wrong'])->assertStatus(403);
         $this->assertSame(1, DB::table('ai_jobs')->where('status', 'queued')->count());
@@ -142,10 +142,10 @@ class V060ExtraTest extends TestCase
 
     public function test_apply_case_on_not_done_job_is_400(): void
     {
-        $cid = $this->register(self::ADMIN);
+        $cid = $this->register(self::SES1);
         $id = (int) $this->jobs($cid)->value('id');
         $before = $this->cols($cid);
-        $this->as(self::ADMIN)->post("/ai-jobs/$id/apply-case")->assertStatus(400);
+        $this->as(self::SES1)->post("/ai-jobs/$id/apply-case")->assertStatus(400);
         $this->assertSame('queued', $this->st($id));
         $this->assertSame($before, $this->cols($cid));
     }
@@ -167,20 +167,20 @@ class V060ExtraTest extends TestCase
         $eg = $this->engId(self::EG1);
         $sesId = (int) DB::table('users')->where('email', self::SES1)->value('ses_id');
 
-        $c1 = $this->register(self::ADMIN);
+        $c1 = $this->register(self::SES1);
         DB::table('case_mails')->insert(['case_id' => $c1, 'engineer_id' => $eg, 'ses_id' => null, 'sent_by' => $admin, 'route' => 'group', 'mode' => 'same',
             'subject' => '件名', 'body' => '本文', 'sent_at' => now_str()]);
         $b1 = $this->cols($c1);
         $this->assertSame('done', $this->st($this->answer(...$this->sameCount())));
         $this->assertSame($b1, $this->cols($c1));
 
-        $c2 = $this->register(self::ADMIN);
+        $c2 = $this->register(self::SES1);
         DB::table('applications')->insert(['case_id' => $c2, 'engineer_id' => $eg, 'ses_id' => $sesId, 'status' => 'applied', 'applied_at' => now_str()]);
         $b2 = $this->cols($c2);
         $this->assertSame('done', $this->st($this->answer(...$this->sameCount())));
         $this->assertSame($b2, $this->cols($c2));
 
-        $c3 = $this->register(self::ADMIN);
+        $c3 = $this->register(self::SES1);
         DB::table('cases')->where('id', $c3)->update(['status' => 'draft']);
         $this->assertSame('applied', $this->st($this->answer(...$this->sameCount())));
         $this->assertNotSame($this->cols($c3)['required_skills'], $b2['required_skills']);
@@ -198,7 +198,7 @@ class V060ExtraTest extends TestCase
 
     public function test_result_posted_twice_does_not_change_finished_job(): void
     {
-        $cid = $this->register(self::ADMIN);
+        $cid = $this->register(self::SES1);
         $id = $this->answer(['Java での開発経験が3年以上'], []);
         $this->assertSame('done', $this->st($id));
         $this->postJson("/ai/worker/$id/result", ['output' => json_encode(['required' => [], 'preferred' => []]), 'engine' => 'test'], $this->h);
@@ -208,7 +208,7 @@ class V060ExtraTest extends TestCase
 
     public function test_ai_empty_arrays_when_rule_has_rows_needs_choice(): void
     {
-        $cid = $this->register(self::ADMIN);
+        $cid = $this->register(self::SES1);
         $before = $this->cols($cid);
         $id = $this->answer([], []);
         $this->assertSame('done', $this->st($id));
@@ -219,12 +219,12 @@ class V060ExtraTest extends TestCase
 
     public function test_garbage_output_fails_and_retry_works(): void
     {
-        $cid = $this->register(self::ADMIN);
+        $cid = $this->register(self::SES1);
         $before = $this->cols($cid);
         $id = $this->answer('これは JSON ではありません');
         $this->assertSame('failed', $this->st($id));
         $this->assertSame($before, $this->cols($cid));
-        $this->as(self::ADMIN)->post("/cases/$cid/ai-parse")->assertRedirect();
+        $this->as(self::SES1)->post("/cases/$cid/ai-parse")->assertRedirect();
         $this->assertSame(1, $this->jobs($cid)->where('status', 'queued')->count());
     }
 

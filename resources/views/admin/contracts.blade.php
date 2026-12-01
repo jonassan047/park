@@ -1,7 +1,12 @@
-@extends('layouts.app', ['title' => '契約', 'wide' => true])
+@extends('layouts.app', ['title' => $eg ? id_title($eg->code, $eg->name, $eg->status === 'left') : 'エンジニア契約状況一覧', 'wide' => true])
 @section('content')
-<x-table :head="['ID', '案件', 'エンジニア', 'SES', '金額', '期間', '延長', '状態', '']" :count="$list->count()">
-@foreach($list as $k)<tr><td><x-code :v="$k->code" /></td><td>{{ $k->title }}</td><td>{{ $k->eg_name }}</td><td>{{ $k->ses_name }}</td><td>{{ man($k->price) }}</td><td>{{ fmt_date($k->start_date) }}〜{{ fmt_date($k->end_date) }}</td>
-<td>{{ $k->extensions }}回</td><td>{{ badge('contractStatus', $k->status) }}</td><td><a class="btn small" href="{{ url('/contracts/'.$k->id) }}">開く</a></td></tr>@endforeach
-</x-table>
+{{-- SES の「エンジニア契約状況一覧」と同じ表を全社分で出す。右端は SES企業。エンジニア1人の「実績一覧」（$eg があるとき）も同じ表 --}}
+@if($eg)<div class="role-hero slim" style="background-image:url('{{ asset('img/hero.jpg') }}')"><p>実績一覧</p></div>@endif
+<form method="get" action="{{ url($eg ? '/admin/engineers/'.$eg->id.'/results' : '/admin/contracts') }}" class="board-filter apply-filter"><input type="hidden" name="f" value="1">
+@foreach(['active' => '契約期間中', 'ended' => '契約終了'] as $k => $t)<label><input type="checkbox" name="state[]" value="{{ $k }}" @checked(in_array($k, $state)) onchange="this.form.submit()"> {{ $t }}</label>@endforeach
+@include('partials.ses-select')
+<noscript><button class="btn small">表示</button></noscript>
+</form>
+@include('partials.contract-sheet', ['asAdmin' => true])
+<p class="apply-count">全{{ $list->count() }}件</p>
 @endsection

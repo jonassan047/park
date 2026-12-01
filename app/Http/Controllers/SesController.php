@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\Billing;
+use App\Services\ContractBoard;
 use App\Services\Matcher;
 use App\Services\Notifier as N;
 use App\Services\Registration;
@@ -21,21 +22,25 @@ class SesController extends Controller
         return $u && $u->role === 'eg' && !$u->registered_at ? (int) $u->id : null;
     }
 
+    // 「稼働状況」の6つの数（SES と管理者のダッシュボードで同じ数え方）。$ses が null なら PARK 全体
+    // 所属エンジニア・稼働中・提案可・選考中・直近実績（今月）・年度累計（年度は4月から）
+    public static function workCounts(?int $ses): array
+    {
+        $fy = (int) date('n') >= 4 ? date('Y').'-04-01' : (date('Y') - 1).'-04-01';
+        $e = fn () => DB::table('engineers')->where('status', '!=', 'left')->when($ses, fn ($q) => $q->where('ses_id', $ses));
+        $c = fn () => DB::table('contracts')->when($ses, fn ($q) => $q->where('ses_id', $ses));
+        return [
+            $e()->count(), $e()->where('status', 'working')->count(), $e()->whereIn('status', ['available', 'proposing'])->count(),
+            DB::table('applications')->whereIn('status', PipelineController::OPEN)->when($ses, fn ($q) => $q->where('ses_id', $ses))->count(),
+            $c()->where('created_at', '>=', date('Y-m-01'))->count(), $c()->where('created_at', '>=', $fy)->count(),
+        ];
+    }
+
     public function dashboard(Request $r)
     {
         $sid = (int) $r->user()->ses_id;
         $engs = DB::table('engineers')->where('ses_id', $sid)->get();
         // 上の表（2026-11-27 TEZZO の SESダッシュボード.xlsx）：企業内（自社）とグループ内（PARK 全体）の数。グループ内は合計の数だけで、他社の名前は出さない
-        $fy = (int) date('n') >= 4 ? date('Y').'-04-01' : (date('Y') - 1).'-04-01'; // 年度は4月から
-        $count = function (?int $ses) use ($fy) {
-            $e = fn () => DB::table('engineers')->where('status', '!=', 'left')->when($ses, fn ($q) => $q->where('ses_id', $ses));
-            $c = fn () => DB::table('contracts')->when($ses, fn ($q) => $q->where('ses_id', $ses));
-            return [
-                $e()->count(), $e()->where('status', 'working')->count(), $e()->whereIn('status', ['available', 'proposing'])->count(),
-                DB::table('applications')->whereIn('status', PipelineController::OPEN)->when($ses, fn ($q) => $q->where('ses_id', $ses))->count(),
-                $c()->where('created_at', '>=', date('Y-m-01'))->count(), $c()->where('created_at', '>=', $fy)->count(),
-            ];
-        };
         // 下の「案件一覧」（2026-11-30 TEZZO の 261130_ダッシュボード.xlsx）。チェックは、はじめは全部入り
         $filtered = $r->query('f') === '1';
         $q = \App\Services\ApplyBoard::query($r->query());
@@ -43,7 +48,7 @@ class SesController extends Controller
         $owner = $filtered ? array_values(array_intersect(['own', 'group'], (array) $r->query('owner', []))) : ['own', 'group'];
         return view('ses.dashboard', [
             's' => DB::table('ses_companies')->find($sid), 'engs' => $engs,
-            'rows' => ['企業内' => $count($sid), 'グループ内' => $count(null)],
+            'rows' => ['企業内' => self::workCounts($sid), 'グループ内' => self::workCounts(null)],
             'state' => $state, 'owner' => $owner, 'filtered' => $filtered,
             'board' => \App\Services\CaseBoard::page($r->user(), $state, $owner, (int) $r->query('page', 1)),
         ]);
@@ -163,12 +168,8 @@ class SesController extends Controller
     // 出すのは、どちらも自社の契約だけ
     private function contractList(Request $r, ?object $eg = null)
     {
-        $state = ['active', 'ended'];
-        if ($r->query('f') === '1') $state = array_values(array_intersect($state, array_filter((array) $r->query('state', []), 'is_string')));
-        $list = DB::table('contracts as k')->join('cases as c', 'c.id', '=', 'k.case_id')->join('engineers as e', 'e.id', '=', 'k.engineer_id')
-            ->where('k.ses_id', $r->user()->ses_id)->whereIn('k.status', $state)->when($eg, fn ($q) => $q->where('k.engineer_id', $eg->id))
-            ->select('k.*', 'c.code as case_code', 'c.title', 'c.required_skills', 'e.code as eg_code', 'e.name as eg_name', 'e.ses_id as eg_ses_id')
-            ->orderBy('k.status')->orderBy('c.code')->orderBy('e.code')->get();
+        $state = ContractBoard::state($r);
+        $list = ContractBoard::rows((int) $r->user()->ses_id, $state, $eg ? (int) $eg->id : null);
         return view('ses.contracts', compact('list', 'state', 'eg'));
     }
 

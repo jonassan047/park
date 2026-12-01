@@ -23,9 +23,10 @@ class Perms
             || DB::table('applications')->where('case_id', $c->id)->where('engineer_id', $u->engineer_id)->exists();
     }
 
+    // 案件を直せるのは、受注 SES の担当者だけ（管理者は見るだけ。v0.35.0）
     public static function caseEdit($u, $c): bool
     {
-        return $u->role === 'admin' || ($u->role === 'ses' && (int) $c->source_ses_id === (int) $u->ses_id);
+        return $u->role === 'ses' && (int) $c->source_ses_id === (int) $u->ses_id;
     }
 
     // 応募・契約（ses_id と engineer_id を持つもの）

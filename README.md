@@ -102,6 +102,7 @@ git pull --ff-only
 - v0.31.0（2026-12-01）：SES の `/ses/contracts` を「エンジニア契約状況一覧」（261201 の Excel「契約」シートの列の並び）にした。**マイグレーションあり**：`contracts.term_start`（今の契約期間の始め）を足す。延長のときに入り、空の契約は `Workflow::termStart` が計算して出す。テストは `tests/Feature/V0310ContractListTest.php`。
 - v0.34.0（2026-12-01）：SES の `/ses` の案件一覧で P提・G提の数字を［開く］と同じ大きさにした。「本人未確認」「経験票未提出」の欄はダッシュボードから `/ses/engineers` の一番下へ移した（退会済みを除く自社の全員）。マイグレーションなし。テストは `tests/Feature/V0340SesEngineerNoticeTest.php`。
 - v0.34.1（2026-12-01）：SES の案件一覧の見出し「P堤」「G堤」の字を「P提」「G提」に直した（「表の見方」とマニュアルも）。マイグレーションなし。
+- v0.35.0（2026-12-01）：管理者の画面を SES の画面に合わせた。`/admin` は稼働状況（企業ごと）と案件一覧、`/admin/applications`・`/admin/upper`（新設）・`/admin/contracts`・`/admin/engineers/{id}/results`（新設）は SES と同じ表（部品は `resources/views/partials/*-sheet.blade.php`、読み方は `ApplyBoard`・`UpperBoard`・`ContractBoard`）を全社分で出し、「SES 企業」で絞れる。**管理者は案件を見るだけ**（登録・編集・状態の変更・AI の読み直し・応募の代行は 403）。受注 SES の無い古い案件はそのまま。マイグレーションなし。テストは `tests/Feature/V0350AdminLikeSesTest.php`。
 
 ### SES のダッシュボードの案件一覧（v0.26.0。2026-11-30）
 
@@ -381,7 +382,7 @@ worker は手元の PC の1台だけで動かす（2026-10-16〜 FOCUS、2026-11
 - **本文との突き合わせ**（`CaseAi::restore`）：AI の各項目が本文にそのままあれば `ok`、近い行（隣り合う2行をつないだものも含む。2文字ずつの組の Dice 係数が 0.5 以上。`FIX_LIMIT`）があればその行の文に戻して `fixed`、無ければ `missing`（本文に無い言い方）。
 - **自動で差し替える条件**（`CaseAi::compare` の `auto`）：必須・尚可の行数が規則と同じ／`missing` が0／AI の必須・尚可が両方0件ではない（`empty`）／人が直していない（登録の前の `edited`、後の `base` との違い）／案内・案内メール・応募が無い／募集中か下書き／本文が仕事を入れたときと同じ。差し替えるのは `required_skills`・`preferred_skills`・`required_exp`・`preferred_exp` の4つだけ（`CaseAi::apply`）。満たさないときは `done` のまま、登録した人に知らせ（画面だけ）、案件の画面の `#ai` で「AI の結果を使う」（`POST /ai-jobs/{id}/apply-case`）か「今のままにする」（`/drop`）を選ぶ。AI の行が規則とまったく同じなら、仕事を閉じる（「AI も同じ読み方でした」）。本文が変わったあとの結果・選択は使えない。
 - **見分け**：`audit_log` の `ai-case-auto`（自動）・`ai-case-same`（同じで閉じた）・`ai-case-stale`（本文が変わった）・`ai-case-apply`（人が使った）・`ai-case-keep`（今のままにした）。これで「自動／選ぶ」の割合を見て、閾値を見直す。
-- **見える人**：`Perms::caseEdit`（管理者・その案件の SES・担当者）だけ。エンジニア・ほかの企業の SES には欄も AI の文も出ず、`apply-case`・`drop` は 403。見本データの削除（`SamplePurge`）は、見本の案件の `case_skills` の仕事も消す。
+- **見える人**：`Perms::caseEdit`（その案件の SES・担当者だけ。管理者は見るだけ。v0.35.0）。エンジニア・ほかの企業の SES には欄も AI の文も出ず、`apply-case`・`drop` は 403。見本データの削除（`SamplePurge`）は、見本の案件の `case_skills` の仕事も消す。
 - **worker の `system`・`user`・`options`**：`/ai/worker/next` の答えに、あれば付く。worker は `system` と `user` があれば2通で Ollama に渡し、`options` を既定（`temperature 0.2`・`num_ctx 8192`）の上に重ねる。無い仕事（面談スクリプト・経歴書）と古い worker は、今までどおり `prompt` だけ。
 - **worker を新しくする手順**（コードが変わったとき）：worker を動かしている PC（今は GENESIS）で park を `git pull` し、動いている「PARK AI つなぎ役」（`pythonw.exe` の `park_ai_worker.py`）をタスクマネージャーで終わらせ、スタートアップの「PARK AI つなぎ役」を動かして起こし直す（`~/.park-ai/config.json` は変えない）。worker は1台だけにする（取り合いの守りが無いため。PC を移すときは、前の PC の worker を止めてから）。確かめは、架空の本文の案件を登録して、案件の画面の欄が変わるのを見る。
 

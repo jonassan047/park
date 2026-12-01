@@ -189,7 +189,7 @@ class V050WorkExpTest extends TestCase
     public function test_t11_import_picks_work_into_selects_and_keeps_skill_fields(): void
     {
         $text = "【案件】テスト取り込み\n■必須スキル\n・進捗管理の経験\n・AIX の運用\n■尚可スキル\n・英語での会話\n・進捗の報告\n";
-        $r = $this->as(self::ADMIN)->post('/cases/import', ['raw_text' => $text])->assertOk();
+        $r = $this->as(self::SES1)->post('/cases/import', ['raw_text' => $text])->assertOk();
         $html = $r->getContent();
         $sel = function (string $name) use ($html): string {
             $id = $this->itemId($name);
@@ -221,7 +221,9 @@ class V050WorkExpTest extends TestCase
             $this->as($email)->post('/cases', $f)->assertRedirect();
             return DB::table('cases')->orderByDesc('id')->first();
         };
-        foreach ([self::ADMIN, self::SES1, $this->staff()] as $email) {
+        // 管理者は案件を登録できない（見るだけ。v0.35.0）
+        $this->as(self::ADMIN)->post('/cases', ['title' => 'T12 管理者', 'status' => 'open'])->assertForbidden();
+        foreach ([self::SES1, $this->staff()] as $email) {
             $c = $post($email);
             $this->assertSame("進捗・課題管理\n資料作成", $c->required_exp, "{$email}：JSON の並び・改行つなぎ");
             $this->assertSame("英語・海外\n経理・財務", $c->preferred_exp);
@@ -232,9 +234,9 @@ class V050WorkExpTest extends TestCase
             $this->assertNull($c2->preferred_exp);
         }
         // _exp なしの更新（T12 の最重要）：列は変わらない
-        $this->as(self::ADMIN)->post('/cases', ['title' => 'T12 保持', 'status' => 'open'] + $this->expForm(['資料作成' => 'required', '英語・海外' => 'preferred']))->assertRedirect();
+        $this->as(self::SES1)->post('/cases', ['title' => 'T12 保持', 'status' => 'open'] + $this->expForm(['資料作成' => 'required', '英語・海外' => 'preferred']))->assertRedirect();
         $c = DB::table('cases')->orderByDesc('id')->first();
-        $this->as(self::ADMIN)->post("/cases/{$c->id}", ['title' => 'T12 保持（変更）', 'status' => 'open', 'required_skills' => 'Java'])->assertRedirect();
+        $this->as(self::SES1)->post("/cases/{$c->id}", ['title' => 'T12 保持（変更）', 'status' => 'open', 'required_skills' => 'Java'])->assertRedirect();
         $c2 = DB::table('cases')->find($c->id);
         $this->assertSame('T12 保持（変更）', $c2->title, '更新自体は通っている');
         $this->assertSame('資料作成', $c2->required_exp);
@@ -247,7 +249,7 @@ class V050WorkExpTest extends TestCase
 
         // 知らない id・値は無視。技術マスタに業務の名前が足されない
         $before = DB::table('skill_terms')->count();
-        $this->as(self::ADMIN)->post('/cases', ['title' => 'T12 不正', 'status' => 'open', '_exp' => '1', 'exp' => ['nope-1' => 'required', $this->itemId('移行') => 'bogus', $this->itemId('英語・海外') => 'preferred']])->assertRedirect();
+        $this->as(self::SES1)->post('/cases', ['title' => 'T12 不正', 'status' => 'open', '_exp' => '1', 'exp' => ['nope-1' => 'required', $this->itemId('移行') => 'bogus', $this->itemId('英語・海外') => 'preferred']])->assertRedirect();
         $c = DB::table('cases')->orderByDesc('id')->first();
         $this->assertNull($c->required_exp);
         $this->assertSame('英語・海外', $c->preferred_exp);

@@ -1,0 +1,33 @@
+{{-- 「エンジニア応募状況一覧」の表（SES と管理者で共用）。$board・$q、$base は詳細画面の URL の頭。$asAdmin は管理者の表（エンジニアの行に SES企業を出す） --}}
+<div class="tablewrap"><table class="apply-sheet">
+<colgroup>@foreach([96, 108, 122, 198, 288, 100, 100, 100, 46, 46, 46, 46] as $w)<col style="width:{{ round($w * 100 / 1296, 3) }}%">@endforeach</colgroup>
+<thead><tr><th>ID</th><th colspan="3">案件</th><th>必須項目</th><th>案件受信日</th><th>返信期日</th><th>案件始動日</th><th>提案</th><th>検討</th><th>見送</th><th>応募</th></tr></thead>
+<tbody>
+@forelse($board['rows'] as $c)
+@php $skills = implode('、', skill_items($c->required_skills)); @endphp
+<tr class="apply-case" data-case="{{ $c->id }}"><td><x-code :v="$c->code" /></td>
+<td colspan="3" title="{{ $c->title }}"><a href="{{ url('/cases/'.$c->id) }}">{{ $c->title }}</a></td>
+<td title="{{ $skills }}">{{ $skills }}</td>
+<td class="date">{{ $c->created_at ? fmt_date($c->created_at) : 'ー' }}</td>
+<td class="date">{{ $c->deadline ? fmt_date($c->deadline) : 'ー' }}</td>
+<td class="date">{{ $c->start_date ? fmt_date($c->start_date) : 'ー' }}</td>
+@foreach([$c->n_total, $c->n_review, $c->n_skip, $c->n_applied] as $n)<td class="num">{{ $n }}</td>@endforeach
+</tr>
+@foreach($c->egs as $g)
+@php $detail = url(\App\Services\ApplyBoard::detailUrl((int) $c->id, $g->engineer_id, $q, $base)); @endphp
+<tr class="apply-eg" data-eg="{{ $g->engineer_id }}">@if($loop->first)<td class="blank" rowspan="{{ $c->egs->count() }}"></td>@endif
+<td><x-code :v="$g->eg_code" /></td>
+<td title="{{ $g->eg_name }}">@if($asAdmin || $g->own)<a href="{{ url('/engineers/'.$g->engineer_id) }}">{{ $g->eg_name }}</a>@else{{ $g->eg_name }}@endif</td>
+<td><a class="apply-link" href="{{ $detail }}">{{ \App\Services\ApplyBoard::LABELS[$g->state] }}</a></td>
+@if($asAdmin)
+@if($g->show_history)<td><a class="apply-link" href="{{ $detail }}#history">問合せ履歴</a></td>@else<td class="blank"></td>@endif
+<td colspan="3" class="apply-ses" title="{{ id_title($g->ses_code, $g->ses_name) }}"><x-code :v="$g->ses_code" />　{{ $g->ses_name }}</td><td colspan="4" class="blank"></td>
+@else
+@if($g->show_history)<td colspan="8"><a class="apply-link" href="{{ $detail }}#history">問合せ履歴</a></td>@else<td colspan="8" class="blank"></td>@endif
+@endif
+</tr>
+@endforeach
+@empty
+<tr><td colspan="12" class="muted">{{ $asAdmin ? '' : '貴社の' }}エンジニアの返事・応募がある案件は、まだありません。</td></tr>
+@endforelse
+</tbody></table></div>

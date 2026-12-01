@@ -2,8 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\ApplyBoard;
 use App\Services\Billing;
+use App\Services\CaseBoard;
+use App\Services\ContractBoard;
 use App\Services\Ids;
+use App\Services\UpperBoard;
 use App\Services\Notifier as N;
 use App\Services\Registration;
 use App\Services\Workflow as W;
@@ -48,25 +52,52 @@ class AdminController extends Controller
     {
         $rows = [];
         $sesNames = DB::table('ses_companies')->where('kind', 'ses')->pluck('name', 'id');
-        $sesRows = DB::table('ses_companies')->get(['id', 'rep_user_id'])->keyBy('id');
+        $sesRows = DB::table('ses_companies')->get(['id', 'code', 'rep_user_id'])->keyBy('id');
         foreach (DB::table('users')->whereIn('role', ['admin', 'ses'])->orderBy('role')->orderBy('id')->get() as $u) {
             if ($u->left_at) continue; // 退会済の人は出さない
             $state = user_state($u);
             $isAdmin = $u->role === 'admin';
-            $rows[] = ['role' => ($u->role === 'ses' ? staff_kind($u, $sesRows[$u->ses_id] ?? null) : lbl('role', $u->role)).($u->engineer_id && W::isDual($u) ? '（エンジニア兼任）' : '').($u->role === 'admin' && $u->ses_id ? '（担当者兼任）' : ''),'name' => $u->name, 'org' => $isAdmin ? $u->company_name : ($sesNames[$u->ses_id] ?? null),
+            $rows[] = ['role' => ($u->role === 'ses' ? staff_kind($u, $sesRows[$u->ses_id] ?? null) : lbl('role', $u->role)).($u->engineer_id && W::isDual($u) ? '（エンジニア兼任）' : '').($u->role === 'admin' && $u->ses_id ? '（担当者兼任）' : ''),'code' => $isAdmin ? $u->admin_code : $u->staff_code, 'org_code' => $isAdmin ? null : ($sesRows[$u->ses_id]->code ?? null), 'name' => $u->name, 'org' => $isAdmin ? $u->company_name : ($sesNames[$u->ses_id] ?? null),
                 'state' => $state, 'mail' => account_mail($u), 'last_login' => $u->last_login,
                 'resend' => is_provisional_state($state) ? $u->id : null, 'open' => $isAdmin ? null : $u->ses_id];
         }
         $noUser = DB::table('ses_companies as s')->where('s.kind', 'ses')->whereIn('s.status', ['active', 'pending'])
-            ->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from('users')->whereColumn('users.ses_id', 's.id')->where('users.role', 'ses')->whereNull('users.left_at'))->orderBy('s.id')->get(['s.id', 's.name']);
+            ->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from('users')->whereColumn('users.ses_id', 's.id')->where('users.role', 'ses')->whereNull('users.left_at'))->orderBy('s.id')->get(['s.id', 's.code', 's.name']);
         foreach ($noUser as $s) {
-            $rows[] = ['role' => Requirements::ROLE_NAMES['rep'], 'name' => '—', 'org' => $s->name, 'state' => '担当者が未登録', 'last_login' => null, 'resend' => null, 'open' => $s->id];
+            $rows[] = ['role' => Requirements::ROLE_NAMES['rep'], 'code' => null, 'org_code' => $s->code, 'name' => '—', 'org' => $s->name, 'state' => '担当者が未登録', 'last_login' => null, 'resend' => null, 'open' => $s->id];
         }
         return $rows;
     }
 
-    public function dashboard()
+    // 「SES 企業」の選択肢（退会済みを除く。ID の順）：[id => 'SE-000011　企業名']
+    private function sesOptions(): array
     {
+        return DB::table('ses_companies')->where('kind', 'ses')->where('status', '!=', 'left')->orderBy('code')->orderBy('id')->get(['id', 'code', 'name'])
+            ->mapWithKeys(fn ($s) => [(int) $s->id => id_title($s->code, $s->name)])->all();
+    }
+
+    // ?ses= で選ばれた企業の id。選択肢に無い値（文字・配列なども）は null（すべて）
+    private function sesFilter(): ?int
+    {
+        $v = query_str('ses');
+        return ctype_digit($v) && isset($this->sesOptions()[(int) $v]) ? (int) $v : null;
+    }
+
+    // ダッシュボードの「稼働状況」：参加中の SES 企業ごとと、最後に全社の合計。数え方は SES のダッシュボードと同じ
+    private function workRows(): array
+    {
+        $rows = DB::table('ses_companies')->where('kind', 'ses')->where('status', 'active')->orderBy('code')->orderBy('id')->get(['id', 'code', 'name'])
+            ->map(fn ($s) => ['code' => $s->code, 'name' => $s->name, 'n' => SesController::workCounts((int) $s->id)])->all();
+        $rows[] = ['code' => null, 'name' => 'グループ内（全社）', 'n' => SesController::workCounts(null)];
+        return $rows;
+    }
+
+    public function dashboard(Request $r)
+    {
+        // 「案件一覧」のチェック（はじめは両方入り）と、受注 SES の絞り込み
+        $filtered = $r->query('f') === '1';
+        $state = $filtered ? ApplyBoard::query($r->query())['state'] : ['progress', 'ended'];
+        $sesId = $this->sesFilter();
         $limit = date('Y-m-d', strtotime('+31 days'));
         $ses = fn () => DB::table('ses_companies')->where('kind', 'ses');
         $sesCount = $ses()->whereIn('status', ['active', 'pending', 'provisional'])->count();
@@ -75,11 +106,13 @@ class AdminController extends Controller
         $adminCount = DB::table('users')->where('role', 'admin')->count();
         $invites = $this->inviteRows();
         return view('admin.dashboard', [
+            'rows' => $this->workRows(),
+            'filtered' => $filtered, 'state' => $state, 'ses' => $sesId, 'sesOptions' => $this->sesOptions(),
+            'board' => CaseBoard::adminPage($state, $sesId, (int) $r->query('page', 1)),
             'start' => $sesCount === 0 && $engCount === 0 && $caseCount === 0 ? [
                 ['ほかの管理者を登録する（任意）', '/admin/admins/new', $adminCount >= 2, '管理者を登録する'],
                 ['SES を仮登録して、PARK窓口担当者にご案内を送る', '/admin/ses/new', $sesCount >= 1, 'SES を仮登録する'],
                 ['エンジニアを登録する（SES を選んでから）', '/admin/ses?view=company', $engCount >= 1, 'SES を選ぶ'],
-                ['案件を登録する', '/cases/new', $caseCount >= 1, '案件を登録する'],
             ] : null,
             'invites' => $invites,
             'onlyMe' => count($invites) <= 1,
@@ -98,9 +131,6 @@ class AdminController extends Controller
             'revenue' => Billing::monthTotal(this_month()),
             'todo' => DB::table('applications as a')->join('cases as c', 'c.id', '=', 'a.case_id')->join('engineers as e', 'e.id', '=', 'a.engineer_id')
                 ->whereIn('a.status', ['applied', 'doc_passed', 'interviewed'])->select('a.*', 'c.title', 'c.code as case_code', 'e.name as eg_name', 'e.code as eg_code')->orderBy('a.updated_at')->get(),
-            'openCases' => DB::table('cases as c')->where('status', 'open')->select('c.*')
-                ->selectSub(DB::table('case_offers')->whereColumn('case_id', 'c.id')->selectRaw('count(*)'), 'offers')
-                ->selectSub(DB::table('applications')->whereColumn('case_id', 'c.id')->selectRaw('count(*)'), 'apps')->orderByDesc('id')->limit(10)->get(),
             'upcoming' => DB::table('interviews as iv')->join('applications as a', 'a.id', '=', 'iv.application_id')->join('cases as c', 'c.id', '=', 'a.case_id')
                 ->join('engineers as e', 'e.id', '=', 'a.engineer_id')->where('iv.result', 'pending')->select('iv.*', 'c.title', 'c.code as case_code', 'e.name as eg_name', 'e.code as eg_code')->orderBy('iv.scheduled_at')->limit(10)->get(),
             'ending' => DB::table('contracts as k')->join('cases as c', 'c.id', '=', 'k.case_id')->join('engineers as e', 'e.id', '=', 'k.engineer_id')
@@ -126,7 +156,9 @@ class AdminController extends Controller
         $kind = in_array(query_str('kind'), ['rep', 'general'], true) ? query_str('kind') : '';
         $status = in_array(query_str('status'), array_keys(self::PERSON_STATUSES), true) ? query_str('status') : '';
         $order = list_order(array_keys(PARK_ORDERS));
+        $ses = $this->sesFilter();
         $list = DB::table('users as u')->join('ses_companies as s', 's.id', '=', 'u.ses_id')->where('s.kind', 'ses')->whereIn('u.role', ['ses', 'admin'])
+            ->when($ses !== null, fn ($w) => $w->where('u.ses_id', $ses))
             ->select('u.*', 's.code as ses_code', 's.name as ses_name', 's.status as ses_status', 's.rep_user_id', 's.next_rep_user_id')->get();
         foreach ($list as $u) {
             $u->kind = (int) $u->rep_user_id === (int) $u->id ? 'rep' : 'general';
@@ -152,23 +184,41 @@ class AdminController extends Controller
         $noStaff = DB::table('ses_companies as s')->where('s.kind', 'ses')
             ->whereNotExists(fn ($w) => $w->select(DB::raw(1))->from('users')->whereColumn('users.ses_id', 's.id')->whereIn('users.role', ['ses', 'admin']));
         if (!show_left()) $noStaff->where('s.status', '!=', 'left');
+        if ($ses !== null) $noStaff->where('s.id', $ses);
         $statuses = self::PERSON_STATUSES;
         $noStaff = $noStaff->count();
-        return view('admin.ses-people', compact('list', 'pager', 'left', 'q', 'kind', 'status', 'order', 'statuses', 'noStaff'));
+        $sesOptions = $this->sesOptions();
+        return view('admin.ses-people', compact('list', 'pager', 'left', 'q', 'kind', 'status', 'order', 'statuses', 'noStaff', 'ses', 'sesOptions'));
     }
+
+    // 会社の表示の並び
+    const COMPANY_ORDERS = ['name' => '企業名順', 'reg' => '企業ID順', 'joined' => '参加日順'];
 
     // 会社の表示
     private function sesCompanies()
     {
+        $q = query_str('q');
+        $order = list_order(array_keys(self::COMPANY_ORDERS), 'name');
+        $ses = $this->sesFilter();
         $list = DB::table('ses_companies as s')->where('s.kind', 'ses')->select('s.*')
             ->selectSub(DB::table('engineers')->whereColumn('ses_id', 's.id')->selectRaw('count(*)'), 'engs')
             ->selectSub(DB::table('contracts')->whereColumn('ses_id', 's.id')->where('status', 'active')->selectRaw('count(*)'), 'working')
+            ->when($ses !== null, fn ($w) => $w->where('s.id', $ses))
             ->orderBy('name')->get();
+        // 検索：企業名・企業 ID・PARK窓口担当者の氏名
+        if ($q !== '') $list = $list->filter(fn ($s) => str_contains(mb_strtolower(implode(' ', [$s->name, $s->code, Registration::repName($s)[0]])), mb_strtolower($q)))->values();
         [$list, $left] = filter_left($list, 'ses'); // 退会済みは、選んだときだけ出す
-        [$list, $pager] = page_slice($list); // 名前順・1ページ 20 件
+        $list = match ($order) {
+            'reg' => sort_reg($list, 'code'),
+            'joined' => $list->sort(fn ($a, $b) => [!$a->joined_at, (string) $a->joined_at, (string) $a->code] <=> [!$b->joined_at, (string) $b->joined_at, (string) $b->code])->values(),
+            default => $list,
+        };
+        [$list, $pager] = page_slice($list); // 1ページ 20 件
         // SES の人（状態を出すため）
         $reps = DB::table('users')->whereIn('id', $list->pluck('rep_user_id')->filter()->all())->get()->keyBy('id');
-        return view('admin.ses-index', compact('list', 'reps', 'pager', 'left'));
+        $orders = self::COMPANY_ORDERS;
+        $sesOptions = $this->sesOptions();
+        return view('admin.ses-index', compact('list', 'reps', 'pager', 'left', 'q', 'order', 'orders', 'ses', 'sesOptions'));
     }
 
     public function sesNew() { return view('admin.ses-new', ['approve' => null, 'v' => (object) []]); }
@@ -443,7 +493,9 @@ class AdminController extends Controller
     {
         $q = query_str('q'); $st = isset(PARK_LABELS['engStatus'][query_str('status')]) ? query_str('status') : '';
         $order = list_order(array_keys(PARK_ORDERS));
+        $ses = $this->sesFilter();
         $list = DB::table('engineers as e')->join('ses_companies as s', 's.id', '=', 'e.ses_id')->select('e.*', 's.name as ses_name', 's.code as ses_code')
+            ->when($ses !== null, fn ($w) => $w->where('e.ses_id', $ses))
             ->selectSub(DB::table('engineer_projects')->whereColumn('engineer_id', 'e.id')->selectRaw('count(*)'), 'projs')->orderByDesc('e.updated_at')->get();
         $skills = \App\Services\SkillChecks::summaryMany($list->pluck('id')->all()); // 同じ技術は1回だけ
         $egUsers = DB::table('users')->whereIn('engineer_id', $list->pluck('id'))->orderByRaw("case when role = 'eg' then 1 else 0 end")->get()->keyBy('engineer_id');
@@ -462,6 +514,7 @@ class AdminController extends Controller
         foreach ($list as $e) { $x = $staff[(int) $e->id] ?? null; $e->staff_name = $x?->name; $e->staff_code = $x?->staff_code; }
         return view('admin.engineers', [
             'list' => $list, 'pager' => $pager, 'q' => $q, 'st' => $st, 'left' => $left, 'order' => $order,
+            'ses' => $ses, 'sesOptions' => $this->sesOptions(),
             // 連絡メールを送れる人（行にチェックを出す）。判定は DirectMail の1か所
             'mailable' => \App\Services\DirectMail::engineerTargets($r->user(), $egIds->all())['ok'],
             // 停止の確認の文に添える、稼働中の契約と選考中の応募（エンジニアごとに問い合わせず、まとめて取る）
@@ -480,29 +533,81 @@ class AdminController extends Controller
         return $this->go('/admin/engineers', '切り替えました。');
     }
 
-    // ---------- 案件・選考・契約 ----------
+    // ---------- 案件・選考・契約（管理者は、案件は見るだけ。選考・上位調整・契約は SES と同じ表を全社分で見る。v0.35.0） ----------
     public function cases(Request $r)
     {
-        $st = (string) ($r->query('status') ?: 'open');
-        $q = DB::table('cases as c')->leftJoin('ses_companies as s', 's.id', '=', 'c.source_ses_id')->select('c.*', 's.name as ses_name')
+        $st = query_str('status') ?: 'open';
+        // 受注SES：選んだ企業、'none' は受注SES が未設定の案件、ほかは全部
+        $ses = query_str('ses') === 'none' ? 'none' : $this->sesFilter();
+        $q = DB::table('cases as c')->leftJoin('ses_companies as s', 's.id', '=', 'c.source_ses_id')->select('c.*', 's.name as ses_name', 's.code as ses_code')
             ->selectSub(DB::table('case_offers')->whereColumn('case_id', 'c.id')->selectRaw('count(*)'), 'offers')
             ->selectSub(DB::table('applications')->whereColumn('case_id', 'c.id')->selectRaw('count(*)'), 'apps')->orderByDesc('c.id');
         if ($st !== 'all') $q->where('c.status', $st);
-        return view('admin.cases', ['list' => $q->get(), 'st' => $st]);
+        if ($ses === 'none') $q->whereNull('c.source_ses_id');
+        elseif ($ses !== null) $q->where('c.source_ses_id', $ses);
+        return view('admin.cases', ['list' => $q->get(), 'st' => $st, 'ses' => $ses, 'sesOptions' => $this->sesOptions()]);
     }
 
-    public function applications()
+    // 一覧のチェック・SES 企業・ページ（許した値だけ）
+    private function applyQuery(Request $r): array
     {
-        $list = DB::table('applications as a')->join('cases as c', 'c.id', '=', 'a.case_id')->join('engineers as e', 'e.id', '=', 'a.engineer_id')
-            ->join('ses_companies as s', 's.id', '=', 'a.ses_id')->select('a.*', 'c.title', 'c.code as case_code', 'e.name as eg_name', 's.name as ses_name')->orderByDesc('a.updated_at')->get();
-        return view('admin.applications', ['list' => $list, 'lanes' => ['applied', 'submitted', 'doc_passed', 'interview', 'interviewed']]);
+        $q = ApplyBoard::query($r->query(), true);
+        unset($q['ses']);
+        $ses = $this->sesFilter();
+        return $ses === null ? $q : $q + ['ses' => $ses];
     }
 
-    public function contracts()
+    public function applications(Request $r)
     {
-        $list = DB::table('contracts as k')->join('cases as c', 'c.id', '=', 'k.case_id')->join('engineers as e', 'e.id', '=', 'k.engineer_id')
-            ->join('ses_companies as s', 's.id', '=', 'k.ses_id')->select('k.*', 'c.title', 'e.name as eg_name', 's.name as ses_name')->orderBy('k.status')->orderBy('k.end_date')->get();
-        return view('admin.contracts', compact('list'));
+        $filtered = $r->query('f') === '1';
+        $q = $this->applyQuery($r);
+        $state = $filtered ? $q['state'] : ['progress', 'ended'];
+        $ses = $this->sesFilter();
+        return view('admin.applications', [
+            'board' => ApplyBoard::page($r->user(), $state, (int) $r->query('page', 1), $ses),
+            'state' => $state, 'filtered' => $filtered, 'q' => $q, 'ses' => $ses, 'sesOptions' => $this->sesOptions(),
+        ]);
+    }
+
+    // 案件×エンジニアの詳細（SES の詳細と同じ部品。見るだけ）。一覧に出ない組は 404
+    public function application(Request $r, int $case, int $eg)
+    {
+        $pair = ApplyBoard::pair($r->user(), $case, $eg, $this->sesFilter());
+        abort_unless($pair, 404);
+        $q = $this->applyQuery($r);
+        return view('ses.application', [
+            'c' => $pair['case'], 'g' => $pair['eg'], 'q' => $q, 'asAdmin' => true,
+            'isSource' => true, // プロバイダーへのメールは、管理者も開ける
+            'back' => ApplyBoard::listUrl($q, '/admin/applications'),
+            'keep' => [],
+        ]);
+    }
+
+    public function upper(Request $r)
+    {
+        $ses = $this->sesFilter();
+        return view('admin.upper', ['board' => UpperBoard::page($r->user(), (int) $r->query('page', 1), $ses), 'ses' => $ses, 'sesOptions' => $this->sesOptions()]);
+    }
+
+    public function contracts(Request $r)
+    {
+        return $this->contractList($r);
+    }
+
+    // エンジニア1人の「実績一覧」：そのエンジニアの全社の契約（前の所属の契約も）
+    public function engineerResults(Request $r, int $id)
+    {
+        $eg = DB::table('engineers')->where('id', $id)->first(['id', 'code', 'name', 'status']);
+        abort_unless($eg, 404);
+        return $this->contractList($r, $eg);
+    }
+
+    private function contractList(Request $r, ?object $eg = null)
+    {
+        $state = ContractBoard::state($r);
+        $ses = $this->sesFilter();
+        return view('admin.contracts', ['list' => ContractBoard::rows($ses, $state, $eg ? (int) $eg->id : null),
+            'state' => $state, 'eg' => $eg, 'ses' => $ses, 'sesOptions' => $this->sesOptions()]);
     }
 
     // ---------- 請求 ----------

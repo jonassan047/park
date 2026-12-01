@@ -39,6 +39,56 @@ class CaseBoard
         return ['rows' => $rows, 'total' => $total, 'page' => $page, 'pages' => $pages];
     }
 
+    // v0.35.0 管理者のダッシュボードの「案件一覧」。全社の分を数える（下書きも出す）。
+    // $ses：受注 SES で絞る企業の id（null は全部）
+    public static function adminPage(array $state, ?int $ses, int $page): array
+    {
+        $cases = DB::table('cases')->when($ses !== null, fn ($q) => $q->where('source_ses_id', $ses))
+            ->orderByDesc('id')->get(['id', 'code', 'title', 'required_skills', 'created_at', 'deadline', 'start_date', 'status', 'source_ses_id']);
+        $won = DB::table('applications')->where('status', 'won')->get(['case_id', 'ses_id'])->groupBy('case_id');
+        $list = $cases->filter(function ($c) use ($won, $state) {
+            $c->ended = self::ended($c, $won);
+            return in_array($c->ended ? 'ended' : 'progress', $state);
+        })->values();
+        $total = $list->count();
+        $pages = max(1, (int) ceil($total / self::PER_PAGE));
+        $page = min(max(1, $page), $pages);
+        $rows = $list->slice(($page - 1) * self::PER_PAGE, self::PER_PAGE)->values();
+        self::adminFill($rows, $won);
+        return ['rows' => $rows, 'total' => $total, 'page' => $page, 'pages' => $pages];
+    }
+
+    private static function adminFill($rows, $won): void
+    {
+        $apps = DB::table('applications')->whereIn('case_id', $rows->pluck('id')->all())->get(['id', 'case_id', 'status']);
+        $events = DB::table('application_events')->whereIn('application_id', $apps->pluck('id'))->get(['application_id', 'status'])->groupBy('application_id');
+        $reached = fn ($a, array $st) => in_array($a->status, $st) || ($events->get($a->id)?->pluck('status')->intersect($st)->isNotEmpty() ?? false);
+        // 受注SES の列と、成約した SES の列に出す企業
+        $sesIds = $rows->pluck('source_ses_id')->merge($rows->flatMap(fn ($c) => $won->get($c->id)?->pluck('ses_id') ?? []))->filter()->unique()->values()->all();
+        $names = DB::table('ses_companies')->whereIn('id', $sesIds)->get(['id', 'code', 'name'])->keyBy('id');
+
+        foreach ($rows as $c) {
+            $c->source = $c->source_ses_id ? $names->get($c->source_ses_id) : null;
+            $w = $won->get($c->id);
+            // 受注：成約した SES（複数なら並べる）。成約なしで終了は「失」
+            $c->winners = $w ? $w->pluck('ses_id')->unique()->map(fn ($id) => $names->get($id))->filter()->values() : collect();
+            $c->lost = !$w && $c->ended;
+
+            $mine = $apps->where('case_id', $c->id);
+            $n = $mine->count();
+            $c->counted = $n > 0;
+            if (!$n) {
+                $c->apps = $c->skip = $c->proposed = $c->upper = '';
+                continue;
+            }
+            $c->apps = $n;
+            $c->skip = $mine->filter(fn ($a) => in_array($a->status, ['rejected', 'withdrawn']) && !$reached($a, self::SENT))->count();
+            $c->proposed = $n - $c->skip;
+            $upper = $mine->filter(fn ($a) => $reached($a, self::UPPER))->count();
+            $c->upper = ($c->ended && !$mine->contains(fn ($a) => $reached($a, self::SENT))) ? 'ー' : $upper;
+        }
+    }
+
     private static function fill($u, $rows, $won): void
     {
         $sid = (int) $u->ses_id;

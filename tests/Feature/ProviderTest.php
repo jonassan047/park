@@ -95,7 +95,9 @@ class ProviderTest extends TestCase
     public function test_case_form_requires_provider_on_create_and_edit(): void
     {
         $pid = DB::table('providers')->insertGetId(['name' => '提供元', 'sei' => 'P', 'email' => 'p@example.test', 'created_at' => now(), 'updated_at' => now()]);
-        foreach (['admin@park.example', 'ses1@park.example'] as $email) {
+        // 管理者は案件の登録の画面を開けない（見るだけ。v0.35.0）
+        $this->as('admin@park.example')->get('/cases/new')->assertForbidden();
+        foreach (['ses1@park.example'] as $email) {
             $this->as($email)->get('/cases/new')->assertOk()->assertSeeInOrder(['プロバイダー', '案件名']);
             $this->as($email)->post('/cases', ['title' => '無しの案件'])->assertSessionHas('flash.type', 'bad');
             $this->as($email)->post('/cases', ['title' => '無効の案件', 'provider_id' => '999999'])->assertSessionHas('flash.type', 'bad');

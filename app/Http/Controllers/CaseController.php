@@ -23,9 +23,10 @@ use Illuminate\Support\Facades\DB;
 // 案件：登録（メール本文の取り込み）・詳細・マッチングと配信・応募
 class CaseController extends Controller
 {
-    private function sesList(Request $r)
+    // 管理者は案件を見るだけ（登録・取り込み・応募の代行はできない。v0.35.0）
+    private function notForAdmin(Request $r): void
     {
-        return $r->user()->role === 'admin' ? DB::table('ses_companies')->where('kind', 'ses')->where('status', 'active')->orderBy('name')->pluck('name', 'id')->all() : [];
+        abort_if($r->user()->role === 'admin', 403);
     }
 
     // プロバイダーの選び肢（ID 企業名）。案件の登録・編集の先頭で必須
@@ -46,11 +47,13 @@ class CaseController extends Controller
 
     public function create(Request $r)
     {
-        return view('cases.form', ['c' => (object) [], 'action' => '/cases', 'submit' => '登録する', 'sesList' => $this->sesList($r), 'providers' => $this->providerList(), 'import' => true]);
+        $this->notForAdmin($r);
+        return view('cases.form', ['c' => (object) [], 'action' => '/cases', 'submit' => '登録する', 'providers' => $this->providerList(), 'import' => true]);
     }
 
     public function import(Request $r)
     {
+        $this->notForAdmin($r);
         $c = (object) (CaseParser::parse($r->input('raw_text')) + ['raw_text' => $r->input('raw_text')]);
         $found = $c->detected ?? [];
         $nConfirm = count(array_filter(preg_split('/\R/u', (string) ($c->confirm_items ?? '')), fn ($x) => trim($x) !== ''));
@@ -61,25 +64,17 @@ class CaseController extends Controller
             .($expText ? '本文の必須・尚可から見つかった業務：'.implode('、', $expText).'。' : '')
             .($nConfirm ? "マスタに当たらない文 {$nConfirm} 件は「エンジニアに確認」に入れました。" : '')
             .(CaseAi::blocked((object) ['raw_text' => $r->input('raw_text')]) === null ? '登録すると、手元の AI が必須・尚可を読み直します（1件 1分ほど）。結果は案件の画面に出ます。' : ''), 'type' => 'ok']);
-        return view('cases.form', ['c' => $c, 'action' => '/cases', 'submit' => '登録する', 'sesList' => $this->sesList($r), 'providers' => $this->providerList(), 'import' => false]);
+        return view('cases.form', ['c' => $c, 'action' => '/cases', 'submit' => '登録する', 'providers' => $this->providerList(), 'import' => false]);
     }
 
     public function store(Request $r)
     {
+        $this->notForAdmin($r);
         if ($e = $this->providerError($r)) return back()->withInput()->with('flash', ['msg' => $e, 'type' => 'bad']);
         if (!str_in($r->input('title'))) return $this->go('/cases/new', '案件名を入れてください。', 'bad');
-        // 管理者は、受注 SES を必ず選ぶ（参加中の SES だけ。管理者が自分で発信する道は無い）
-        $own = null;
-        if ($r->user()->role === 'admin') {
-            $sid = int_or_null($r->input('source_ses_id'));
-            $own = $sid ? DB::table('ses_companies')->where('id', $sid)->where('kind', 'ses')->where('status', 'active')->first(['id', 'name']) : null;
-            if (!$own) return back()->withInput()->with('flash', ['msg' => '受注 SES を選んでください。', 'type' => 'bad']);
-        }
         $id = W::saveCase($r->all(), $r->user());
         $queued = CaseAi::queue($id, $r->user(), true); // 本文があれば、手元の AI に必須・尚可を読み直してもらう（入れられなくても登録は成功）
-        // 知らせた相手が実際にいるかで、文を変える（登録した管理者本人を除いて、会社に担当者がいないときは、管理者に知らせている）
-        $hasStaff = $own && N::sesUsers($own->id)->reject(fn ($x) => (int) $x->id === (int) $r->user()->id)->isNotEmpty();
-        return $this->go("/cases/$id", ($own ? ($hasStaff ? "登録しました。案内は {$own->name} の担当者が行います（担当者にお知らせしました）。" : "登録しました。{$own->name} には、案内できる担当者がいません（管理者にお知らせしました）。") :'登録しました。続けて「エンジニアに案内する」で、合うエンジニアにメールで案内できます。')
+        return $this->go("/cases/$id", '登録しました。続けて「エンジニアに案内する」で、合うエンジニアにメールで案内できます。'
             .($queued ? ' 手元の AI が必須・尚可を読み直しています。' : ''));
     }
 
@@ -89,7 +84,7 @@ class CaseController extends Controller
     {
         $c = $this->load($id);
         abort_unless(Perms::caseEdit($r->user(), $c), 403);
-        return view('cases.form', ['c' => $c, 'action' => "/cases/$id", 'submit' => '保存する', 'sesList' => $this->sesList($r), 'providers' => $this->providerList(), 'import' => false]);
+        return view('cases.form', ['c' => $c, 'action' => "/cases/$id", 'submit' => '保存する', 'providers' => $this->providerList(), 'import' => false]);
     }
 
     public function update(Request $r, int $id)
@@ -116,7 +111,7 @@ class CaseController extends Controller
     public function show(Request $r, int $id)
     {
         $u = $r->user();
-        $c = DB::table('cases as c')->leftJoin('ses_companies as s', 's.id', '=', 'c.source_ses_id')->where('c.id', $id)->select('c.*', 's.name as ses_name')->first();
+        $c = DB::table('cases as c')->leftJoin('ses_companies as s', 's.id', '=', 'c.source_ses_id')->where('c.id', $id)->select('c.*', 's.name as ses_name', 's.code as ses_code')->first();
         abort_unless($c, 404);
         abort_unless(Perms::caseView($u, $c), 403);
 
@@ -297,6 +292,7 @@ class CaseController extends Controller
 
     public function apply(Request $r, int $id)
     {
+        $this->notForAdmin($r); // 管理者の代理応募はしない（v0.35.0）
         $u = $r->user();
         $c = $this->load($id);
         abort_unless(Perms::caseView($u, $c), 403);

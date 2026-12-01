@@ -2,6 +2,7 @@
 @section('content')
 @include('partials.ses-view-tabs', ['view' => 'people'])
 <form method="get" class="filters"><x-field name="q" :value="$q" placeholder="氏名・メール・企業・ID で探す" />
+<x-field name="ses" type="select" :options="$sesOptions" blank="すべての SES 企業" :value="$ses" />
 <x-field name="kind" type="select" :options="['rep' => 'PARK窓口担当者', 'general' => '一般担当者']" blank="すべての区分" :value="$kind" />
 <x-field name="status" type="select" :options="$statuses" blank="すべての登録状況" :value="$status" />
 <x-field name="order" type="select" :options="PARK_ORDERS" :value="$order" />
@@ -20,5 +21,5 @@
 @include('partials.pager', ['pager' => $pager])
 <x-status-legend kind="account" /><x-status-legend kind="ses" />
 @include('partials.left-note', $left)
-@if($noStaff)<p class="muted">担当者がまだいない企業が {{ $noStaff }} 社あります。<a href="{{ url('/admin/ses').'?'.http_build_query(['view' => 'company'] + (show_left() ? ['left' => '1'] : [])) }}">企業の表示で見る</a></p>@endif
+@if($noStaff)<p class="muted">担当者がまだいない企業が {{ $noStaff }} 社あります。<a href="{{ url('/admin/ses').'?'.http_build_query(['view' => 'company'] + (show_left() ? ['left' => '1'] : []) + ($ses !== null ? ['ses' => $ses] : [])) }}">企業の表示で見る</a></p>@endif
 @endsection

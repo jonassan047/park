@@ -416,7 +416,9 @@ class SuspendLeaveTest extends TestCase
         $this->assertSame($offers, $this->rowCount('case_offers'));
 
         $apps = $this->rowCount('applications');
-        $this->admin()->post("/cases/$caseId/apply", ['engineer_id' => $eid]);
+        // 管理者の代理応募はできない（見るだけ。v0.35.0）。応募は所属の担当者の画面で断られる
+        $this->admin()->post("/cases/$caseId/apply", ['engineer_id' => $eid])->assertForbidden();
+        $this->as('ses1@park.example')->post("/cases/$caseId/apply", ['engineer_id' => $eid]);
         $this->assertSame('bad', $this->flash('type'));
         $this->assertSame('このエンジニアは停止中のため、応募できません。', $this->flash('msg'));
         $this->assertSame($apps, $this->rowCount('applications'));
@@ -430,7 +432,7 @@ class SuspendLeaveTest extends TestCase
         $this->assertNotContains($left, $ids(Matcher::forCase($caseId, true)));
         $this->assertNotContains($left, $ids(CaseMail::candidates($admin, $c, 'own')));
         $this->assertSame(0, W::distribute($caseId, [$left], $admin));
-        $this->admin()->post("/cases/$caseId/apply", ['engineer_id' => $left]);
+        $this->as('ses1@park.example')->post("/cases/$caseId/apply", ['engineer_id' => $left]);
         $this->assertSame('このエンジニアは退会済みのため、応募できません。', $this->flash('msg'));
         $this->assertSame($apps, $this->rowCount('applications'));
         $this->as('ses1@park.example')->get("/cases/$caseId")->assertDontSee('高橋 陽介');
@@ -488,9 +490,9 @@ class SuspendLeaveTest extends TestCase
 
         $html = $this->admin()->get('/admin')->assertOk()->getContent();
         $this->assertStringNotContainsString('緑川 一郎', $html);
-        $this->assertMatchesRegularExpression('#<td>みどり情報システム</td>\s*<td>担当者が未登録#', $html);
-        $this->assertMatchesRegularExpression('#<td>青木 花子(?:<br><small class="muted">[^<]*</small>)?</td>\s*<td>あおぞらテック</td>\s*<td>停止#', $html); // 名前の下にメールアドレス（2026-11-04）
-        $this->assertMatchesRegularExpression('#<td>ひだまりソリューションズ</td>\s*<td>参加中#', $html);
+        $this->assertMatchesRegularExpression('#<td><span class="code">[^<]+</span>　みどり情報システム</td>\s*<td>担当者が未登録#', $html);
+        $this->assertMatchesRegularExpression('#<td><span class="code">[^<]+</span>　青木 花子(?:<br><small class="muted">[^<]*</small>)?</td>\s*<td><span class="code">[^<]+</span>　あおぞらテック</td>\s*<td>停止#', $html); // 名前の下にメールアドレス（2026-11-04）
+        $this->assertMatchesRegularExpression('#<td><span class="code">[^<]+</span>　ひだまりソリューションズ</td>\s*<td>参加中#', $html);
         $this->assertNotSame($s1, $s2);
     }
 

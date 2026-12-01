@@ -326,7 +326,7 @@ class ProfileAndDirectTest extends TestCase
         $this->assertFalse(method_exists(W::class, 'directSesId'));
         $this->assertFalse(method_exists(W::class, 'isDirect'));
         $this->as('admin@park.example');
-        foreach (['/admin', '/admin/ses', '/admin/engineers', '/cases/new', '/engineers/new?ses=1'] as $p) $this->get($p)->assertOk();
+        foreach (['/admin', '/admin/ses', '/admin/engineers', '/admin/cases', '/engineers/new?ses=1'] as $p) $this->get($p)->assertOk();
         $this->assertSame(0, DB::table('ses_companies')->where('kind', 'direct')->count()); // どの画面を開いても、直属の行は作られない
     }
 
@@ -395,7 +395,7 @@ class ProfileAndDirectTest extends TestCase
         $this->assertSame($expect, $d->viewData('counts')['ses']);
         // 分析・案件の受注 SES
         $this->assertStringNotContainsString('管理者の直属', $this->get('/admin/reports')->assertOk()->getContent());
-        $this->assertStringNotContainsString('管理者の直属', $this->get('/cases/new')->assertOk()->getContent());
+        $this->assertStringNotContainsString('管理者の直属', $this->get('/admin/cases')->assertOk()->getContent()); // 受注SES の選択（v0.35.0）
         // park:status
         $this->assertSame(0, $s0['SES：承認待ち'] - 1); // 見本の保留 1 社だけ
         // 付け替え前でも、直属の参照を数えられる（0 のはず。この行を指す行は無い）

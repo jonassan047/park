@@ -49,7 +49,7 @@ class RegistrationFoundationTest extends TestCase
     public function test_s1_01_version_is_in_the_footer(): void
     {
         $v = config('park.version');
-        $this->assertSame('v0.34.1', $v);
+        $this->assertSame('v0.35.0', $v);
         $this->get('/login')->assertOk()->assertSee($v);
         $this->as('admin@park.example')->get('/admin')->assertOk()->assertSee($v);
     }
@@ -354,7 +354,8 @@ class RegistrationFoundationTest extends TestCase
     public function test_s1_10_provisional_ses_is_out_of_selection_and_billing(): void
     {
         $id = DB::table('ses_companies')->insertGetId(['name' => '仮登録商事', 'kind' => 'ses', 'status' => 'provisional', 'created_at' => now_str(), 'updated_at' => now_str()]);
-        $this->as('admin@park.example')->get('/cases/new')->assertOk()->assertDontSee('仮登録商事');
+        // 管理者は案件を登録しない（v0.35.0）ので、受注 SES を選ぶ画面は無い
+        $this->as('admin@park.example')->get('/cases/new')->assertForbidden();
         $this->assertNull(\App\Services\Billing::build($id, this_month()));
         $this->post('/admin/invoices/build', ['period' => this_month()])->assertRedirect();
         $this->assertSame(0, DB::table('invoices')->where('ses_id', $id)->count());

@@ -101,7 +101,7 @@ class V0280UpperBoardTest extends TestCase
             $this->assertStringContainsString('<summary>表の見方</summary>', $h);
             $this->assertStringContainsString('href="'.url(self::URL).'" class="tab on"', $h);
             $this->assertStringContainsString('href="'.url('/inbound').'"', $h);
-            $this->assertStringContainsString('v0.34.1', $h); // E1
+            $this->assertStringContainsString('v0.35.0', $h); // E1
         }
         $this->as(self::SES1)->get('/inbound')->assertOk()->assertSee('href="'.url(self::URL).'"', false);
     }
@@ -111,7 +111,9 @@ class V0280UpperBoardTest extends TestCase
         $this->as(self::ADMIN)->get(self::URL)->assertForbidden();
         $h = $this->as(self::ADMIN)->get('/admin/inbound')->assertOk()->getContent();
         $this->assertStringContainsString('受信メール', $h);
-        $this->assertStringNotContainsString('上位調整一覧', $h);
+        // 管理者の下の段は、管理者の上位調整一覧（v0.35.0）。SES の画面へのリンクは出ない
+        $this->assertStringContainsString('href="'.url('/admin/upper').'"', $h);
+        $this->assertStringNotContainsString('href="'.url(self::URL).'"', $h);
         $eg = $this->mkEng(self::SES1, '権限 確認', 'K.K');
         $this->as($this->egLogin($eg, 'eg280@park.example'))->get(self::URL)->assertForbidden();
         auth()->logout();

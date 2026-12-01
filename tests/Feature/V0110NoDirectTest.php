@@ -283,21 +283,18 @@ class V0110NoDirectTest extends TestCase
     }
 
     // ---------- N1〜N4：案件の登録と、管理者は発信できない ----------
-    public function test_n1_n2_admin_registers_for_a_ses(): void
+    public function test_n1_n2_admin_cannot_register_and_owner_is_told(): void
     {
-        $this->autoSource = false;
         $a = $this->sesId(self::SES1);
         $this->mkStaff($a, 'staff-a2@example.test', '担当 次郎');
         $n0 = DB::table('cases')->count();
-        $b = $this->sesId(self::SES2);
-        DB::table('ses_companies')->where('id', $b)->update(['status' => 'suspended']);
         $this->as(self::ADMIN, 'admin');
-        $this->post('/cases', ['title' => 'N1 受注 SES なし'])->assertSessionHas('flash.msg', '受注 SES を選んでください。');
-        $this->post('/cases', ['title' => 'N1 受注 SES なし', 'source_ses_id' => ''])->assertSessionHas('flash.msg', '受注 SES を選んでください。');
-        $this->post('/cases', ['title' => 'N1 停止中の会社', 'source_ses_id' => $b])->assertSessionHas('flash.msg', '受注 SES を選んでください。');
-        $this->post('/cases', ['title' => 'N1 直属', 'source_ses_id' => $this->mkDirect()])->assertSessionHas('flash.msg', '受注 SES を選んでください。');
+        // 管理者は画面から登録できない（見るだけ。v0.35.0）。受注 SES を指定しても同じ
+        $this->post('/cases', ['title' => 'N1 受注 SES なし'])->assertForbidden();
+        $this->post('/cases', ['title' => 'N1 A の案件', 'source_ses_id' => $a, 'status' => 'open'])->assertForbidden();
         $this->assertSame($n0, DB::table('cases')->count());
-        $this->post('/cases', ['title' => 'N1 A の案件', 'source_ses_id' => $a, 'status' => 'open'])->assertSessionHas('flash.msg', fn ($m) => str_contains($m, '案内は みどり情報システム の担当者が行います'));
+        // 管理者の名で登録する処理（画面を通らない）の知らせは、今のまま
+        W::saveCase(['title' => 'N1 A の案件', 'source_ses_id' => $a, 'status' => 'open'], $this->admin());
         $c = DB::table('cases')->where('title', 'N1 A の案件')->first();
         $this->assertSame($a, (int) $c->source_ses_id);
         $this->assertSame((int) $this->admin()->id, (int) $c->registered_by);
@@ -310,14 +307,15 @@ class V0110NoDirectTest extends TestCase
         $this->assertStringContainsString('新しい案件「N1 A の案件」', $this->todoText(self::SES1));
         // 受注 SES の担当者が0人のときは、管理者にも知らせる
         DB::table('users')->where('ses_id', $this->sesId(self::SES3))->where('role', 'ses')->update(['active' => 0]);
-        $this->as(self::ADMIN, 'admin')->post('/cases', ['title' => 'N2 担当者なし', 'source_ses_id' => $this->sesId(self::SES3), 'status' => 'open'])->assertSessionHas('flash.type', 'ok');
+        W::saveCase(['title' => 'N2 担当者なし', 'source_ses_id' => $this->sesId(self::SES3), 'status' => 'open'], $this->admin());
         $this->assertSame(1, DB::table('app_notifications')->where('user_id', $this->admin()->id)->where('title', 'like', '案件を登録しました（担当者がいません）：N2 担当者なし%')->count());
     }
 
-    // 登録の画面：管理者の選択は必須（空の選択肢は「選んでください」）
-    public function test_n1_form_requires_source(): void
+    // 登録の画面：管理者は開けない（v0.35.0）。担当者の画面に、受注 SES の選択は無い（自社になる）
+    public function test_n1_form_is_for_ses_only(): void
     {
-        $this->as(self::ADMIN, 'admin')->get('/cases/new')->assertOk()->assertSee('受注 SES（必須）')->assertSee('（選んでください）')->assertDontSee('（管理者が直接）');
+        $this->as(self::ADMIN, 'admin')->get('/cases/new')->assertForbidden();
+        $this->as(self::SES1, 'ses')->get('/cases/new')->assertOk()->assertDontSee('受注 SES（必須）')->assertDontSee('（管理者が直接）');
     }
 
     private function sentCase(): array
@@ -363,7 +361,7 @@ class V0110NoDirectTest extends TestCase
     {
         [$cid, $eid, $mid] = $this->sentCase();
         $this->as(self::ADMIN, 'admin')->get("/cases/$cid")->assertOk()
-            ->assertDontSee('エンジニアを検索')->assertSee('案内は、受注 SES（みどり情報システム）の担当者が行います。')
+            ->assertDontSee('エンジニアを検索')->assertSee('案内は、受注 SES（'.id_title(DB::table('ses_companies')->where('name', 'みどり情報システム')->value('code'), 'みどり情報システム').'）の担当者が行います。')
             ->assertSee('案内済メール')->assertSee('自社 太郎')->assertDontSee("/case-mails/$mid/reply", false)->assertDontSee("/case-mails/$mid/doc/", false);
         // 受注 SES の担当者には、今までどおり操作が出る
         $this->as(self::SES1, 'ses')->get("/cases/$cid")->assertOk()->assertSee('エンジニアを検索')->assertSee("/case-mails/$mid/reply", false);
@@ -371,9 +369,9 @@ class V0110NoDirectTest extends TestCase
 
     public function test_n5_ses_acts_on_cases_registered_by_admin(): void
     {
-        $this->autoSource = false;
+        // 管理者の名で登録した案件（前の版で登録したものと同じ形）を、受注 SES の担当者が扱える
         $a = $this->sesId(self::SES1);
-        $this->as(self::ADMIN, 'admin')->post('/cases', ['title' => 'N5 管理者の登録', 'source_ses_id' => $a, 'status' => 'open'])->assertSessionHas('flash.type', 'ok');
+        W::saveCase(['title' => 'N5 管理者の登録', 'source_ses_id' => $a, 'status' => 'open'], $this->admin());
         $cid = (int) DB::table('cases')->where('title', 'N5 管理者の登録')->value('id');
         $eid = $this->mkEgIn($a, '自社 太郎', 'n5-eg@example.test');
         $this->as(self::SES1, 'ses')->get("/cases/$cid/mail")->assertOk();
@@ -408,7 +406,7 @@ class V0110NoDirectTest extends TestCase
     {
         $e = $this->mkEgIn($this->sesId(self::SES1), '自社 太郎', 'n7-eg@example.test');
         $this->as(self::ADMIN, 'admin');
-        foreach (['/admin/engineers', '/admin/engineers?ses=direct', "/engineers/$e", "/engineers/$e/edit", '/admin/ses', '/cases/new', '/admin'] as $p) {
+        foreach (['/admin/engineers', '/admin/engineers?ses=direct', "/engineers/$e", "/engineers/$e/edit", '/admin/ses', '/admin/cases', '/admin'] as $p) {
             $this->get($p)->assertOk()->assertDontSee('直属')->assertDontSee('管理者が直接');
         }
         $this->assertSame(0, DB::table('ses_companies')->where('kind', 'direct')->count());
@@ -458,19 +456,17 @@ class V0110NoDirectTest extends TestCase
         $this->assertFalse($m['own']);
     }
 
-    // ---------- N10：受注 SES が空の案件は、管理者が一度だけ選べる ----------
-    public function test_n10_edit_source_once(): void
+    // ---------- N10：受注 SES が空の古い案件は、そのまま（v0.35.0。管理者も担当者も直せない） ----------
+    public function test_n10_case_without_source_stays(): void
     {
-        $a = $this->sesId(self::SES1); $b = $this->sesId(self::SES2);
+        $a = $this->sesId(self::SES1);
         $cid = $this->mkCase(null, 'N10 提案先なし');
-        $this->as(self::ADMIN, 'admin')->get("/cases/$cid/edit")->assertOk()->assertSee('受注 SES（必須）');
-        $this->post("/cases/$cid", ['title' => 'N10 提案先なし', 'status' => 'open', 'source_ses_id' => $a])->assertRedirect();
-        $this->assertSame($a, (int) DB::table('cases')->find($cid)->source_ses_id);
-        $this->assertSame(1, DB::table('app_notifications')->where('user_id', $this->row(self::SES1)->id)->where('title', 'like', '管理者が貴社の案件として登録しました：N10 提案先なし%')->count());
-        // 2回目：選ぶ欄が無く、送っても変わらない
-        $this->get("/cases/$cid/edit")->assertOk()->assertDontSee('受注 SES');
-        $this->post("/cases/$cid", ['title' => 'N10 提案先なし', 'status' => 'open', 'source_ses_id' => $b])->assertRedirect();
-        $this->assertSame($a, (int) DB::table('cases')->find($cid)->source_ses_id);
+        $this->as(self::ADMIN, 'admin')->get("/cases/$cid/edit")->assertForbidden();
+        $this->post("/cases/$cid", ['title' => 'N10 提案先なし', 'status' => 'open', 'source_ses_id' => $a])->assertForbidden();
+        $this->as(self::SES1, 'ses')->get("/cases/$cid/edit")->assertForbidden();
+        $this->post("/cases/$cid", ['title' => 'N10 提案先なし', 'status' => 'open', 'source_ses_id' => $a])->assertForbidden();
+        $this->assertNull(DB::table('cases')->find($cid)->source_ses_id);
+        $this->as(self::ADMIN, 'admin')->get("/cases/$cid")->assertOk()->assertSee('この案件は、SES の担当者が登録し直すまで案内できません。');
     }
 
     // L8：直属が2行あり、同じ案件×エンジニアの1本が両方にあるときも、付け替えると重なるので、何も変えずに止まる

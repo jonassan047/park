@@ -201,7 +201,6 @@ class V0220ThemeTest extends TestCase
     {
         $this->mkGeneral();
         $cases = [
-            [self::ADMIN, '/admin', 'グループの案件と、みなさんの進み具合を見守ります。'],
             [self::EG, '/eg', '合う案件が、届く。'],
         ];
         foreach ($cases as [$email, $url, $word]) {
@@ -214,12 +213,15 @@ class V0220ThemeTest extends TestCase
             $this->assertSame(1, substr_count($html, '<h1>'), "$email $url の h1");
         }
         // SES は 2026-11-27 の SESダッシュボード.xlsx で、大きな帯をやめて「稼働状況」の細い帯にした（今やることも外した）
-        foreach ([self::SES, self::GEN] as $email) {
-            $html = $this->as($email)->get('/ses')->assertOk()->getContent();
+        // 管理者も v0.35.0 で SES に合わせた
+        foreach ([[self::SES, '/ses'], [self::GEN, '/ses'], [self::ADMIN, '/admin']] as [$email, $url]) {
+            $html = $this->as($email)->get($url)->assertOk()->getContent();
             $this->assertStringContainsString('<div class="role-hero slim"', $html);
             $this->assertStringContainsString('<p>稼働状況</p>', $html);
             $this->assertStringNotContainsString('グループで、仕事を回す。', $html);
+            $this->assertStringNotContainsString('グループの案件と、みなさんの進み具合を見守ります。', $html);
             $this->assertStringNotContainsString('class="todo"', $html);
+            $this->assertSame(1, substr_count($html, '<h1>'), "$email $url の h1");
         }
     }
 
@@ -456,7 +458,7 @@ class V0220ThemeTest extends TestCase
 
     public function test_ac14_version(): void
     {
-        $this->assertSame('v0.34.1', config('park.version'));
-        foreach (['/', '/login', '/start/ses', '/start/engineer'] as $url) $this->get($url)->assertOk()->assertSee('v0.34.1');
+        $this->assertSame('v0.35.0', config('park.version'));
+        foreach (['/', '/login', '/start/ses', '/start/engineer'] as $url) $this->get($url)->assertOk()->assertSee('v0.35.0');
     }
 }

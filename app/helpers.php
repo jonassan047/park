@@ -105,7 +105,7 @@ function staff_rank(object $u, object $s): int
 }
 
 // 一覧の並びの選択（値 => 画面の言葉）
-const PARK_ORDERS = ['reg' => '登録順', 'company' => '企業ごと', 'kana' => '名前順'];
+const PARK_ORDERS = ['reg' => '登録順', 'company' => 'SES企業ごと', 'kana' => '名前順'];
 
 // ?order= の値。$allowed に無い値（空・配列なども）は $default
 function list_order(array $allowed, string $default = 'reg'): string
@@ -534,7 +534,8 @@ function back_target(string $path)
         if ($role === 'admin') return $t->ses_id ? '/admin/ses/'.$t->ses_id : '/admin/ses';
         return '/ses/company';
     }
-    if (preg_match('#^/admin/(reports|ai|admins|settings|audit|ses|engineers|providers|cases|applications|contracts|invoices|messages|mail|inbound)$#', $path)) return '/admin';
+    if (preg_match('#^/admin/(reports|ai|admins|settings|audit|ses|engineers|providers|cases|applications|upper|contracts|invoices|messages|mail|inbound)$#', $path)) return '/admin';
+    if (preg_match('#^/admin/engineers/\d+/results$#', $path)) return list_url('engineers');
     if ($path === '/admin/skills') return '/admin/engineers';
     if ($path === '/admin/admins/new') return '/admin/admins';
     if (preg_match('#^/admin/admins/(\d+)$#', $path)) return '/admin/admins';

@@ -1,7 +1,9 @@
 @extends('layouts.app', ['title' => id_title($c->code, $c->title), 'ttlBack' => $back])
 @section('content')
 {{-- 「エンジニア応募状況一覧」の状態の文字から開く、案件×エンジニアの詳細（v0.29.0）。進み具合・理由・次の操作・問合せ履歴はここに出す --}}
+{{-- 管理者（$asAdmin）も同じ画面を見る。フォームは出さず、開ける画面へのリンクだけ（v0.35.0） --}}
 @php
+    $asAdmin = $asAdmin ?? false;
     $skills = implode('、', skill_items($c->required_skills));
     $threadUrl = url('/cases/'.$c->id.'/threads/'.$g->engineer_id);
     $caseUrl = url('/cases/'.$c->id).($g->can_act === 'partner' ? '#partner-mails' : '');
@@ -30,8 +32,9 @@
 </x-card>
 
 <x-card title="エンジニア">
-<p><x-code :v="$g->eg_code" />　@if($g->own)<a href="{{ url('/engineers/'.$g->engineer_id) }}">{{ $g->eg_name }}</a>@else{{ $g->eg_name }}@endif
+<p><x-code :v="$g->eg_code" />　@if($asAdmin || $g->own)<a href="{{ url('/engineers/'.$g->engineer_id) }}">{{ $g->eg_name }}</a>@else{{ $g->eg_name }}@endif
 @if($g->eg_state)<small class="muted">{{ $g->eg_state }}</small>@endif</p>
+@if($asAdmin)<p>SES企業：<x-code :v="$g->ses_code" />　{{ $g->ses_name }}</p>@endif
 </x-card>
 
 <x-card title="状態">
@@ -56,7 +59,18 @@
 @endif
 
 {{-- 見送りで、できる操作が何も無いときは、欄ごと出さない --}}
-@if($g->state !== 'declined' || $g->can_act || $g->app || ($g->pm_draft && $isSource))
+@if($asAdmin)
+<x-card title="開ける画面">
+<div class="ops">
+@if($g->app)<a class="btn small" href="{{ url('/applications/'.$g->app->id) }}">応募を開く</a>@endif
+@if($g->pm_draft)<a class="btn small ghost" href="{{ url('/provider-mails/'.$g->pm_draft->id) }}">下書きを開く</a>@endif
+@if($g->pm_sent)<a class="btn small ghost" href="{{ url('/provider-mails/'.$g->pm_sent->id) }}">送ったメール</a>@endif
+<a class="btn small ghost" href="{{ $caseUrl }}">案件を開く</a>
+@if($g->has_thread)<a class="btn small ghost" href="{{ $threadUrl }}">やり取り</a>@endif
+</div>
+<p class="muted">管理者は見るだけです。返事の記録やプロバイダーへの連絡は、SES の担当者が行います。</p>
+</x-card>
+@elseif($g->state !== 'declined' || $g->can_act || $g->app || ($g->pm_draft && $isSource))
 <x-card title="次の操作">
 <div class="ops">
 @if($g->state === 'declined')

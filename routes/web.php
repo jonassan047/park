@@ -256,6 +256,7 @@ Route::middleware('role:admin')->group(function () {
         Route::post('/ses/{id}/staff-dual', [Adm::class, 'staffDual']);
         Route::post('/ses/{id}/staff-dual/stop', [Adm::class, 'staffDualStop']);
         Route::get('/engineers', [Adm::class, 'engineers']);
+        Route::get('/engineers/{id}/results', [Adm::class, 'engineerResults'])->whereNumber('id'); // エンジニア1人の実績一覧
         Route::post('/engineers/operator', [Adm::class, 'operator']);
         Route::get('/providers', [Prov::class, 'index']);
         Route::get('/providers/cases', [Prov::class, 'cases']); // 受けた案件（原文）。全社の分（v0.17.0）
@@ -267,6 +268,8 @@ Route::middleware('role:admin')->group(function () {
         Route::post('/providers/{id}', [Prov::class, 'update'])->whereNumber('id');
         Route::get('/cases', [Adm::class, 'cases']);
         Route::get('/applications', [Adm::class, 'applications']);
+        Route::get('/applications/{case}/{eg}', [Adm::class, 'application'])->whereNumber(['case', 'eg']); // 案件×エンジニアの詳細（見るだけ）
+        Route::get('/upper', [Adm::class, 'upper']); // 上位調整一覧
         Route::get('/contracts', [Adm::class, 'contracts']);
         Route::get('/invoices', [Adm::class, 'invoices']);
         Route::post('/invoices/build', [Adm::class, 'buildInvoices']);

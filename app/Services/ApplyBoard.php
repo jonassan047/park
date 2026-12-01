@@ -7,9 +7,11 @@ use Illuminate\Support\Facades\DB;
 
 // v0.27.0 SES・担当者の「エンジニア応募状況一覧」（2026-11-30 TEZZO の 261130_EG選考.xlsx）。
 // 案件ごとに、自社のエンジニアの返事と応募を並べる。他社のエンジニアは、読む段階（SQL の条件）で外す。金額の列は読まない
+// v0.35.0 管理者も同じ表を見る。$sid は見る範囲：省略（OWN）は見ている人の企業、null は全社（管理者だけ）、数字はその企業
 class ApplyBoard
 {
     const PER_PAGE = 10;
+    const OWN = -1; // $sid を省略したとき（見ている人の企業）
     // この画面だけの呼び名（ほかの画面の CaseMail::REPLIES は変えない）
     const LABELS = ['request' => '応募依頼', 'question' => '問合せ', 'drafting' => '応募作成', 'applied' => '応募', 'declined' => '見送り'];
     const TONES = ['request' => 'info', 'question' => 'info', 'drafting' => 'info', 'applied' => 'ok', 'declined' => 'mute'];
@@ -17,9 +19,9 @@ class ApplyBoard
     const NO_REASON = '理由の記録なし';
 
     // $state：'progress'（進捗）・'ended'（終了）の配列
-    public static function page($u, array $state, int $page): array
+    public static function page($u, array $state, int $page, ?int $sid = self::OWN): array
     {
-        $sid = (int) $u->ses_id;
+        $sid = self::scope($u, $sid);
         $ids = self::caseIds($sid);
         $cases = self::cases($sid, $ids);
         $won = DB::table('applications')->where('status', 'won')->whereIn('case_id', $ids)->pluck('case_id')->flip();
@@ -31,84 +33,93 @@ class ApplyBoard
         $pages = max(1, (int) ceil($total / self::PER_PAGE));
         $page = min(max(1, $page), $pages);
         $rows = $list->slice(($page - 1) * self::PER_PAGE, self::PER_PAGE)->values();
-        self::fill($u, $rows);
+        self::fill($u, $rows, $sid);
         return ['rows' => $rows, 'total' => $total, 'page' => $page, 'pages' => $pages];
     }
 
     // 詳細画面の1組（案件×エンジニア）。一覧に出る組だけを返す（チェック・ページは関係なし）。出ない組は null
-    public static function pair($u, int $caseId, int $egId): ?array
+    public static function pair($u, int $caseId, int $egId, ?int $sid = self::OWN): ?array
     {
-        $sid = (int) $u->ses_id;
+        $sid = self::scope($u, $sid);
         if (!in_array($caseId, array_map('intval', self::caseIds($sid)), true)) return null;
         $c = self::cases($sid, [$caseId])->first();
         if (!$c) return null;
         $c->ended = CaseBoard::ended($c, DB::table('applications')->where('status', 'won')->where('case_id', $caseId)->pluck('case_id')->flip());
-        self::fill($u, collect([$c]));
+        self::fill($u, collect([$c]), $sid);
         $g = $c->egs->firstWhere('engineer_id', $egId);
         return $g ? ['case' => $c, 'eg' => $g] : null;
     }
 
-    // 一覧のチェックとページを、許した値だけで読み直す。はじめの状態（チェック全部入り・1 ページ目）は空になる
-    public static function query(array $in): array
+    // 見る範囲を決める。全社（null）や、ほかの企業を指定できるのは管理者だけ
+    private static function scope($u, ?int $sid): ?int
+    {
+        return $u->role !== 'admin' || $sid === self::OWN ? (int) $u->ses_id : $sid;
+    }
+
+    // 一覧のチェックとページを、許した値だけで読み直す。はじめの状態（チェック全部入り・1 ページ目）は空になる。
+    // $withSes：管理者の一覧の「SES 企業」の選択も引き継ぐ
+    public static function query(array $in, bool $withSes = false): array
     {
         $q = [];
         if (($in['f'] ?? null) === '1') {
             $q['f'] = 1;
             $q['state'] = array_values(array_intersect(['progress', 'ended'], array_filter((array) ($in['state'] ?? []), 'is_string')));
         }
+        $ses = $in['ses'] ?? null;
+        if ($withSes && is_scalar($ses) && ctype_digit((string) $ses)) $q['ses'] = (int) $ses;
         $page = $in['page'] ?? null;
         if (is_scalar($page) && ctype_digit((string) $page) && (int) $page > 1) $q['page'] = (int) $page;
         return $q;
     }
 
     // 一覧の URL（$q は query() の形）
-    public static function listUrl(array $q): string
+    public static function listUrl(array $q, string $base = '/ses/applications'): string
     {
-        return '/ses/applications'.($q ? '?'.http_build_query($q) : '');
+        return $base.($q ? '?'.http_build_query($q) : '');
     }
 
     // 詳細画面の URL（$q は query() の形）
-    public static function detailUrl(int $case, int $eg, array $q): string
+    public static function detailUrl(int $case, int $eg, array $q, string $base = '/ses/applications'): string
     {
-        return "/ses/applications/{$case}/{$eg}".($q ? '?'.http_build_query($q) : '');
+        return "{$base}/{$case}/{$eg}".($q ? '?'.http_build_query($q) : '');
     }
 
     // 自社のエンジニアの返事がある案内と、自社の応募がある案件
-    private static function caseIds(int $sid): array
+    private static function caseIds(?int $sid): array
     {
         return self::mails($sid)->pluck('m.case_id')
-            ->merge(DB::table('applications')->where('ses_id', $sid)->pluck('case_id'))->unique()->values()->all();
+            ->merge(DB::table('applications')->when($sid !== null, fn ($q) => $q->where('ses_id', $sid))->pluck('case_id'))->unique()->values()->all();
     }
 
-    // その中で読める案件（下書きは自社のものだけ。CaseBoard と同じ）
-    private static function cases(int $sid, array $ids): Collection
+    // その中で読める案件（下書きは自社のものだけ。CaseBoard と同じ。全社を見る管理者は全部）
+    private static function cases(?int $sid, array $ids): Collection
     {
-        return DB::table('cases')->whereIn('id', $ids)->where(fn ($q) => $q->where('status', '!=', 'draft')->orWhere('source_ses_id', $sid))
+        return DB::table('cases')->whereIn('id', $ids)
+            ->when($sid !== null, fn ($q) => $q->where(fn ($w) => $w->where('status', '!=', 'draft')->orWhere('source_ses_id', $sid)))
             ->orderByDesc('id')->get(['id', 'code', 'title', 'required_skills', 'created_at', 'deadline', 'start_date', 'status', 'source_ses_id']);
     }
 
     // 自社のエンジニアの、返事がある案内メール。今の所属が自社で、自社が送ったもの・送り主が空のもの・グループの案内だけ
-    // （前の所属の企業が送った自社ルートの案内は出さない）
-    private static function mails(int $sid)
+    // （前の所属の企業が送った自社ルートの案内は出さない）。全社のときは、返事がある案内の全部
+    private static function mails(?int $sid)
     {
-        return DB::table('case_mails as m')->join('engineers as e', 'e.id', '=', 'm.engineer_id')
-            ->where('e.ses_id', $sid)->where('m.reply', '!=', 'none')
-            ->where(fn ($w) => $w->where('m.ses_id', $sid)->orWhereNull('m.ses_id')->orWhere('m.route', 'group'));
+        $q = DB::table('case_mails as m')->join('engineers as e', 'e.id', '=', 'm.engineer_id')->where('m.reply', '!=', 'none');
+        if ($sid === null) return $q;
+        return $q->where('e.ses_id', $sid)->where(fn ($w) => $w->where('m.ses_id', $sid)->orWhereNull('m.ses_id')->orWhere('m.route', 'group'));
     }
 
     // そのページの案件に、エンジニアの行と件数を付ける
-    private static function fill($u, Collection $rows): void
+    private static function fill($u, Collection $rows, ?int $sid): void
     {
-        $sid = (int) $u->ses_id;
         $ids = $rows->pluck('id')->all();
         $key = fn ($r) => $r->case_id.'-'.$r->engineer_id;
 
         // 案件×エンジニアごとの代表の案内：自社が送った新しい1通を先に、無ければ新しい1通
         $mails = self::mails($sid)->whereIn('m.case_id', $ids)
             ->get(['m.id', 'm.case_id', 'm.engineer_id', 'm.ses_id', 'm.mode', 'm.reply', 'm.reply_note', 'm.reply_via', 'm.handoff_at'])
-            ->sortBy(fn ($m) => [(int) $m->ses_id === $sid ? 0 : 1, -$m->id])->groupBy($key)->map->first();
-        $apps = DB::table('applications')->where('ses_id', $sid)->whereIn('case_id', $ids)
-            ->get(['id', 'code', 'case_id', 'engineer_id', 'status', 'reject_reason', 'reject_note'])->keyBy($key);
+            ->sortBy(fn ($m) => [$sid === null || (int) $m->ses_id === $sid ? 0 : 1, -$m->id])->groupBy($key)->map->first();
+        $apps = DB::table('applications')->when($sid !== null, fn ($q) => $q->where('ses_id', $sid))->whereIn('case_id', $ids)
+            ->get(['id', 'code', 'case_id', 'engineer_id', 'ses_id', 'status', 'reject_reason', 'reject_note'])->keyBy($key);
 
         $egIds = $mails->pluck('engineer_id')->merge($apps->pluck('engineer_id'))->unique()->values()->all();
         $engs = DB::table('engineers')->whereIn('id', $egIds)->get(['id', 'code', 'name', 'ses_id', 'status', 'suspended_at', 'registered_at'])->keyBy('id');
@@ -120,21 +131,28 @@ class ApplyBoard
         $events = DB::table('application_events')->whereIn('application_id', $apps->pluck('id'))->orderBy('id')
             ->get(['application_id', 'status', 'note', 'user_id'])->groupBy('application_id');
         // 履歴は、自社のやり取りの分だけ（移ったあと・前の企業の要点は読まない）
-        $history = DB::table('case_mail_replies')->where('ses_id', $sid)->whereIn('case_id', $ids)->whereIn('engineer_id', $egIds)->orderByDesc('id')->get();
-        // 履歴のある案件×エンジニア（要点を自社に出してよいかの確かめに使う。中身は読まない）
-        $recorded = DB::table('case_mail_replies')->whereIn('case_id', $ids)->whereIn('engineer_id', $egIds)->get(['case_id', 'engineer_id'])->keyBy($key);
-        // 案内の返事の要点は、企業をまたいで全部の行が上書きされる。履歴があるのに自社の分に同じ要点が無ければ、他社の企業のやり取りなので出さない
-        foreach ($mails as $k => $m) {
-            if ($m->reply_note !== null && $recorded->has($k) && !$history->contains(fn ($h) => $key($h) === $k && $h->note === $m->reply_note)) $m->reply_note = null;
+        $history = DB::table('case_mail_replies')->when($sid !== null, fn ($q) => $q->where('ses_id', $sid))->whereIn('case_id', $ids)->whereIn('engineer_id', $egIds)->orderByDesc('id')->get();
+        if ($sid !== null) {
+            // 履歴のある案件×エンジニア（要点を自社に出してよいかの確かめに使う。中身は読まない）
+            $recorded = DB::table('case_mail_replies')->whereIn('case_id', $ids)->whereIn('engineer_id', $egIds)->get(['case_id', 'engineer_id'])->keyBy($key);
+            // 案内の返事の要点は、企業をまたいで全部の行が上書きされる。履歴があるのに自社の分に同じ要点が無ければ、他社の企業のやり取りなので出さない
+            foreach ($mails as $k => $m) {
+                if ($m->reply_note !== null && $recorded->has($k) && !$history->contains(fn ($h) => $key($h) === $k && $h->note === $m->reply_note)) $m->reply_note = null;
+            }
         }
         // 履歴の「本人／担当者／受注 SES」。記録した人は、所属の企業の id だけを読む（名前は読まない）
         $recorders = DB::table('users')->whereIn('id', $history->pluck('user_id')->filter()->unique()->values()->all())->pluck('ses_id', 'id');
         foreach ($history as $h) {
             $from = (int) ($recorders[$h->user_id ?? 0] ?? 0);
             $h->by = self::byVia($h->via);
-            if ($h->by === '担当者' && $from && $from !== $sid) $h->by = '受注 SES';
+            if ($sid !== null && $h->by === '担当者' && $from && $from !== $sid) $h->by = '受注 SES';
         }
         $history = $history->groupBy($key);
+
+        // 管理者の表の「SES企業」の列の企業（応募があれば応募の企業、無ければエンジニアの今の所属）。SES の画面では読まない
+        $companies = $u->role === 'admin'
+            ? DB::table('ses_companies')->whereIn('id', $apps->pluck('ses_id')->merge($engs->pluck('ses_id'))->filter()->unique()->values()->all())->get(['id', 'code', 'name'])->keyBy('id')
+            : collect();
 
         foreach ($rows as $c) {
             $pairs = $mails->where('case_id', $c->id)->pluck('engineer_id')->merge($apps->where('case_id', $c->id)->pluck('engineer_id'))->unique();
@@ -143,7 +161,12 @@ class ApplyBoard
                 $e = $engs->get($eid);
                 if (!$e) continue;
                 $k = $c->id.'-'.$eid;
-                $egs->push(self::row($u, $c, $e, $mails->get($k), $apps->get($k), $allMails->get($k, collect()), $pms->get($k, collect()), $events, $history->get($k, collect())));
+                $app = $apps->get($k);
+                $row = self::row($u, $sid, $c, $e, $mails->get($k), $app, $allMails->get($k, collect()), $pms->get($k, collect()), $events, $history->get($k, collect()));
+                $row->ses_id = (int) ($app->ses_id ?? $e->ses_id);
+                $row->ses_code = $companies->get($row->ses_id)?->code;
+                $row->ses_name = $companies->get($row->ses_id)?->name;
+                $egs->push($row);
             }
             $c->egs = sort_reg($egs, 'eg_code');
             $count = $c->egs->countBy('state');
@@ -155,14 +178,15 @@ class ApplyBoard
     }
 
     // 1人分の行
-    private static function row($u, object $c, object $e, ?object $cm, ?object $app, Collection $all, Collection $pms, Collection $events, Collection $history): object
+    private static function row($u, ?int $sid, object $c, object $e, ?object $cm, ?object $app, Collection $all, Collection $pms, Collection $events, Collection $history): object
     {
-        $sid = (int) $u->ses_id;
-        $own = (int) $e->ses_id === $sid; // 今も自社の所属か（移った人は、自社のときの応募だけが残る）
-        $marks = $all->filter(fn ($m) => (int) $m->ses_id === $sid || ($own && ($m->ses_id === null || $m->route === 'group')));
+        $own = $sid === null || (int) $e->ses_id === $sid; // 今も自社の所属か（移った人は、自社のときの応募だけが残る）
+        $marks = $sid === null ? $all : $all->filter(fn ($m) => (int) $m->ses_id === $sid || ($own && ($m->ses_id === null || $m->route === 'group')));
         // プロバイダーへのメールは、自社が作ったものと、上の「自社が見る案内」から作ったものだけ（他社の分の状態・日付は出さない）
-        $markIds = $marks->pluck('id')->all();
-        $pms = $pms->filter(fn ($p) => (int) $p->ses_id === $sid || in_array($p->case_mail_id, $markIds));
+        if ($sid !== null) {
+            $markIds = $marks->pluck('id')->all();
+            $pms = $pms->filter(fn ($p) => (int) $p->ses_id === $sid || in_array($p->case_mail_id, $markIds));
+        }
         $interested = $pms->where('reply', 'interested');
         $pmDraft = $interested->firstWhere('status', 'draft');
         $pmSent = $interested->firstWhere('status', 'sent');
@@ -186,14 +210,16 @@ class ApplyBoard
 
         [$reason, $by] = $state === 'declined' ? self::declineReason($e, $cm, $dropped ? $app : null, $appEvents) : [null, null];
 
-        // 操作できる立場：受注 SES（自社の今のエンジニア）／パートナー（自社から案内した人）／どちらでもない
+        // 操作できる立場：受注 SES（自社の今のエンジニア）／パートナー（自社から案内した人）／どちらでもない（管理者は見るだけなので、いつも無し）
         $act = null;
         if ($cm) {
             if ($own && CaseMail::canSend($u, $c) && !($cm->mode === CaseSearch::MODE_PARTNER && !$cm->handoff_at)) $act = 'source';
             elseif (PartnerTrack::canTrack($u, $cm)) $act = 'partner';
         }
 
-        $threads = CaseThread::threadsFor($u, (int) $c->id, $e);
+        // やり取りは、管理者が企業を選んだときは、その企業の SES に見えるものと同じにする
+        $viewer = $u->role === 'admin' && $sid !== null ? (object) ['role' => 'ses', 'ses_id' => $sid] : $u;
+        $threads = CaseThread::threadsFor($viewer, (int) $c->id, $e);
         $threadN = $threads->isEmpty() ? 0 : DB::table('case_thread_posts')->whereIn('thread_id', $threads->pluck('id'))->count();
         $questions = $pms->where('reply', 'question')->values();
         $egState = engineer_state($e, null);

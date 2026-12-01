@@ -196,7 +196,7 @@ class V0210StaffListTest extends TestCase
 
         // 担当者がまだいない会社は数だけ（C の1社）。退会済みを表示しても同じ
         $this->assertStringContainsString('担当者がまだいない企業が 1 社あります。', $html);
-        $this->assertStringNotContainsString('架空若葉商会', $html);
+        $this->assertNull($this->row($html, '架空若葉商会')); // 表の行には出さない（上の「SES 企業」の選択には出る。v0.35.0）
         $this->assertStringContainsString('担当者がまだいない企業が 1 社あります。', $this->page(self::ADMIN, '/admin/ses?left=1'));
     }
 

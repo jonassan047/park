@@ -45,15 +45,17 @@ class V0270ApplyBoardTest extends TestCase
             $this->assertStringContainsString('進捗案件', $h);
             $this->assertStringContainsString('終了案件', $h);
             $this->assertSame(2, preg_match_all('/name="state\[\]" value="(progress|ended)" +checked/', $h));
-            $this->assertStringContainsString('v0.34.1', $h); // E1
+            $this->assertStringContainsString('v0.35.0', $h); // E1
         }
     }
 
-    public function test_a1_b5_admin_unchanged_and_others_forbidden(): void
+    public function test_a1_b5_admin_same_sheet_and_others_forbidden(): void
     {
+        // 管理者の画面も、v0.35.0 から同じ名前の同じ表（SES の URL は開けないまま）
         $h = $this->as(self::ADMIN)->get('/admin/applications')->assertOk()->getContent();
-        $this->assertStringContainsString('選考・応募情報', $h);
-        $this->assertStringNotContainsString('エンジニア応募状況一覧', $h);
+        $this->assertStringContainsString('<p>エンジニア応募状況一覧</p>', $h);
+        $this->assertStringNotContainsString('選考・応募情報', $h);
+        $this->assertStringContainsString('<table class="apply-sheet">', $h);
         $this->as(self::ADMIN)->get(self::URL)->assertForbidden();
         $eg = $this->mkEng(self::SES1, '権限 確認', 'K.K');
         $this->as($this->egLogin($eg, 'eg270@example.test'))->get(self::URL)->assertForbidden();

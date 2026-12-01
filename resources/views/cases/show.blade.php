@@ -45,14 +45,13 @@ $newLayout = $canMail;
 @if($u->role === 'admin')
   {{-- 管理者は案件を発信できない。案内は、受注 SES の担当者が行う（v0.11.0） --}}
   <x-card title="案内">
-  @if($c->ses_name)<p class="muted">案内は、受注 SES（{{ $c->ses_name }}）の担当者が行います。</p>
-  @else<p class="muted">受注 SES がまだ決まっていません。案件の「編集」で選んでください。案内は、受注 SES の担当者が行います。</p>@endif
+  @if($c->ses_name)<p class="muted">案内は、受注 SES（{{ id_title($c->ses_code, $c->ses_name) }}）の担当者が行います。</p>
+  @else<p class="muted">受注 SES がまだ決まっていません。この案件は、SES の担当者が登録し直すまで案内できません。</p>@endif
   </x-card>
   <x-card title="配信済み"><x-table :head="['エンジニア', '点数', '状態', '配信日', '']" :count="$offers->count()">
   @foreach($offers as $o)<tr><td>{{ $o->name }} <x-code :v="$o->eg_code" /></td><td>{{ $o->score }}</td><td>{{ badge('offerStatus', $o->status) }}@if($o->decline_reason)<div class="muted">{{ $o->decline_reason }}</div>@endif</td><td>{{ fmt_dt($o->sent_at) }}</td>
   <td><a class="btn ghost small" href="{{ url('/cases/'.$c->id.'/threads/'.$o->engineer_id) }}">やり取り</a></td></tr>@endforeach
   </x-table></x-card>
-  <x-card title="状態の変更">@foreach(['open', 'filled', 'closed'] as $s)@if($s !== $c->status)<x-post :action="'/cases/'.$c->id.'/status'" :label="lbl('caseStatus', $s).'にする'" :fields="['status' => $s]" cls="ghost small" /> @endif @endforeach</x-card>
 
 @elseif($u->role === 'ses')
   {{-- 受注 SES ではない会社の SES・担当者：紹介の依頼（来ていれば一番上）、自社の人との相性と、推薦（受注 SES の担当者は、新しい配置の「エンジニアを検索」から提案する） --}}

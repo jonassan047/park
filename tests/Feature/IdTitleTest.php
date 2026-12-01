@@ -37,9 +37,13 @@ class IdTitleTest extends TestCase
         $this->h1('/engineers/'.$e->id, $e->code, $e->name);
         $this->h1('/engineers/'.$e->id.'/edit', $e->code, $e->name);
 
-        $c = DB::table('cases')->whereNotNull('code')->first();
+        $c = DB::table('cases')->whereNotNull('code')->whereNotNull('source_ses_id')->first();
         $this->h1('/cases/'.$c->id, $c->code, $c->title);
-        $this->h1('/cases/'.$c->id.'/edit', $c->code, $c->title);
+        // 案件の編集は受注 SES の担当者だけ（管理者は 403。v0.35.0）
+        $this->admin()->get('/cases/'.$c->id.'/edit')->assertForbidden();
+        $su = \App\Models\User::where('role', 'ses')->where('ses_id', $c->source_ses_id)->firstOrFail();
+        $this->flushSession();
+        $this->actingAs($su)->withSession([\App\Support\TwoFactor::SESSION_KEY => $su->id])->get('/cases/'.$c->id.'/edit')->assertOk()->assertSeeText($c->code.'　'.$c->title);
 
         $a = DB::table('users')->where('email', 'admin@park.example')->first();
         $this->h1('/admin/admins/'.$a->id, $a->admin_code, $a->name);
