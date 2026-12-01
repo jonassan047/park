@@ -1159,11 +1159,25 @@ class Workflow
         return $kid;
     }
 
+    // 今の契約期間の始め。記録（term_start）が無い契約は、延長なしなら開始の月の1日、
+    // 延長ありなら終わりの月の2か月前の1日（開始の月の1日より前にはしない）
+    public static function termStart(object $k): string
+    {
+        // 延長分が始まる前に終えた契約（始が至より後になる）は、記録を使わず計算する
+        if (!empty($k->term_start) && (!$k->end_date || substr($k->term_start, 0, 10) <= substr($k->end_date, 0, 10))) return substr($k->term_start, 0, 10);
+        $first = substr($k->start_date, 0, 7).'-01';
+        if (!$k->extensions || !$k->end_date) return $first;
+        [$y, $m] = array_map('intval', explode('-', substr($k->end_date, 0, 7)));
+        return max($first, date('Y-m-d', mktime(0, 0, 0, $m - 2, 1, $y)));
+    }
+
     public static function extendContract(int $id, int $months, $actor): void
     {
         $k = DB::table('contracts as k')->join('cases as c', 'c.id', '=', 'k.case_id')->where('k.id', $id)->select('k.*', 'c.title')->first();
         $newEnd = month_end($k->end_date ?: today_str(), $months ?: 3);
-        DB::table('contracts')->where('id', $id)->update(['end_date' => $newEnd, 'extensions' => $k->extensions + 1, 'status' => 'active']);
+        // 延長した分の始めは、前の終わりの翌日
+        $termStart = $k->end_date ? date('Y-m-d', strtotime(substr($k->end_date, 0, 10).' +1 day')) : today_str();
+        DB::table('contracts')->where('id', $id)->update(['end_date' => $newEnd, 'term_start' => $termStart, 'extensions' => $k->extensions + 1, 'status' => 'active']);
         N::toSes($k->ses_id, "契約が延長されました：{$k->title}".Ids::tag($k->code), "契約の終わりが {$newEnd} になりました。", "/contracts/$id", true, 'contract');
         N::toEg($k->engineer_id, "契約が延長されました：{$k->title}".Ids::tag($k->code),"契約の終わりが {$newEnd} になりました。引き続きよろしくお願いします。", "/contracts/$id", true, 'contract');
         N::audit($actor->id, 'contract-extend', self::selfMark($actor, $k->engineer_id)."{$k->title} → $newEnd");

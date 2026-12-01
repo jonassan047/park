@@ -143,9 +143,14 @@ class SesController extends Controller
 
     public function contracts(Request $r)
     {
+        // 「エンジニア契約状況一覧」（2026-12-01 TEZZO の Excel「契約」シート）。チェックは、はじめは両方入り
+        $state = ['active', 'ended'];
+        if ($r->query('f') === '1') $state = array_values(array_intersect($state, array_filter((array) $r->query('state', []), 'is_string')));
         $list = DB::table('contracts as k')->join('cases as c', 'c.id', '=', 'k.case_id')->join('engineers as e', 'e.id', '=', 'k.engineer_id')
-            ->where('k.ses_id', $r->user()->ses_id)->select('k.*', 'c.title', 'e.name as eg_name')->orderBy('k.status')->orderBy('k.end_date')->get();
-        return view('ses.contracts', compact('list'));
+            ->where('k.ses_id', $r->user()->ses_id)->whereIn('k.status', $state)
+            ->select('k.*', 'c.code as case_code', 'c.title', 'c.required_skills', 'e.code as eg_code', 'e.name as eg_name', 'e.ses_id as eg_ses_id')
+            ->orderBy('k.status')->orderBy('c.code')->orderBy('e.code')->get();
+        return view('ses.contracts', compact('list', 'state'));
     }
 
     public function invoices(Request $r)

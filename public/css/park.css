@@ -678,6 +678,11 @@ th, td { border-bottom: 1px solid var(--grid); }
 .tablewrap > table.upper-board tr.rec-next > td.value { border-top-style: dotted; }
 .tablewrap > table.upper-board tr.rec-first > td.value { border-bottom-style: dotted; }
 .tablewrap > table.apply-sheet:not(.edit) th:nth-child(n+7), .tablewrap > table.apply-sheet:not(.edit) td.num { padding-left: 2px; padding-right: 2px; }
+/* エンジニア契約状況一覧：見本どおり見出しは左寄せ。日付の列が切れないように、左右の余白を小さくする */
+table.apply-sheet.contract-sheet { min-width: 1240px; }
+table.apply-sheet.contract-sheet th { text-align: left; }
+.apply-sheet.contract-sheet td { height: 46px; }
+.tablewrap > table.apply-sheet.contract-sheet:not(.edit) th:nth-child(n+6), .tablewrap > table.apply-sheet.contract-sheet:not(.edit) td.date { padding-left: 4px; padding-right: 4px; }
 .tablewrap > table td.nw { white-space: nowrap; }
 .tablewrap > table.eg-list td.mail, .tablewrap > table.eg-list td.addr, .tablewrap > table.eg-list td.skills small { font-size: 13px; }
 .card .tablewrap > table:not(.edit) th, .card .tablewrap > table:not(.edit) td { padding-left: 4px; padding-right: 4px; }

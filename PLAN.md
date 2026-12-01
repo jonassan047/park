@@ -1,3 +1,24 @@
+# PLAN v0.31.0：SES の契約一覧を「エンジニア契約状況一覧」（261201 の Excel「契約」シート）の形にする
+
+TEZZO の依頼（2026-12-01「契約をこのEXCELの契約シートの形にして」）。見本の画像：C:\Users\rock\AppData\Local\Temp\xk\c.png。決定は Leo。
+
+## 仕様
+- 対象は `/ses/contracts`（PARK窓口担当者・一般担当者）だけ。`/admin/contracts`・契約の詳細・見える範囲・操作の権限は変えない。外部ライブラリなし。
+- 帯とメニューの名前（ブラウザのタブ名も）は「エンジニア契約状況一覧」。題の行は今どおり企業の ID と名前。
+- チェック「契約期間中」（status=active）「契約終了」（status=ended）。作り・色・動きは `ses/applications` の `board-filter`（`f`・`state[]`、はじめは両方入り、押すとすぐ絞る）と同じ。
+- 表は `ses/applications` の `apply-sheet` と同じ見た目（白地・黒細枠・1行で切って title に全文）。ボタン・札は置かない。列は順に：
+  ID（案件の CA-、`x-code`）｜案件（`/cases/{id}` への文字リンク）｜必須項目（`skill_items` を「、」）｜EG-ID（`x-code`）｜氏名（今の所属が自社なら `/engineers/{id}` へリンク、移った人は文字だけ）｜契約締結日（`created_at` の日付）｜業務開始日（`start_date`）｜今契約（始）｜今契約（至）（`end_date`）｜契約条件｜契約満了日｜右端に見出しも中身も空の枠の列。
+- 日付は見本と同じ YYYY-MM-DD（`fmt_date` が別の形なら、この一覧だけ見本の形にする）。日付と契約条件・満了日は中央寄せ。
+- 契約条件：「自動更新」固定の文字で、`/contracts/{id}` へのリンク（`a.apply-link`。詳細へ行く道）。
+- 契約満了日：status=ended なら `end_date`、それ以外は「ー」。
+- 今契約（始）：新しい列 `contracts.term_start`（date、nullable。migration を足す）があればそれ。無ければ、延長 0 回は `start_date` の月の1日、延長ありは `end_date` の月の2か月前の1日（ただし `start_date` の月の1日より前にしない）。`end_date` が無ければ `start_date` の月の1日。
+- `Workflow::extendContract` は、延長のとき `term_start` に前の `end_date` の翌日を入れる（前の end_date が無ければ今日）。
+- 並びは status、案件の CA 番号、EG 番号（見本が番号順）。0件のときは1行の案内。件数は今の画面と同じくらいの小さい文。
+- `config/park.php` の版を v0.31.0 にし、版を確かめるテストも直す。`resources/manuals` に契約一覧の説明があれば合わせる。
+- テスト：列の並び・チェックの絞り込み・他社の契約が出ない・今契約（始）の4通り・延長で term_start が入る・満了日。架空の名前と `@example.test`。
+
+---
+
 # PLAN v0.29.0：SES の「エンジニア応募状況一覧」を見本どおりに作り直し、操作は新しい詳細画面へ
 
 TEZZO の依頼（2026-11-30「選考・応募の画面が（見本と）全く違うので作り直して」＋見本の画像 excel.png）を、park-implementer がそのまま作れる形にした計画。決定は Leo（下の 1 章の D1〜D7 は変えない）。

@@ -101,7 +101,7 @@ class V0280UpperBoardTest extends TestCase
             $this->assertStringContainsString('<summary>表の見方</summary>', $h);
             $this->assertStringContainsString('href="'.url(self::URL).'" class="tab on"', $h);
             $this->assertStringContainsString('href="'.url('/inbound').'"', $h);
-            $this->assertStringContainsString('v0.30.0', $h); // E1
+            $this->assertStringContainsString('v0.31.0', $h); // E1
         }
         $this->as(self::SES1)->get('/inbound')->assertOk()->assertSee('href="'.url(self::URL).'"', false);
     }
@@ -272,14 +272,15 @@ class V0280UpperBoardTest extends TestCase
         $this->post("/applications/$app/contract", $input)->assertSessionHas('flash.msg', 'この応募はすでに契約になっています');
         $this->assertSame(1, DB::table('contracts')->where('application_id', $app)->count());
         $k = DB::table('contracts')->where('application_id', $app)->first();
-        $this->get('/ses/contracts')->assertOk()->assertSee($k->code);
+        // 契約の一覧は CT- を出さず、「自動更新」の文字が契約の詳細へのリンク（v0.31.0）
+        $this->get('/ses/contracts')->assertOk()->assertSee(url("/contracts/{$k->id}"), false);
         $t = $this->table_($this->html());
         $this->assertStringContainsString($k->code, $t);
         $this->assertStringContainsString('稼働中', $t);
         $this->assertStringNotContainsString('#contract', $t);
 
         $this->as(self::ADMIN)->post("/contracts/{$k->id}/end")->assertRedirect();
-        $this->as(self::SES1)->get('/ses/contracts')->assertOk()->assertSee($k->code)->assertSee('終了');
+        $this->as(self::SES1)->get('/ses/contracts')->assertOk()->assertSee(url("/contracts/{$k->id}"), false);
         $t = $this->table_($this->html());
         $this->assertStringContainsString($k->code, $t);
         $this->assertStringContainsString('>終了</span>', $t);
