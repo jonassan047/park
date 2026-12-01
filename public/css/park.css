@@ -604,6 +604,7 @@ table.case-board { min-width: 1180px; background: #fff; font-size: 13px; }
 .case-board td.mid, .case-board td.num, .case-board td.res { text-align: center; }
 .case-board td.num { width: 34px; }
 .case-board td.num.on { background: var(--blue3); color: rgb(var(--darkest-rgb)); font-size: 18px; font-weight: 800; }
+.case-board td.num.pg { font-size: 12px; } /* P堤・G堤は［開く］と同じ大きさ（2026-12-01 TEZZO） */
 .case-board td.res { width: 34px; font-weight: 800; }
 .case-board td.res-p { background: #e60000; color: #fff; }
 .case-board td.res-g { background: #ffc000; color: #222; }

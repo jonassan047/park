@@ -214,7 +214,8 @@ class EmptyStateTest extends TestCase
         $e = DB::table('engineers')->where('name', '実在 太郎')->first();
         $this->assertNotNull($e);
         $this->assertSame($sesId, (int) $e->ses_id);
-        $this->get('/ses')->assertDontSee('エンジニアを登録しましょう')->assertSee('経験票がまだのエンジニア');
+        $this->get('/ses')->assertDontSee('エンジニアを登録しましょう')->assertDontSee('経験票がまだのエンジニア');
+        $this->get('/ses/engineers')->assertSee('経験票未提出');
 
         // エンジニア本人が仮登録のご案内から本登録を済ませた形にする（画面の流れは AdminToSesRegistrationTest 側）。本登録が済むまでは、配信の候補に出ない
         $eu = DB::table('users')->where('email', 'eg-real@example.com')->first();
@@ -276,7 +277,8 @@ class EmptyStateTest extends TestCase
         $this->finishSes('sx@example.com');
         $this->as('sx@example.com')->get('/ses')->assertSee('エンジニアを登録しましょう');
         $this->post('/engineers', ['name_sei' => '所属', 'name_mei' => '一人', 'email' => 'one@example.com'])->assertRedirect();
-        $this->get('/ses')->assertDontSee('エンジニアを登録しましょう')->assertSee('経験票がまだのエンジニア');
+        $this->get('/ses')->assertDontSee('エンジニアを登録しましょう')->assertDontSee('経験票がまだのエンジニア');
+        $this->get('/ses/engineers')->assertSee('経験票未提出');
     }
 
     public function test_other_roles_cannot_use_admin_screens(): void

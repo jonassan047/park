@@ -30,7 +30,7 @@
 <td class="date">{{ $c->deadline ? fmt_date($c->deadline) : '' }}</td>
 <td class="date">{{ $c->start_date ? fmt_date($c->start_date) : '' }}</td>
 <td class="mid nw">@if($c->search === 'todo')<a class="btn small search-todo" href="{{ url('/cases/'.$c->id) }}#keywords">検索</a>@elseif($c->search === 'done')<span class="search-done">検索済</span>@else<span>ー</span>@endif</td>
-@foreach([$c->p, $c->g, $c->skip, $c->proposed, $c->upper] as $v)<td class="num{{ $c->counted ? ' on' : '' }}">{{ $v }}</td>@endforeach
+@foreach([$c->p, $c->g, $c->skip, $c->proposed, $c->upper] as $v)<td class="num{{ $loop->index < 2 ? ' pg' : '' }}{{ $c->counted ? ' on' : '' }}">{{ $v }}</td>@endforeach
 <td class="res {{ ['P' => 'res-p', 'G' => 'res-g', '失' => 'res-lost'][$c->result] ?? '' }}">{{ $c->result }}</td>
 <td><a class="btn small" href="{{ url('/cases/'.$c->id) }}">開く</a></td></tr>
 @empty
@@ -53,11 +53,4 @@
 <li>見送：プロバイダーへ出す前に見送り・辞退になった数。提案：P堤＋G堤から見送を引いた数。上位：書類通過より先に進んだ数。</li>
 <li>受注：P＝貴社が受注、G＝グループの企業が受注、失＝受注なしで終了。</li>
 </ul></details>
-@php $unconf = $engs->whereNull('self_confirmed_at'); @endphp
-@if($unconf->count())<x-card title="ご本人の確認がまだのエンジニア"><p>登録の内容は、エンジニアご本人が責任を持つものです。ご本人がホームで「確認しました」を押すまで、案件に応募できません。御社で書き換えたときも、もう一度確認が必要になります。</p>
-<p>@foreach($unconf as $x)<x-code :v="$x->code" />　<a href="{{ url('/engineers/'.$x->id) }}">{{ $x->name }}</a>@if(!$loop->last)、@endif @endforeach</p></x-card>@endif
-@if($noSheet->count())
-<x-card title="経験票がまだのエンジニア"><p class="muted">経験票が入っていないと、合う案件が届きません。ご本人に声をかけてください。</p>
-<ul>@foreach($noSheet as $e)<li><x-code :v="$e->code" />　<a href="{{ url('/engineers/'.$e->id) }}">{{ $e->name }}</a></li>@endforeach</ul></x-card>
-@endif
 @endsection

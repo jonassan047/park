@@ -217,7 +217,7 @@ class ParkTest extends TestCase
         $this->assertNull(DB::table('engineers')->where('id', 1)->value('self_confirmed_at'));
         $this->post('/cases/2/apply', ['engineer_id' => 1, 'start_ok' => 1, 'price_ok' => 1, 'style_ok' => 1]);
         $this->assertSame(0, DB::table('applications')->where('case_id', 2)->where('engineer_id', 1)->count());
-        $this->get('/ses')->assertSee('ご本人の確認がまだ');
+        $this->get('/ses/engineers')->assertSee('本人未確認');
         // 本人がホームで確かめると、応募できる。他人の確認はできない
         $eg = $this->as('eg1@park.example');
         $eg->get('/eg')->assertSee('登録の内容の確認');

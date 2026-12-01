@@ -1,3 +1,53 @@
+# PLAN v0.34.0：SES ダッシュボードの数字の大きさと、未確認・経験票の欄をエンジニア情報へ移す
+
+TEZZO の依頼（2026-12-01「案件一覧のP提G提の数字を『開く』と同じフォントサイズに／『ご本人の確認がまだのエンジニア』は『本人未確認』、『経験票がまだのエンジニア』は『経験票未提出』としてエンジニア画面に移動／エンジニア一覧の下に、左右に中分類で分けて ID と名前（リンク）を列挙」）。解釈と決定は Leo。
+
+> **Leo へ（commit の前に必ず）**：前の計画（v0.31.0 ほか）は、このファイルを書き直したときに外れた。commit の前に park で次を実行し、この下に戻してから commit する。
+> ```
+> printf '\n---\n\n' >> PLAN.md && git show HEAD:PLAN.md >> PLAN.md
+> ```
+
+- プレーヤー：変わるのは PARK窓口担当者・一般担当者（`role:ses`）の `/ses` と `/ses/engineers` だけ（2 人とも同じ見え方）。管理者・エンジニアの画面は変えない。他社に見える・動く変更は無い（自社のエンジニアだけを出す）。
+- DB の変更なし（migrate なし）。外部のライブラリなし。メール送信・データ削除なし。
+
+## 受け入れ条件
+- AC1 `/ses` の案件一覧で、P堤・G堤の列の数字は 12px（`.btn.small` の［開く］と同じ）。強調の行（`td.num.on`）でも 12px。背景色・太字は今のまま。見送・提案・上位は今のまま（強調の行は 18px）。
+- AC2 `/ses` に「ご本人の確認がまだのエンジニア」「経験票がまだのエンジニア」の欄が出ない。「エンジニアを登録しましょう」（自社 0 人）は今のまま。
+- AC3 `/ses/engineers` の一番下（`mail-pick` bottom の後）に、左「本人未確認」・右「経験票未提出」の 2 枠（`.grid2`。860px 以下は 1 列）。
+- AC4 各枠は 1 人 1 行で `<x-code :v="$e->code" />`＋氏名（`/engineers/{id}` へのリンク）。並びは EG 番号順。
+- AC5 対象は自社（`ses_id`）の全エンジニアで、退会済み（`status='left'`）は除く。一覧のページ送り・並び・退会済み表示の切り替えに左右されない。
+  - 本人未確認：`self_confirmed_at` が null。
+  - 経験票未提出：`engineer_projects` に 1 行も無い。
+- AC6 0 人の枠も出して「ありません。」。自社に（退会済みを除いて）エンジニアが 1 人もいないときは 2 枠とも出さない。
+- AC7 各枠の頭に短い説明（`muted`）：本人未確認「ご本人がホームで「確認しました」を押すまで、案件に応募できません。」／経験票未提出「経験票がないと、合う案件が届きません。ご本人に声をかけてください。」
+
+## 作り方
+1. `resources/views/ses/dashboard.blade.php`：33 行の `@foreach` で最初の 2 つ（`$c->p`・`$c->g`）の `td` に `pg` のクラスを足す（`num pg`／`num pg on`）。56〜62 行（`$unconf` と 2 つのカード）を消す。
+2. `public/css/park.css` 606 行（`.case-board td.num.on`）の後に `.case-board td.num.pg { font-size: 12px; }`（`.pg.on` にも効く詳しさにする）。キャッシュは `layouts/app.blade.php` の `?v=filemtime` が効くので、ほかは要らない。
+3. `SesController::dashboard`：`noSheet` を消す（`$engs` は「エンジニアを登録しましょう」に使うので残す）。
+4. `SesController::engineers`：ページ送りの `$list` とは別に読む。
+   - `$mine = DB::table('engineers')->where('ses_id', $sid)->where('status', '!=', 'left')->orderBy('code')->get(['id', 'code', 'name', 'self_confirmed_at']);`
+   - `$hasSheet = DB::table('engineer_projects')->whereIn('engineer_id', $mine->pluck('id'))->distinct()->pluck('engineer_id')->flip();`
+   - ビューへ `'unconf' => $mine->whereNull('self_confirmed_at')->values()`、`'noSheet' => $mine->reject(fn ($e) => isset($hasSheet[$e->id]))->values()`、`'hasEngs' => $mine->isNotEmpty()`。
+5. `resources/views/ses/engineers.blade.php`：40 行（`mail-pick` bottom）の後に `@if($hasEngs)<div class="grid2">` で 2 枚の `<x-card title="本人未確認">`・`<x-card title="経験票未提出">`（AC4・AC6・AC7）。中身は `<ul>` の 1 行 1 人。
+6. マニュアル `resources/manuals/ses.md`：86 行「ダッシュボードの「経験票がまだのエンジニア」に名前が出ている方」→「エンジニア情報の一番下の「経験票未提出」に名前が出ている方」。88 行「ダッシュボードの「ご本人の確認がまだのエンジニア」に出ます」→「エンジニア情報の一番下の「本人未確認」に出ます」。ほかのマニュアル（`ses-steps.md` など）に同じ語があれば同じく直す（grep「確認がまだのエンジニア」「経験票がまだ」）。
+7. 版：`config/park.php` を `v0.34.0`、版を見るテスト（`v0.33.0` を grep）を全部直す。README の版の節に 1〜2 行。
+8. `php artisan test` を全部通す。SES でログインし、`/ses` の P堤・G堤と［開く］、`/ses/engineers` の下の 2 枠を開いて確かめる（スクリーンショット。できなければ「作ったが未確認」）。
+
+## テスト
+- 直す：`EmptyStateTest` 217・279 行 → `/ses` は `assertDontSee('経験票がまだのエンジニア')`、`/ses/engineers` で `assertSee('経験票未提出')`。`ParkTest` 220 行 → `/ses/engineers` で `assertSee('本人未確認')`。`ParkTest` 382 行（`park:status` の文）と `Todo.php` の「本人の確認がまだ」は変えない。
+- 足す（`tests/Feature/V0340SesEngineerNoticeTest.php`。架空の名前・`@example.test`）：
+  - AC1：P堤 > 0 の強調の行がある `/ses` の HTML で、P堤・G堤の `td` に `pg`、見送以降の `td.num` には無い。
+  - AC2：`/ses` に旧見出し 2 つも新見出し 2 つも無い。
+  - AC3〜AC5：自社に 未確認・経験票なし・両方そろった・退会済み（未確認かつ経験票なし）を 1 人ずつ、他社に未確認を 1 人。自社を 21 人以上にして `/ses/engineers?page=2` でも 2 枠の中身が同じ。各枠に該当者の EG- と `/engineers/{id}` のリンク。そろった人・退会済み・他社の人は出ない。
+  - AC6：全員そろった企業で 2 枠とも「ありません。」。エンジニア 0 人の企業では枠が出ない。
+  - 一般担当者でも同じ表示。
+
+## 終わったら（Leo）
+park-reviewer → park-tester → commit・push → `park-deploy.sh`（migrate なし）。41_Park-Project の `04_Manuals/SES` の写し直し、`90_Histories/History.md`、`92_FromJoe/CURRENT.md`。
+
+---
+
 # PLAN v0.31.0：SES の契約一覧を「エンジニア契約状況一覧」（261201 の Excel「契約」シート）の形にする
 
 TEZZO の依頼（2026-12-01「契約をこのEXCELの契約シートの形にして」）。見本の画像：C:\Users\rock\AppData\Local\Temp\xk\c.png。決定は Leo。

@@ -38,4 +38,10 @@
 </details>
 @include('partials.left-note', $left)
 @include('partials.mail-pick', ['part' => 'bottom'])
+@if($hasEngs)<div class="grid2">
+@foreach([['本人未確認', 'ご本人がホームで「確認しました」を押すまで、案件に応募できません。', $unconf], ['経験票未提出', '経験票がないと、合う案件が届きません。ご本人に声をかけてください。', $noSheet]] as [$title, $note, $people])
+<x-card :title="$title"><p class="muted">{{ $note }}</p>
+@if($people->count())<ul>@foreach($people as $e)<li><x-code :v="$e->code" />　<a href="{{ url('/engineers/'.$e->id) }}">{{ $e->name }}</a></li>@endforeach</ul>@else<p>ありません。</p>@endif</x-card>
+@endforeach
+</div>@endif
 @endsection

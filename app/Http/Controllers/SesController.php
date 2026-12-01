@@ -45,7 +45,6 @@ class SesController extends Controller
             's' => DB::table('ses_companies')->find($sid), 'engs' => $engs,
             'rows' => ['企業内' => $count($sid), 'グループ内' => $count(null)],
             'state' => $state, 'owner' => $owner, 'filtered' => $filtered,
-            'noSheet' => $engs->filter(fn ($e) => !in_array($e->id, DB::table('engineer_projects')->distinct()->pluck('engineer_id')->all())),
             'board' => \App\Services\CaseBoard::page($r->user(), $state, $owner, (int) $r->query('page', 1)),
         ]);
     }
@@ -73,8 +72,14 @@ class SesController extends Controller
             $e->login_id = self::provisionalLoginId($users[$e->id] ?? null);
         }
         $egIds = $list->pluck('id');
+        // 一覧の下の「本人未確認」「経験票未提出」：ページ送り・並びに関係なく、退会済みを除く自社の全員
+        $mine = DB::table('engineers')->where('ses_id', $r->user()->ses_id)->where('status', '!=', 'left')->orderBy('code')->get(['id', 'code', 'name', 'self_confirmed_at']);
+        $hasSheet = DB::table('engineer_projects')->whereIn('engineer_id', $mine->pluck('id'))->distinct()->pluck('engineer_id')->flip();
         return view('ses.engineers', [
             's' => DB::table('ses_companies')->find($r->user()->ses_id),
+            'unconf' => $mine->whereNull('self_confirmed_at')->values(),
+            'noSheet' => $mine->reject(fn ($e) => isset($hasSheet[$e->id]))->values(),
+            'hasEngs' => $mine->isNotEmpty(),
             'list' => $list, 'pager' => $pager, 'left' => $left,
             // 連絡メールを送れる人（行にチェックを出す）。判定は DirectMail の1か所
             'mailable' => \App\Services\DirectMail::engineerTargets($r->user(), $egIds->all())['ok'],
