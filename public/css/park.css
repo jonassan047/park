@@ -602,9 +602,9 @@ table.case-board { min-width: 1180px; background: #fff; font-size: 13px; }
 .case-board td.title { max-width: 260px; }
 .case-board td.skills { max-width: 170px; }
 .case-board td.mid, .case-board td.num, .case-board td.res { text-align: center; }
-.case-board td.num { width: 34px; }
-.case-board td.num.on { background: var(--blue3); color: rgb(var(--darkest-rgb)); font-size: 18px; font-weight: 800; }
-.case-board td.num.pg { font-size: 12px; } /* P提・G提は［開く］と同じ大きさ（2026-12-01 TEZZO） */
+.case-board td.num { width: 34px; font-size: 12px; }
+/* 件数の数字は［開く］と同じ大きさ（2026-12-01 TEZZO） */
+.case-board td.num.on { background: var(--blue3); color: rgb(var(--darkest-rgb)); font-size: 12px; font-weight: 800; }
 .case-board td.res { width: 34px; font-weight: 800; }
 .case-board td.res-p { background: #e60000; color: #fff; }
 .case-board td.res-g { background: #ffc000; color: #222; }
@@ -715,3 +715,6 @@ table.apply-sheet.contract-sheet th { text-align: left; }
 /* 長い企業名で「SES 企業」の選択欄が広がりすぎないようにする */
 .filters select[name="ses"] { max-width: min(300px, 100%); }
 form.filters:has(select[name="ses"]) { margin-bottom: 12px; }
+/* 管理者のエンジニア一覧：操作のボタンは2つずつ折り返して枠の中に収める（2026-12-01 TEZZO） */
+.tablewrap > table td.row-ops { white-space: normal; }
+td.row-ops > div { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; width: 140px; margin-left: auto; }

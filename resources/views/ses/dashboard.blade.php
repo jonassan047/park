@@ -30,7 +30,7 @@
 <td class="date">{{ $c->deadline ? fmt_date($c->deadline) : '' }}</td>
 <td class="date">{{ $c->start_date ? fmt_date($c->start_date) : '' }}</td>
 <td class="mid nw">@if($c->search === 'todo')<a class="btn small search-todo" href="{{ url('/cases/'.$c->id) }}#keywords">検索</a>@elseif($c->search === 'done')<span class="search-done">検索済</span>@else<span>ー</span>@endif</td>
-@foreach([$c->p, $c->g, $c->skip, $c->proposed, $c->upper] as $v)<td class="num{{ $loop->index < 2 ? ' pg' : '' }}{{ $c->counted ? ' on' : '' }}">{{ $v }}</td>@endforeach
+@foreach([$c->p, $c->g, $c->skip, $c->proposed, $c->upper] as $v)<td class="num{{ $c->counted ? ' on' : '' }}">{{ $v }}</td>@endforeach
 <td class="res {{ ['P' => 'res-p', 'G' => 'res-g', '失' => 'res-lost'][$c->result] ?? '' }}">{{ $c->result }}</td>
 <td><a class="btn small" href="{{ url('/cases/'.$c->id) }}">開く</a></td></tr>
 @empty

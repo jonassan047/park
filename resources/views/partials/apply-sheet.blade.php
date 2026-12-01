@@ -16,13 +16,15 @@
 @foreach($c->egs as $g)
 @php $detail = url(\App\Services\ApplyBoard::detailUrl((int) $c->id, $g->engineer_id, $q, $base)); @endphp
 <tr class="apply-eg" data-eg="{{ $g->engineer_id }}">@if($loop->first)<td class="blank" rowspan="{{ $c->egs->count() }}"></td>@endif
-<td><x-code :v="$g->eg_code" /></td>
-<td title="{{ $g->eg_name }}">@if($asAdmin || $g->own)<a href="{{ url('/engineers/'.$g->engineer_id) }}">{{ $g->eg_name }}</a>@else{{ $g->eg_name }}@endif</td>
-<td><a class="apply-link" href="{{ $detail }}">{{ \App\Services\ApplyBoard::LABELS[$g->state] }}</a></td>
 @if($asAdmin)
-@if($g->show_history)<td><a class="apply-link" href="{{ $detail }}#history">問合せ履歴</a></td>@else<td class="blank"></td>@endif
-<td colspan="3" class="apply-ses" title="{{ id_title($g->ses_code, $g->ses_name) }}"><x-code :v="$g->ses_code" />　{{ $g->ses_name }}</td><td colspan="4" class="blank"></td>
+{{-- 管理者（2026-12-01 TEZZO）：案件の下に EG（ID・氏名）、必須項目の下に SES企業（ID・名前）、案件受信日から右に内容 --}}
+<td colspan="3" title="{{ id_title($g->eg_code, $g->eg_name) }}"><x-code :v="$g->eg_code" />　<a href="{{ url('/engineers/'.$g->engineer_id) }}">{{ $g->eg_name }}</a></td>
+<td class="apply-ses" title="{{ id_title($g->ses_code, $g->ses_name) }}"><x-code :v="$g->ses_code" />　{{ $g->ses_name }}</td>
+<td colspan="7"><a class="apply-link" href="{{ $detail }}">{{ \App\Services\ApplyBoard::LABELS[$g->state] }}</a>@if($g->show_history)　<a class="apply-link" href="{{ $detail }}#history">問合せ履歴</a>@endif</td>
 @else
+<td><x-code :v="$g->eg_code" /></td>
+<td title="{{ $g->eg_name }}">@if($g->own)<a href="{{ url('/engineers/'.$g->engineer_id) }}">{{ $g->eg_name }}</a>@else{{ $g->eg_name }}@endif</td>
+<td><a class="apply-link" href="{{ $detail }}">{{ \App\Services\ApplyBoard::LABELS[$g->state] }}</a></td>
 @if($g->show_history)<td colspan="8"><a class="apply-link" href="{{ $detail }}#history">問合せ履歴</a></td>@else<td colspan="8" class="blank"></td>@endif
 @endif
 </tr>

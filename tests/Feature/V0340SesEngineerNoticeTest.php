@@ -52,7 +52,7 @@ class V0340SesEngineerNoticeTest extends TestCase
         return '<span class="code">'.$e->code.'</span>　<a href="'.url('/engineers/'.$eg).'">'.$e->name.'</a>';
     }
 
-    public function test_p_and_g_cells_have_pg_class(): void
+    public function test_count_cells_share_one_class(): void
     {
         $cid = $this->mkCase();
         foreach ([[self::SES1, '架空 自社応募', 'J.O'], [self::SES2, '架空 他社応募', 'T.O']] as [$ses, $name, $ini]) {
@@ -62,7 +62,7 @@ class V0340SesEngineerNoticeTest extends TestCase
         $h = $this->page(self::SES1, '/ses');
         $this->assertSame(1, preg_match('#<tr data-case="'.$cid.'">.*?</tr>#s', $h, $m));
         preg_match_all('#<td class="(num[^"]*)">#', $m[0], $c);
-        $this->assertSame(['num pg on', 'num pg on', 'num on', 'num on', 'num on'], $c[1]);
+        $this->assertSame(['num on', 'num on', 'num on', 'num on', 'num on'], $c[1]);
     }
 
     public function test_dashboard_has_no_notice_boxes(): void
