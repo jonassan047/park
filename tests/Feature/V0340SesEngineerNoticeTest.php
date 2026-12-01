@@ -8,7 +8,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
-// v0.34.0 ダッシュボードの P堤・G堤の大きさと、「本人未確認」「経験票未提出」をエンジニア情報へ移す。名前は架空
+// v0.34.0 ダッシュボードの P提・G提の大きさと、「本人未確認」「経験票未提出」をエンジニア情報へ移す。名前は架空
 class V0340SesEngineerNoticeTest extends TestCase
 {
     use RefreshDatabase;

@@ -19,7 +19,7 @@
 <a class="btn reg" href="{{ url('/cases/new') }}">案件を登録</a>
 </div>
 <div class="tablewrap"><table class="case-board">
-<thead><tr><th>ID</th><th>案件</th><th>必須項目</th><th>案件受信日</th><th>返信期日</th><th>案件始動日</th><th>EG検索</th><th>P堤</th><th>G堤</th><th>見送</th><th>提案</th><th>上位</th><th>受注</th><th></th></tr></thead>
+<thead><tr><th>ID</th><th>案件</th><th>必須項目</th><th>案件受信日</th><th>返信期日</th><th>案件始動日</th><th>EG検索</th><th>P提</th><th>G提</th><th>見送</th><th>提案</th><th>上位</th><th>受注</th><th></th></tr></thead>
 <tbody>
 @forelse($board['rows'] as $c)
 @php $skills = implode('、', skill_items($c->required_skills)); @endphp
@@ -49,8 +49,8 @@
 <details class="board-help"><summary>表の見方</summary>
 <ul>
 <li>EG検索：「検索」はまだ検索していない案件（押すと検索の欄へ）。「検索済」は検索した案件。「ー」は貴社が検索しない案件。</li>
-<li>P堤：貴社のエンジニアの提案の数。G堤：グループのほかの企業の提案の数。</li>
-<li>見送：プロバイダーへ出す前に見送り・辞退になった数。提案：P堤＋G堤から見送を引いた数。上位：書類通過より先に進んだ数。</li>
+<li>P提：貴社のエンジニアの提案の数。G提：グループのほかの企業の提案の数。</li>
+<li>見送：プロバイダーへ出す前に見送り・辞退になった数。提案：P提＋G提から見送を引いた数。上位：書類通過より先に進んだ数。</li>
 <li>受注：P＝貴社が受注、G＝グループの企業が受注、失＝受注なしで終了。</li>
 </ul></details>
 @endsection
