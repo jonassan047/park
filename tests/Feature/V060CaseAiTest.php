@@ -531,7 +531,7 @@ class V060CaseAiTest extends TestCase
 
     public function test_version_shown(): void // T26
     {
-        $this->get('/login')->assertOk()->assertSee('v0.37.0');
+        $this->get('/login')->assertOk()->assertSee('v0.37.1');
     }
 
     // 2026-11-26 TEZZO：工事中の間は「AI の読み直し（現在工事中）」のタイトル行だけを出す。エンジニアには今までどおり出さない
@@ -539,13 +539,13 @@ class V060CaseAiTest extends TestCase
     {
         config(['park.case_ai_wip' => true]);
         $cid = $this->register(self::SES1);
-        // v0.37.0：欄は「案件内容」にまとめた。工事中の間は、ボタンと AI の状態の行を出さない
+        // v0.37.1：欄は「案件内容」にまとめた。工事中の間は、ボタンと AI の状態の行を出さない
         $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('案件内容')
             ->assertDontSee('AI が読み直しています')->assertDontSee('>AI読み直し<', false);
         $this->as(self::EG1)->get("/cases/$cid")->assertDontSee('AI の読み直し');
     }
 
-    // v0.37.0（2026-12-02 TEZZO「比較は不要」）：「AI読み直し」のボタンで頼んだ結果は、比べずにそのまま入れる。
+    // v0.37.1（2026-12-02 TEZZO「比較は不要」）：「AI読み直し」のボタンで頼んだ結果は、比べずにそのまま入れる。
     // 本文に無い言い方の行は外す。AI が何も読めなかったときは入れない
     public function test_v0370_button_reread_applies_without_compare(): void
     {
@@ -570,7 +570,7 @@ class V060CaseAiTest extends TestCase
         $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('AI が必須・尚可を読めなかったので、今のままにしました');
     }
 
-    // v0.37.0：全体メッセージは保存され、メールの雛形の頭に入る
+    // v0.37.1：全体メッセージは保存され、メールの雛形の頭に入る
     public function test_v0370_overall_message_is_saved_and_goes_to_mail(): void
     {
         $cid = $this->register(self::SES1);

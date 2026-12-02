@@ -174,10 +174,10 @@ class V0170HideProviderTest extends TestCase
     public function test_t23_source_ses_sees_own_cases_with_raw_text(): void
     {
         $this->providerWorld();
-        $this->as(self::SES1)->get('/ses/providers/cases')->assertOk()->assertSee('受けた案件（原文）')->assertSee('プロバイダーの一覧')
+        $this->as(self::SES1)->get('/ses/providers/cases')->assertOk()->assertSee('受注案件一覧')->assertSee('プロバイダー一覧')
             ->assertSee('ケースＡ一')->assertSee('ケースＡ二')->assertSee('RAW-A1')->assertSee('RAW-A2')->assertSee('架空プロバイダー甲')->assertSee('60万円')
             ->assertDontSee('ケースＢ一')->assertDontSee('RAW-B1');
-        $this->as(self::SES1)->get('/ses/providers')->assertOk()->assertSee('受けた案件（原文）');
+        $this->as(self::SES1)->get('/ses/providers')->assertOk()->assertSee('受注案件一覧');
     }
 
     public function test_t24_filters(): void

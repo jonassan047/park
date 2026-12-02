@@ -9,7 +9,7 @@
 <dt>人数</dt><dd>{{ $p->employees ?? '—' }}</dd><dt>得意な分野</dt><dd>{{ $p->strengths ?: '—' }}</dd>
 <dt>登録日</dt><dd>{{ fmt_date($p->created_at) }}</dd>@if($base === '/admin/providers')<dt>メモ</dt><dd>{!! nl2br(e($p->notes)) ?: '—' !!}</dd>@endif
 </dl>
-<p><a class="btn ghost" href="{{ url($base) }}">プロバイダーの一覧に戻る</a></p>
+<p><a class="btn ghost" href="{{ url($base) }}">プロバイダー一覧に戻る</a></p>
 </x-card>
 <x-card :title="'この企業から受けた案件'.($base === '/admin/providers' ? '（全社）' : '（自社）')">
 @include('partials.provider-cases-table', ['list' => $cases, 'withSes' => $base === '/admin/providers'])
