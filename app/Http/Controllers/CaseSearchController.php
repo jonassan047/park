@@ -56,7 +56,9 @@ class CaseSearchController extends Controller
     {
         $c = $this->loadCase($r, $id);
         if ($back = $this->closed($c)) return $back;
-        return $this->go('/searches/'.CS::run($r->user(), $c, $this->formCond($r, $c)));
+        $sid = CS::run($r->user(), $c, $this->formCond($r, $c));
+        if ($r->has('message_all')) CS::saveMessage($sid, $r->input('message_all'));
+        return $this->go('/searches/'.$sid);
     }
 
     // 各「追加」ボタン：条件だけ保存して、案件の画面のキーワード欄へ戻る（検索はしない）
@@ -64,7 +66,8 @@ class CaseSearchController extends Controller
     {
         $c = $this->loadCase($r, $id);
         if ($back = $this->closed($c)) return $back;
-        CS::saveConditions($r->user(), $c, $this->formCond($r, $c));
+        $sid = CS::saveConditions($r->user(), $c, $this->formCond($r, $c));
+        if ($r->has('message_all')) CS::saveMessage($sid, $r->input('message_all'));
         return $this->go("/cases/{$id}#keywords", 'キーワードを保存しました。');
     }
 

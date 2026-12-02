@@ -6,13 +6,25 @@ $newLayout = $canMail;
 @extends('layouts.app', ['title' => id_title($c->code, $c->title), 'wide' => true])
 @section('content')
 @if($newLayout)
-{{-- 上：左＝メール本文 → エンジニアとのやり取り、右＝AI の読み直し → エンジニアを検索。その下に、左右にまたがって 案内済メール → プロバイダーへの返信 → この案件への応募（記録ができてから出る） --}}
+{{-- エンジニア情報絞込み（v0.37.0、261202_エンジニア絞込み_EG選考.xlsx）：
+     左＝全体メッセージ → 案件内容（右上に AI読み直し）→ エンジニアとのやり取り、右＝必須項目決定 → 尚可・エンジニア確認項目。
+     その下に、左右にまたがって 案内済メール → プロバイダーへの返信 → この案件への応募（記録ができてから出る） --}}
+<div class="role-hero slim" style="background-image:url('{{ asset('img/hero.jpg') }}')"><p>エンジニア情報絞込み</p></div>
 <div class="cols"><div>
-<x-card title="メール本文">
+@if($c->status === 'open')
+<x-card title="全体メッセージ" id="message">
+<label class="field"><textarea name="message_all" form="kwForm" rows="5" maxlength="4000">{{ old('message_all', $messageAll ?? '') }}</textarea>
+<small>プロバイダーの意向など、応募する人に伝えたいことを書きます。エンジニア・担当者へのメールの本文の頭に入ります。「追加」か「エンジニアを検索」を押すと保存します。</small></label>
+</x-card>
+@endif
+@php $aiBtn = isset($ai) && !config('park.case_ai_wip') && !$ai['block'] && !($ai['job'] && in_array($ai['job']->status, ['queued', 'running'])) && in_array($c->status, ['open', 'draft']); @endphp
+<x-card title="案件内容" id="ai">
 <x-slot:actions>
-<span class="muted">状態{{ badge('caseStatus', $c->status) }}・{{ man($c->price) }}</span>
-@if(\App\Support\Perms::caseEdit($u, $c))<a class="btn small" href="{{ url('/cases/'.$c->id.'/edit') }}">編集</a>@endif
+@if($aiBtn)<x-post :action="'/cases/'.$c->id.'/ai-parse'" label="AI読み直し" cls="small" confirm="AI に必須・尚可を読み直してもらいます。終わると（1〜4分ほど）、今の必須・尚可・エンジニアに確認が AI の結果にそのまま入れ替わります。よろしいですか？" />@endif
+@if(\App\Support\Perms::caseEdit($u, $c))<a class="btn ghost small" href="{{ url('/cases/'.$c->id.'/edit') }}">編集</a>@endif
 </x-slot:actions>
+<p class="muted">状態{{ badge('caseStatus', $c->status) }}・{{ man($c->price) }}@if(isset($ai) && $ai['block'] && !config('park.case_ai_wip'))　<small>{{ $ai['block'] }}</small>@endif</p>
+@include('cases._ai_line')
 @if(trim((string) $c->raw_text) !== '')<pre class="mailbody">{{ $c->raw_text }}</pre>
 @else<p class="muted">元のメールはありません。</p>
 <h3>作業内容</h3><p>{!! nl2br(e($c->description)) !!}</p>@endif
@@ -22,7 +34,6 @@ $newLayout = $canMail;
 </x-card>
 @include('cases._card_threads')
 </div><div>
-@include('cases._card_ai')
 @include('cases._card_keywords')
 </div></div>
 @include('cases._card_mails')

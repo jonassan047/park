@@ -184,9 +184,9 @@ class V0140CaseKeywordsTest extends TestCase
         $out = json_encode(['required' => ['Java での開発経験が3年以上', 'SQL の基本的な知識', 'AWS の利用経験'], 'preferred' => ['AWS の利用経験']], JSON_UNESCAPED_UNICODE);
         $this->postJson("/ai/worker/{$job['id']}/result", ['output' => $out, 'engine' => 'test'], $h)->assertOk();
         $r = $this->as(self::SES1)->get("/cases/{$c->id}")->assertOk();
-        $r->assertSee('AI の読み直しの結果を確かめてください');
-        $r->assertSee('エンジニアに確認：');
-        $r->assertDontSee('今だけ'); // 「今」は元の行なので、AI の行と同じ文は「今だけ」にならない
+        // v0.37.0：比べる表は出さない（TEZZO「比較は不要」）。登録のときの読み直しが規則と違えば、使うかどうかのボタンだけ
+        $r->assertSee('AI の読み方が、規則で読んだ結果と違います')->assertSee('AI の結果を使う');
+        $r->assertDontSee('今だけ');
     }
 
     public function test_ai_auto_apply_keeps_human_confirm_and_lines(): void // H3

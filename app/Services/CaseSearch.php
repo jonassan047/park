@@ -183,6 +183,21 @@ class CaseSearch
         });
     }
 
+    // 全体メッセージ（プロバイダーの意向など、応募する人に伝えたいこと。v0.37.0。列は v0.16.0 でやめた message_all を使う）。
+    // メールの雛形の頭に入る。保存は「追加」「エンジニアを検索」のとき
+    public static function saveMessage(int $sid, $text): void
+    {
+        $v = trim(str_replace("\r", '', (string) $text));
+        DB::table('case_searches')->where('id', $sid)->update(['message_all' => $v === '' ? null : mb_substr($v, 0, 4000), 'updated_at' => now_str()]);
+    }
+
+    // 雛形に入れる全体メッセージ（空なら ''。あれば後ろに空行）
+    private static function messageBlock(object $s): string
+    {
+        $v = trim((string) ($s->message_all ?? ''));
+        return $v === '' ? '' : $v."\n\n";
+    }
+
     // 「エンジニアに確認」に足す。改行だけで区切る（文の中の「、」では割らない）。技術マスタには通さない
     private static function addConfirm(array $cond, ?string $text): array
     {
@@ -645,6 +660,7 @@ class CaseSearch
     {
         $l = self::caseLines($u, $c, $s);
         $text = "{呼び名} さん\n\nお疲れさまです。".self::fromName($u)."です。\nあなたに合いそうな案件が届いたので、ご案内します。\n\n"
+            .self::messageBlock($s)
             ."■案件：{$l['title']}\n■案件 ID：{$l['code']}\n■単価：".self::properPrice($u, $c, $s)."\n■開始：{$l['start']}\n■場所・働き方：{$l['place']}\n■必須：{$l['req']}\n"
             .($l['pref'] !== '' ? "■尚可：{$l['pref']}\n" : '')
             ."\n".($l['confirm'] !== '' ? $l['confirm']."\n\n" : '')
@@ -658,6 +674,7 @@ class CaseSearch
     {
         $l = self::caseLines($u, $c, $s);
         return "{宛名} 様\n\nお疲れさまです。".self::fromName($u)."です。\nPARK のグループの案件について、貴社のエンジニアのご紹介をお願いします。\n\n"
+            .self::messageBlock($s)
             ."■案件：{$l['title']}\n■案件 ID：{$l['code']}\n■単価：".($c->price ? man($c->price) : '相談')."\n■開始：{$l['start']}\n■場所・働き方：{$l['place']}\n■必須：{$l['req']}\n"
             .($l['pref'] !== '' ? "■尚可：{$l['pref']}\n" : '')
             ."\n■ご紹介をお願いしたい方（貴社のエンジニア）\n{依頼するエンジニア}\n\n"

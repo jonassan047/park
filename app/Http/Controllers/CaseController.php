@@ -106,7 +106,7 @@ class CaseController extends Controller
         abort_unless(Perms::caseEdit($r->user(), $c), 403);
         if ($why = CaseAi::blocked($c)) return $this->go("/cases/$id#ai", $why, 'bad');
         if (!CaseAi::queue($id, $r->user())) return $this->go("/cases/$id#ai", 'すでに AI が読み直しています。結果が出るまでお待ちください。', 'bad');
-        return $this->go("/cases/$id#ai", 'AI に頼みました。手元の PC の AI が順に作業します（1件 1分ほどかかります）。');
+        return $this->go("/cases/$id#ai", 'AI に読み直しを頼みました。手元の PC の AI が順に作業し、終わると必須・尚可がそのまま入れ替わります（1件 1〜4分ほどかかります）。');
     }
 
     public function show(Request $r, int $id)
@@ -191,7 +191,9 @@ class CaseController extends Controller
         }
         // エンジニアを検索（案内できる人の右の列。募集中だけ）：自分の検索の条件（外した印・足した項目を引き継ぐ）
         if ($data['canMail'] && $c->status === 'open') {
-            $data['cond'] = CaseSearch::conditions($c, DB::table('case_searches')->where('case_id', $id)->where('created_by', $u->id)->first());
+            $mySearch = DB::table('case_searches')->where('case_id', $id)->where('created_by', $u->id)->first();
+            $data['cond'] = CaseSearch::conditions($c, $mySearch);
+            $data['messageAll'] = (string) ($mySearch->message_all ?? ''); // 全体メッセージ（v0.37.0）
         }
 
         if ($u->role === 'admin') {
@@ -229,12 +231,13 @@ class CaseController extends Controller
     private function aiView(object $c): array
     {
         $job = AiJobs::latest('case', (int) $c->id, CaseAi::KIND);
-        $v = ['job' => $job, 'block' => CaseAi::blocked($c), 'cmp' => null, 'auto' => false, 'fixed' => 0, 'same' => false, 'now' => null, 'diff' => null, 'exp' => null, 'confirm' => [], 'stale' => false];
+        $v = ['job' => $job, 'block' => CaseAi::blocked($c), 'cmp' => null, 'auto' => false, 'fixed' => 0, 'same' => false, 'now' => null, 'diff' => null, 'exp' => null, 'confirm' => [], 'stale' => false, 'manual' => false, 'skip' => false];
         if (!$job) return $v;
         $audit = fn (string $action) => DB::table('audit_log')->where('action', $action)->where('detail', 'like', "#{$job->id} %")->exists();
         if ($job->status === 'applied') {
             $cmp = CaseAi::compare($job, $c);
             $v['auto'] = $audit('ai-case-auto');
+            $v['manual'] = $audit('ai-case-manual');
             $v['fixed'] = count(array_filter([...$cmp['req'], ...$cmp['pref']], fn ($x) => $x['mark'] === 'fixed'));
         } elseif ($job->status === 'done') {
             $cmp = CaseAi::compare($job, $c);
@@ -252,6 +255,7 @@ class CaseController extends Controller
             $v['confirm'] = $lines($fin['confirm_items']); // AI の結果を使うと、「エンジニアに確認」もこの内容に置き換わる
         } elseif ($job->status === 'dropped') {
             $v['same'] = $audit('ai-case-same');
+            $v['skip'] = $audit('ai-case-manual-skip');
         }
         return $v;
     }

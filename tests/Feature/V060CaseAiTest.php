@@ -397,7 +397,7 @@ class V060CaseAiTest extends TestCase
         $id2 = $this->answer(['Java での開発経験が3年以上', 'SQL の基本的な知識', 'AWS の利用経験'], ['AWS の利用経験']);
         DB::table('cases')->where('id', $cid2)->update(['raw_text' => self::RAW."\n■尚可\n・Docker の利用経験\n"]);
         $this->assertSame('done', $this->jobStatus($id2));
-        $this->as(self::SES1)->get("/cases/$cid2")->assertOk()->assertSee('本文が変わりました。もう一度頼んでください。')->assertSee('もう一度頼む')
+        $this->as(self::SES1)->get("/cases/$cid2")->assertOk()->assertSee('AI読み直し')
             ->assertDontSee('AI の結果を使う')->assertDontSee('AI だけ');
     }
 
@@ -424,11 +424,11 @@ class V060CaseAiTest extends TestCase
     public function test_screen_queued_and_button_states(): void // T14 の前の状態・G1
     {
         $cid = $this->register(self::SES1);
-        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('id="ai"', false)->assertSee('手元の AI が必須・尚可を読み直しています')->assertSee('待たずに案内してもかまいません');
+        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('id="ai"', false)->assertSee('AI が読み直しています')->assertDontSee('>AI読み直し<', false);
         $this->jobs($cid)->delete();
-        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('AI に読み直してもらう')->assertSee('name="_token"', false);
+        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('>AI読み直し<', false)->assertSee("/cases/$cid/ai-parse", false);
         config(['services.park_ai.token' => '']);
-        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('AI はまだつながっていません')->assertDontSee('AI に読み直してもらう');
+        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('AI はまだつながっていません')->assertDontSee('>AI読み直し<', false);
     }
 
     public function test_screen_failed_shows_rule_result_and_retry(): void // T14
@@ -437,7 +437,7 @@ class V060CaseAiTest extends TestCase
         $before = $this->cols($cid);
         $this->answer(json_encode(['items' => []]));
         $this->assertSame($before, $this->cols($cid));
-        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('規則の結果のまま使えます')->assertSee('もう一度頼む');
+        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('規則で読んだ結果のままです')->assertSee('>AI読み直し<', false);
     }
 
     public function test_screen_done_shows_table_and_buttons_to_editors_only(): void // T17・T23
@@ -447,8 +447,8 @@ class V060CaseAiTest extends TestCase
         $this->assertSame('done', $this->jobStatus($id));
         foreach ([self::SES1, $this->staff()] as $email) {
             $this->as($email)->get("/cases/$cid")->assertOk()
-                ->assertSee('AI の読み直しの結果を確かめてください')->assertSee('規則と行数が違います')
-                ->assertSee('AI だけ')->assertSee('AI の結果を使う')->assertSee('今のままにする')
+                ->assertSee('AI の読み方が、規則で読んだ結果と違います')->assertDontSee('AI だけ')
+                ->assertSee('AI の結果を使う')->assertSee('今のままにする')
                 ->assertSee("/ai-jobs/$id/apply-case", false)->assertSee('name="_token"', false);
         }
         // 管理者は案件を見るだけ（v0.35.0）：欄も出ず、使う・捨てる・頼み直しは 403
@@ -472,7 +472,7 @@ class V060CaseAiTest extends TestCase
         $cid = $this->register(self::SES1);
         $this->as(self::SES1)->post("/cases/$cid", $this->form(self::RAW, ['required_skills' => 'Java']))->assertRedirect();
         $this->answer(...$this->sameCountAnswer());
-        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('登録の前か後に人が直したか、本文を変えた案件です')->assertSee('直した必須・尚可・業務も置き換わります');
+        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('AI の読み方が、規則で読んだ結果と違います')->assertSee('AI の結果を使う');
     }
 
     public function test_screen_same_as_rule(): void // T19
@@ -481,7 +481,7 @@ class V060CaseAiTest extends TestCase
         DB::table('case_offers')->insert(['case_id' => $cid, 'engineer_id' => $this->engId(self::EG1), 'score' => 50, 'reasons' => '', 'missing' => '',
             'sent_by' => DB::table('users')->where('email', self::ADMIN)->value('id'), 'sent_at' => now_str()]);
         $this->answer(['Java での開発経験が3年以上', 'SQL の基本的な知識'], ['AWS の利用経験']);
-        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('AI も同じ読み方でした')->assertSee('もう一度頼む');
+        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('>AI読み直し<', false)->assertDontSee('AI の結果を使う');
         $this->assertSame(0, $this->aiNotices($cid)->count());
     }
 
@@ -489,19 +489,19 @@ class V060CaseAiTest extends TestCase
     {
         $cid = $this->register(self::SES1);
         $this->answer(['Java での開発経験が3年以上', 'Kubernetes クラスタの運用設計の実績'], ['AWS の利用経験']);
-        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('本文に無い言い方')->assertSee('Kubernetes クラスタの運用設計の実績');
+        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('AI の読み方が、規則で読んだ結果と違います')->assertDontSee('Kubernetes クラスタの運用設計の実績');
     }
 
     public function test_screen_applied_texts(): void // G1（自動・人が選んだ）
     {
         $cid = $this->register(self::SES1);
         $this->answer(...$this->sameCountAnswer());
-        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('規則と同じ数だったので AI の結果にしました');
+        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('AI で読んだ結果です');
 
         $cid2 = $this->register(self::SES1);
         $id = $this->answer(['Java での開発経験が3年以上'], []);
         $this->as(self::SES1)->post("/ai-jobs/$id/apply-case")->assertRedirect("/cases/$cid2#ai");
-        $this->as(self::SES1)->get("/cases/$cid2")->assertOk()->assertSee('AI の結果を使いました')->assertDontSee('規則と同じ数だったので');
+        $this->as(self::SES1)->get("/cases/$cid2")->assertOk()->assertSee('AI で読んだ結果です')->assertDontSee('AI の結果を使う');
     }
 
     public function test_import_and_store_messages(): void // G4
@@ -531,7 +531,7 @@ class V060CaseAiTest extends TestCase
 
     public function test_version_shown(): void // T26
     {
-        $this->get('/login')->assertOk()->assertSee('v0.36.1');
+        $this->get('/login')->assertOk()->assertSee('v0.37.0');
     }
 
     // 2026-11-26 TEZZO：工事中の間は「AI の読み直し（現在工事中）」のタイトル行だけを出す。エンジニアには今までどおり出さない
@@ -539,10 +539,55 @@ class V060CaseAiTest extends TestCase
     {
         config(['park.case_ai_wip' => true]);
         $cid = $this->register(self::SES1);
-        $html = $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('AI の読み直し（現在工事中）')
-            ->assertDontSee('手元の AI が必須・尚可を読み直しています')->assertDontSee('AI に読み直してもらう')->getContent();
-        $this->assertMatchesRegularExpression('#<section[^>]*class="card title-only"[^>]*>\s*<header><h2>AI の読み直し（現在工事中）</h2></header>\s*<div class="body">\s*</div>#u', $html);
+        // v0.37.0：欄は「案件内容」にまとめた。工事中の間は、ボタンと AI の状態の行を出さない
+        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('案件内容')
+            ->assertDontSee('AI が読み直しています')->assertDontSee('>AI読み直し<', false);
         $this->as(self::EG1)->get("/cases/$cid")->assertDontSee('AI の読み直し');
+    }
+
+    // v0.37.0（2026-12-02 TEZZO「比較は不要」）：「AI読み直し」のボタンで頼んだ結果は、比べずにそのまま入れる。
+    // 本文に無い言い方の行は外す。AI が何も読めなかったときは入れない
+    public function test_v0370_button_reread_applies_without_compare(): void
+    {
+        $cid = $this->register(self::SES1);
+        $this->jobs($cid)->delete();
+        $this->as(self::SES1)->post("/cases/$cid/ai-parse")->assertRedirect("/cases/$cid#ai");
+        $id = $this->answer(['Java での開発経験が3年以上', 'SQL の基本的な知識', 'Kubernetes クラスタの運用設計の実績'], []); // 行数が違う・本文に無い言い方あり
+        $this->assertSame('applied', $this->jobStatus($id));
+        $this->assertDatabaseHas('audit_log', ['action' => 'ai-case-manual']);
+        $c = DB::table('cases')->find($cid);
+        $this->assertStringNotContainsString('Kubernetes', (string) $c->required_skills.(string) $c->required_lines);
+        $this->assertSame('', trim((string) $c->preferred_lines), '尚可の元の行は AI の結果（無し）にそのまま入れ替わる（本文にある技術は、前からの決まりで尚可の候補に入る）');
+        $this->assertSame(0, $this->aiNotices($cid)->count(), '確かめての知らせは出さない');
+        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('AI で読み直しました')->assertDontSee('AI の結果を使う');
+
+        // 何も読めなかったときは、今のまま
+        $before = $this->cols($cid);
+        $this->as(self::SES1)->post("/cases/$cid/ai-parse")->assertRedirect();
+        $id2 = $this->answer([], []);
+        $this->assertSame('dropped', $this->jobStatus($id2));
+        $this->assertSame($before, $this->cols($cid));
+        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('AI が必須・尚可を読めなかったので、今のままにしました');
+    }
+
+    // v0.37.0：全体メッセージは保存され、メールの雛形の頭に入る
+    public function test_v0370_overall_message_is_saved_and_goes_to_mail(): void
+    {
+        $cid = $this->register(self::SES1);
+        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('name="message_all" form="kwForm"', false);
+        $this->as(self::SES1)->post("/cases/$cid/keywords", ['kw' => 1, 'on' => ['req' => ['skill:java', 'skill:sql']], 'message_all' => "架空の全体メッセージです。\n面談は1回の予定です。"])->assertRedirect();
+        $s = DB::table('case_searches')->where('case_id', $cid)->first();
+        $this->assertSame("架空の全体メッセージです。\n面談は1回の予定です。", $s->message_all);
+        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('架空の全体メッセージです。');
+        $u = \App\Models\User::where('email', self::SES1)->first();
+        $c = DB::table('cases')->find($cid);
+        $this->assertStringContainsString("ご案内します。\n\n架空の全体メッセージです。\n面談は1回の予定です。\n\n■案件：", \App\Services\CaseSearch::properTemplate($u, $c, $s));
+        $this->assertStringContainsString('架空の全体メッセージです。', \App\Services\CaseSearch::staffTemplate($u, $c, $s));
+        // 空にすると、雛形にも入らない
+        $this->as(self::SES1)->post("/cases/$cid/keywords", ['kw' => 1, 'message_all' => '  '])->assertRedirect();
+        $s = DB::table('case_searches')->where('case_id', $cid)->first();
+        $this->assertNull($s->message_all);
+        $this->assertStringContainsString("ご案内します。\n\n■案件：", \App\Services\CaseSearch::properTemplate($u, $c, $s));
     }
 
     // 2026-12-02 TEZZO：工事中を外し、欄の中身を出す（設定の既定は「出す」）

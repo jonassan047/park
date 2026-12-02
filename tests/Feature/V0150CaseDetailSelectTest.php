@@ -139,11 +139,12 @@ class V0150CaseDetailSelectTest extends TestCase
         $cid = $this->mkCase();
         foreach ([self::SES1, self::STAFF] as $who) {
             $r = $this->as($who)->get("/cases/$cid")->assertOk();
-            $r->assertSee('メール本文')->assertSee('架空のメール本文ABC')->assertSee('案件票（読み取った項目）')->assertDontSee('案内済メール')->assertDontSee('プロバイダーへの返信')->assertDontSee('この案件への応募') // 送る前・返信前・応募前は出さない
-                ->assertSee('AI の読み直し')->assertSee('エンジニアを検索')->assertSee('id="keywords"', false)->assertSee('エンジニアを検索')
+            $r->assertSee('エンジニア情報絞込み')->assertSee('全体メッセージ')->assertSee('案件内容')->assertSee('架空のメール本文ABC')->assertSee('案件票（読み取った項目）')->assertDontSee('案内済メール')->assertDontSee('プロバイダーへの返信')->assertDontSee('この案件への応募') // 送る前・返信前・応募前は出さない
+                ->assertSee('必須項目決定')->assertSee('尚可・エンジニア確認項目')->assertSee('エンジニアを検索')->assertSee('id="keywords"', false)->assertSee('エンジニアを検索')
                 ->assertSee('エンジニアに確認')->assertSee('稼働開始はいつからですか')->assertSee('追加');
             $html = $r->getContent();
-            $this->assertLessThan(strpos($html, 'エンジニアを検索'), strpos($html, 'AI の読み直し'), 'AI がキーワードより上');
+            $this->assertLessThan(strpos($html, '案件内容'), strpos($html, '全体メッセージ'), '全体メッセージが案件内容より上');
+            $this->assertLessThan(strpos($html, '尚可・エンジニア確認項目'), strpos($html, '必須項目決定'), '必須が尚可より上');
             $this->assertStringNotContainsString('エンジニアとの相性', $html); // A8
             $this->assertSame(5, preg_match_all(self::CHECKED, $html), '既定は全部オン（必須2・尚可1・確認2）');
             $this->assertStringContainsString('name="kw"', $html);

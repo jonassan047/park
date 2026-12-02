@@ -121,11 +121,11 @@ class V060ExtraTest extends TestCase
         $this->as(self::SES2)->post("/cases/$cid/ai-parse")->assertForbidden();
         $this->as(self::EG1)->post("/cases/$cid/ai-parse")->assertForbidden();
         $this->assertSame(0, $this->jobs($cid)->count());
-        $this->as($this->staff())->get("/cases/$cid")->assertOk()->assertSee('id="ai"', false)->assertSee('AI に読み直してもらう');
+        $this->as($this->staff())->get("/cases/$cid")->assertOk()->assertSee('id="ai"', false)->assertSee('AI読み直し');
         $r = $this->as(self::SES2)->get("/cases/$cid");
-        if ($r->status() === 200) $r->assertDontSee('id="ai"', false)->assertDontSee('AI に読み直してもらう');
+        if ($r->status() === 200) $r->assertDontSee('id="ai"', false)->assertDontSee('AI読み直し');
         $r = $this->as(self::EG1)->get("/cases/$cid");
-        if ($r->status() === 200) $r->assertDontSee('id="ai"', false)->assertDontSee('AI に読み直してもらう');
+        if ($r->status() === 200) $r->assertDontSee('id="ai"', false)->assertDontSee('AI読み直し');
     }
 
     public function test_staff_can_keep_and_other_company_cannot_drop(): void

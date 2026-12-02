@@ -67,6 +67,7 @@ TXT;
             'rule' => CaseParser::ruleLines($raw),
             'base' => $snap,
             'edited' => $snap !== self::ruleSnapshot($raw),
+            'manual' => !$replace, // 「AI読み直し」のボタンで頼んだ（v0.37.0：結果は比べずにそのまま入れる）
         ], $actor);
     }
 
@@ -230,7 +231,19 @@ TXT;
         $cmp = self::compare($j, $c);
         if ($cmp['stale']) { $set('dropped'); N::audit($by, 'ai-case-stale', "#$jobId {$c->title}"); return; }
         if ($cmp['auto']) { self::apply($c, $cmp); $set('applied'); N::audit($by, 'ai-case-auto', "#$jobId {$c->title}"); return; }
+        // ボタンで頼んだ読み直しは、比べずにそのまま入れる（2026-12-02 TEZZO「比較は不要」）。
+        // 入れないのは、AI が何も読めなかったとき・募集を終えた案件だけ。本文に無い言い方（AI の作文）の行は外して入れる
+        if (!empty(json_decode((string) $j->input, true)['manual'])) {
+            if (in_array('empty', $cmp['reasons'], true) || in_array('closed', $cmp['reasons'], true)) { $set('dropped'); N::audit($by, 'ai-case-manual-skip', "#$jobId {$c->title}"); return; }
+            $keep = fn (array $rows) => array_values(array_filter($rows, fn ($x) => $x['mark'] !== 'missing'));
+            $cmp['req'] = $keep($cmp['req']);
+            $cmp['pref'] = $keep($cmp['pref']);
+            self::apply($c, $cmp, true);
+            $set('applied');
+            N::audit($by, 'ai-case-manual', "#$jobId {$c->title}");
+            return;
+        }
         if ($cmp['sameAsRule']) { $set('dropped'); N::audit($by, 'ai-case-same', "#$jobId {$c->title}"); return; }
-        if ($by) N::notify($by, 'AI の読み直しの結果を確かめてください：'.$c->title, '規則で読んだ結果と違うところがあるか、自動では入れられない案件です。案件の画面の「AI の読み直し」で、AI の結果を使うか選んでください。', "/cases/{$c->id}#ai", false, 'ai', json_decode($j->input, true)['actor_role'] ?? null);
+        if ($by) N::notify($by, 'AI の読み直しの結果を確かめてください：'.$c->title, '規則で読んだ結果と違うところがあるか、自動では入れられない案件です。案件の画面の「案件内容」の欄で、AI の結果を使うか選んでください。', "/cases/{$c->id}#ai", false, 'ai', json_decode($j->input, true)['actor_role'] ?? null);
     }
 }
