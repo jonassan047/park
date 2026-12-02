@@ -145,3 +145,12 @@ document.querySelectorAll('details[data-remember]').forEach(function (d) {
   try { if (localStorage.getItem(key) === 'closed') d.open = false; } catch (e) {}
   d.addEventListener('toggle', function () { try { localStorage.setItem(key, d.open ? 'open' : 'closed'); } catch (e) {} });
 });
+
+// 一覧の絞り込み欄（GET の .filters）：プルダウンを選んだら、すぐ絞り込む（案件一覧の「受注SES」と同じ動き。2026-12-02）。
+// 検索の文字は、これまでどおり「絞り込む」ボタンか Enter で送る
+document.addEventListener('change', function (ev) {
+  var t = ev.target;
+  if (!t.matches || !t.matches('form.filters select')) return;
+  var f = t.form;
+  if (f && (f.getAttribute('method') || 'get').toLowerCase() === 'get') f.submit();
+});
