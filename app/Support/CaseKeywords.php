@@ -9,8 +9,22 @@ use Illuminate\Support\Facades\Schema;
 // 案件の必須・尚可の文から、技術マスタの言葉（キーワード）を拾う（v0.14.0。拾い出しの正本）。
 // 取り込み・保存・AI の結果の差し替え・既存案件の読み直しは、どれもここを通る。
 // マスタの言葉にも業務の項目にも当たらない文は、「エンジニアに確認」にする。
+// v0.38.2：“どちらか”の書き方（「MySQL / PostgreSQL」「Java または Python」など）は1項目（OR_SEP でつなぐ）。
 class CaseKeywords
 {
+    // どちらか項目のつなぎ（「MySQL または PostgreSQL」）
+    const OR_SEP = ' または ';
+    // 拾った技術どうしの間がこの言葉だけなら、いつでも“どちらか”の書き方として1項目にまとめる（前後の空白は可）
+    const OR_GAP_WORD = '/^[\s　]*(?:or|または|もしくは|あるいは|ないし|か)[\s　]*$/u';
+    // 間が「/」「／」だけのとき。求人票の「Java/Spring Boot」「HTML/CSS」は「両方」の意味が多いので、
+    // その連なりの直後に“どちらか”の手がかり（OR_HINT）があるときだけ1項目にまとめる（v0.38.2：/ は手がかりがあるときだけ）
+    const OR_GAP_SLASH = '/^[\s　]*[\/／][\s　]*$/u';
+    // “どちらか”の手がかり（「MySQL / PostgreSQL等」「… のいずれか」など）。
+    // 「等」は、直前が漢字（同等・高等・平等・対等など）のときと、直後が「級」のときは手がかりにしない
+    const OR_HINT = '/(?<!\p{Han})等(?!級)|など|いずれか|どれか|どちらか|のいずれ|\bany\b/iu';
+    // 「/」の連なりの直後の部分の終わり（この文字の手前まで。無ければ行末まで）
+    const OR_HINT_END = '/[、，,。（(）)]/u';
+
     // 文章の中からは拾わない言葉（普通の言葉と区別がつかない短い別名）。行そのものがこの言葉なら、拾う
     const NO_PICK = ['IT', 'ST', 'EM', 'PO', 'カード', 'キャリア', '株式', 'ガス', '電力', '予約', '製造', '運用', '保守', '監視', 'レビュー', 'リーダー', 'リーダ',
         'パッケージ', '公共', '行政', '交通', '広告', '宿泊', '観光', '賃貸', '受託', '基幹', '流通', '折衝', '配送', '倉庫',
@@ -72,7 +86,7 @@ class CaseKeywords
             $out['skills'] = [$t[1]];
             return $out;
         }
-        $out['skills'] = self::pick($line);
+        $out['skills'] = self::group($line);
         $out['exp'] = CaseExp::detectLine($line);
         // 何も拾えず、空白の無い英数字1語なら、新しい技術名として足してよい（保存のときに足す）
         if (!$out['skills'] && !$out['exp'] && self::isNewWord($line)) {
@@ -88,10 +102,58 @@ class CaseKeywords
         return preg_match('/^[A-Za-z0-9.+#_\-]{2,30}$/', $s) === 1 && preg_match('/[A-Za-z]/', $s) === 1;
     }
 
-    // 文章の中から、マスタの言葉を左から最長一致で拾う（見つけた順の正式な名前）
-    private static function pick(string $line): array
+    // どちらか項目（「MySQL または PostgreSQL」）を中の名前に開く。ふつうの項目は、そのまま1つ
+    public static function alternatives(string $item): array
     {
-        return array_values(array_unique(array_column(self::scan($line), 0)));
+        $parts = array_values(array_filter(preg_split('/\s*または\s*/u', $item), fn ($p) => $p !== ''));
+        return count($parts) >= 2 ? $parts : [$item];
+    }
+
+    // 文章の中から、マスタの言葉を左から最長一致で拾う（見つけた順の正式な名前）。
+    // 間が“どちらか”の区切りだけの語どうしは、1項目にまとめる（v0.38.2）。
+    // 「または」「or」などはいつでも。「/」「／」は、その連なりの直後に手がかり（OR_HINT）があるときだけ
+    private static function group(string $line): array
+    {
+        $text = mb_strtolower(mb_convert_kana($line, 'as')); // scan と同じ形の文（位置を合わせる）
+        $found = self::scan($line);
+        $n = count($found);
+        // 語と語の間が何か（$kind[$i]：$i 番目の語の手前。'word' 明示の区切り／'slash' 「/」だけ／null それ以外）
+        $kind = [];
+        for ($i = 1; $i < $n; $i++) {
+            $gap = mb_substr($text, $found[$i - 1][2], $found[$i][1] - $found[$i - 1][2]);
+            $kind[$i] = preg_match(self::OR_GAP_WORD, $gap) ? 'word' : (preg_match(self::OR_GAP_SLASH, $gap) ? 'slash' : null);
+        }
+        // 「/」でつながった連なりごとに、直後に手がかりがあるかを見る
+        $slashOr = [];
+        for ($i = 1; $i < $n; ) {
+            if ($kind[$i] !== 'slash') { $i++; continue; }
+            $j = $i;
+            while ($j + 1 < $n && $kind[$j + 1] === 'slash') $j++;
+            $hint = self::hintAfter($text, $found[$j][2]);
+            for ($k = $i; $k <= $j; $k++) $slashOr[$k] = $hint;
+            $i = $j + 1;
+        }
+        $groups = [];
+        foreach ($found as $i => [$name]) {
+            $isOr = $i > 0 && ($kind[$i] === 'word' || ($kind[$i] === 'slash' && $slashOr[$i]));
+            if ($isOr) {
+                $last = count($groups) - 1;
+                if (!in_array($name, $groups[$last], true)) $groups[$last][] = $name;
+            } else {
+                $groups[] = [$name];
+            }
+        }
+        $out = array_map(fn ($g) => implode(self::OR_SEP, $g), $groups);
+        return array_values(array_unique($out));
+    }
+
+    // 「/」の連なりの最後の語の終わり（$end）から、次の「、」「。」「（」「)」など（OR_HINT_END）か行末までに、手がかりがあるか。
+    // 「等」の直前の文字を見られるよう、語の最後の1字も含めて調べる
+    private static function hintAfter(string $text, int $end): bool
+    {
+        $tail = mb_substr($text, $end);
+        $tail = preg_split(self::OR_HINT_END, $tail, 2)[0];
+        return preg_match(self::OR_HINT, mb_substr($text, $end - 1, 1).$tail) === 1;
     }
 
     // 推薦文の抜き出し用（v0.19.0）：1行から、マスタの言葉を位置つきで拾う。[[正式な名前, 始まり, 終わり]…]（見つけた順）。
@@ -154,7 +216,19 @@ class CaseKeywords
                 if ($r['new']) $new[$r['new']] = true;
             }
         }
-        foreach (array_keys($req) as $s) unset($pref[$s]); // 必須にある名前は、尚可に重ねない
+        // 必須にある名前は、尚可に重ねない。必須のどちらか項目の中の名前も外し、中の名前が同じ尚可のどちらか項目も外す（v0.38.2）
+        $reqNames = [];
+        $reqSets = [];
+        foreach (array_keys($req) as $s) {
+            unset($pref[$s]);
+            $alts = self::alternatives($s);
+            foreach ($alts as $a) $reqNames[$a] = true;
+            if (count($alts) >= 2) $reqSets[] = self::nameSet($alts);
+        }
+        foreach (array_keys($pref) as $s) {
+            $alts = self::alternatives($s);
+            if (count($alts) >= 2 ? in_array(self::nameSet($alts), $reqSets, true) : isset($reqNames[$s])) unset($pref[$s]);
+        }
         $exp = CaseExp::fromLines($reqLines, $prefLines);
         return [
             'required_skills' => array_keys($req), 'preferred_skills' => array_keys($pref),
@@ -164,6 +238,14 @@ class CaseKeywords
         ];
     }
 
+    // どちらか項目の中の名前の集まり（順は問わない。比べる用）
+    private static function nameSet(array $names): array
+    {
+        $n = array_values(array_unique(array_map('norm_skill', $names)));
+        sort($n);
+        return $n;
+    }
+
     // 「、」区切りなどの欄の文字列を項目に分ける（「・」「/」はマスタの名前なら割らない）
     public static function items(?string $s): array
     {
@@ -171,6 +253,8 @@ class CaseKeywords
         foreach (preg_split('/[,、，;；|\n]+/u', (string) $s) as $p) {
             $p = trim($p);
             if ($p === '') continue;
+            // どちらか項目（「MySQL または PostgreSQL」）は、「・」「/」で割らずに1項目（v0.38.2）
+            if (str_contains($p, 'または')) { $out[] = $p; continue; }
             if (SkillCatalog::find($p) || !preg_match('/[・\/／]/u', $p)) { $out[] = $p; continue; }
             // 「・」「/」で割った断片が全部、確認済みのマスタの語のときだけ割る（それ以外は文の一部なので、1項目のまま）
             $parts = array_values(array_filter(array_map('trim', preg_split('/[\/／・]+/u', $p)), fn ($q) => $q !== ''));

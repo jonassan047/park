@@ -192,11 +192,13 @@ class CaseParser
         $prefList = $k['preferred_skills'];
         // 本文全体から、技術マスタにある技術を探す。必須に無いものは「尚可」の候補にする（管理者が登録の前に確かめる）
         $detected = \App\Support\SkillCatalog::detect($text);
-        $reqN = array_map('norm_skill', $reqList);
+        // どちらか項目（「MySQL または PostgreSQL」）は中の名前に開いて比べる（中の技術を尚可に足さない。v0.38.2）
+        $open = fn (array $list) => array_map('norm_skill', array_merge([], ...array_map([\App\Support\CaseKeywords::class, 'alternatives'], $list)));
+        $reqN = $open($reqList);
         $extra = array_values(array_filter($detected, fn ($t) => !in_array(norm_skill($t), $reqN, true)));
         if (!$reqList && $detected) $reqList = $detected;
         elseif ($extra) {
-            $listN = array_map('norm_skill', $prefList);
+            $listN = $open($prefList);
             foreach ($extra as $t) if (!in_array(norm_skill($t), $listN, true)) $prefList[] = $t;
         }
         return [

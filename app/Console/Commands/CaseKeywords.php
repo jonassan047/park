@@ -14,11 +14,13 @@ use Illuminate\Support\Facades\DB;
 // --apply が無いときは、DB に書かずに変わる内容だけを出す。公開版の --apply は TEZZO の了承を取ってから
 class CaseKeywords extends Command
 {
-    protected $signature = 'park:case-keywords {--id= : 案件の id（行があっても、この1件を作り直す）} {--apply : 書き換える（付けないときは、変わる内容を出すだけ）}';
+    protected $signature = 'park:case-keywords {--id= : 案件の id（行があっても、この1件を作り直す）} {--apply : 書き換える（付けないときは、変わる内容を出すだけ）}'
+        .' {--or : 元の行に“どちらか”があり、列で別々になっている案件だけを1項目にまとめる}';
     protected $description = '今までの案件の必須・尚可を、技術マスタの名前だけにして、拾えない文を「エンジニアに確認」へ移す（--apply を付けたときだけ書き換える）';
 
     public function handle(): int
     {
+        if ($this->option('or')) return $this->handleOr();
         $apply = (bool) $this->option('apply');
         $q = DB::table('cases')->orderBy('id');
         if ($this->option('id')) $q->where('id', (int) $this->option('id'));
@@ -55,5 +57,109 @@ class CaseKeywords extends Command
             N::toAdmins('案件の読み直しで、新しい技術を技術マスタに追加しました', 'マスタに無い技術がありました：'.implode('、', array_unique($newWords))."\n分類（言語・フレームワーク・DB など）と別名を確かめてください。", '/admin/skills', false);
         }
         return 0;
+    }
+
+    // --or（v0.38.2）：元の行（required_lines・preferred_lines）に“どちらか”の書き方があり、列では別々の項目になっている案件を、
+    // 1項目（「MySQL または PostgreSQL」）にまとめる。列（required_skills・preferred_skills）だけを変え、マスタには足さない。
+    // 必須・尚可は側ごとに見る。中の名前が本当に列から欠けている（手で消された）側だけ、人が直したものとみなして飛ばす。
+    // 尚可の側では、必須の列（書き換えの前後）にある名前は欠けていてよい（前の split が、必須にある名前を尚可から外していたため）
+    private function handleOr(): int
+    {
+        $apply = (bool) $this->option('apply');
+        $q = DB::table('cases')->orderBy('id');
+        if ($this->option('id')) $q->where('id', (int) $this->option('id'));
+        $noLines = 0; $targets = [];
+        foreach ($q->get() as $c) {
+            if ($c->required_lines === null && $c->preferred_lines === null) { $noLines++; continue; }
+            $label = ($c->code ?: '-').'（#'.$c->id.'）';
+            $new = []; $skippedSides = []; $reqNames = [];
+            foreach (['required_skills' => ['required_lines', '必須'], 'preferred_skills' => ['preferred_lines', '尚可']] as $col => [$linesCol, $sideName]) {
+                $before = Keywords::items($c->$col);
+                $r = $this->mergeOr((string) $c->$linesCol, $before, $col === 'preferred_skills' ? $reqNames : []);
+                if ($r === null) { $skippedSides[] = $sideName; $r = $before; } // この側だけ飛ばし、もう片側は書き換える
+                $new[$col] = $r === $before ? $c->$col : ($r ? implode('、', $r) : null); // 変わらない側は元のまま
+                if ($col === 'required_skills') {
+                    // 必須の列の名前（書き換えの前後とも。どちらか項目は中の名前に開く）
+                    foreach (array_merge($before, $r) as $it) foreach (Keywords::alternatives($it) as $a) $reqNames[norm_skill($a)] = true;
+                }
+            }
+            if ($skippedSides) $this->line($label.'　手で直されているので飛ばしました（'.implode('・', $skippedSides).'）');
+            if ($new['required_skills'] === $c->required_skills && $new['preferred_skills'] === $c->preferred_skills) continue;
+            $targets[] = $c->code ?: '#'.$c->id;
+            $this->line($label);
+            $this->line('  必須：'.($c->required_skills ?: '—').' → '.($new['required_skills'] ?: '—'));
+            $this->line('  尚可：'.($c->preferred_skills ?: '—').' → '.($new['preferred_skills'] ?: '—'));
+            if (!$apply) continue;
+            DB::table('cases')->where('id', $c->id)->update($new + ['updated_at' => now_str()]);
+            N::audit(null, 'case-keywords-or', (string) ($c->code ?: $c->id));
+        }
+        if ($noLines) $this->line("元の行が無いので対象外：{$noLines} 件");
+        $this->info('対象 '.count($targets).' 件'.($targets ? '：'.implode('、', $targets) : '').'。'.($apply ? '書き換えました。' : '書き換えていません（--apply を付けると書き換えます）。'));
+        return 0;
+    }
+
+    // 1つの側（必須か尚可）：元の行から拾ったどちらか項目を、列の項目に入れる。
+    // $allowed：欠けていてよい名前（norm_skill => true。尚可の側では必須の列の名前）。
+    // 同じ側で先のどちらか項目に使った名前も、欠けていてよい（「MySQL / PostgreSQL」と「MySQL / Oracle」）。
+    // 元の行で単独の項目として拾われた名前（「MySQL / PostgreSQL等」と別の行の「MySQL」）は、列に残す（新しい split と同じ）。
+    // 戻り値：新しい項目の並び（変わらなければ元のまま）。それ以外の名前が列に欠けていれば null（手で消されたので飛ばす）
+    private function mergeOr(string $lines, array $items, array $allowed = []): ?array
+    {
+        $lineList = preg_split('/\R/u', $lines);
+        // 単独の項目として拾われた名前（norm_skill => true）
+        $singles = [];
+        foreach ($lineList as $l) {
+            foreach (Keywords::line($l)['skills'] as $s) {
+                if (count(Keywords::alternatives($s)) === 1) $singles[norm_skill($s)] = true;
+            }
+        }
+        $used = [];
+        foreach ($lineList as $l) {
+            foreach (Keywords::line($l)['skills'] as $or) {
+                $alts = Keywords::alternatives($or);
+                if (count($alts) < 2) continue;
+                $keys = array_map('norm_skill', $alts);
+                if ($this->hasOrItem($items, $keys)) { foreach ($keys as $k) $used[$k] = true; continue; } // もうまとまっている（順は問わない）
+                $pos = [];
+                $drop = [];
+                foreach ($keys as $k) {
+                    $found = null;
+                    foreach ($items as $i => $it) if (norm_skill($it) === $k) { $found = $i; break; }
+                    if ($found !== null) {
+                        $pos[] = $found;
+                        if (!isset($singles[$k])) $drop[$found] = true; // 単独でも書かれた名前は消さない
+                        continue;
+                    }
+                    if (isset($allowed[$k]) || isset($used[$k])) continue; // 外したわけがわかる名前
+                    return null;
+                }
+                foreach ($keys as $k) $used[$k] = true;
+                if (!$pos) continue; // 中の名前がどれも列に無い（必須などにある）ときは足さない
+                // 最初の名前の位置にどちらか項目を入れ、残す名前はその後ろに続ける
+                $first = min($pos);
+                $next = [];
+                foreach ($items as $i => $it) {
+                    if ($i === $first) $next[] = $or;
+                    if (!isset($drop[$i])) $next[] = $it;
+                }
+                $items = $next;
+            }
+        }
+        return $items;
+    }
+
+    // 列に、中の名前の集まりが同じどちらか項目があるか（「PostgreSQL または MySQL」と「MySQL / PostgreSQL等」は同じ）
+    private function hasOrItem(array $items, array $keys): bool
+    {
+        $want = array_values(array_unique($keys));
+        sort($want);
+        foreach ($items as $it) {
+            $alts = Keywords::alternatives($it);
+            if (count($alts) < 2) continue;
+            $have = array_values(array_unique(array_map('norm_skill', $alts)));
+            sort($have);
+            if ($have === $want) return true;
+        }
+        return false;
     }
 }

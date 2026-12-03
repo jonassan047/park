@@ -444,7 +444,8 @@ class EngineerController extends Controller
         if ($c && !Perms::caseView($r->user(), $c)) $c = null;
         $display = SkillChecks::forDisplay($id); // 詳細・Excel と同じ表から、節ごとに出す
         $projects = DB::table('engineer_projects')->where('engineer_id', $id)->orderByDesc('period_from')->get()->all();
-        $want = $c ? array_map('norm_skill', array_merge(skill_items($c->required_skills), skill_items($c->preferred_skills))) : [];
+        // どちらか項目（「MySQL または PostgreSQL」）は、中の名前に開く（v0.38.2）
+        $want = $c ? array_map('norm_skill', array_merge([], ...array_map([\App\Support\CaseKeywords::class, 'alternatives'], array_merge(skill_items($c->required_skills), skill_items($c->preferred_skills))))) : [];
         $isHit = function ($t) use ($want) {
             $n = norm_skill($t);
             foreach ($want as $w) if ($w === $n || (mb_strlen($w) >= 3 && mb_strlen($n) >= 3 && loose_match($n, $w))) return true;

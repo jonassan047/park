@@ -56,6 +56,15 @@ class CaseSearch
     public static function key(array $it): string
     {
         if ($it['kind'] === 'text') return 'text:'.trim((string) $it['name']); // エンジニアに確認の文は、そのままの文で見分ける
+        if ($it['kind'] === 'skill') {
+            // どちらか項目は、中の名前を並べ替えてつなぐ（書いた順・表記が違っても同じ鍵。v0.38.2）
+            $alts = \App\Support\CaseKeywords::alternatives((string) $it['name']);
+            if (count($alts) >= 2) {
+                $n = array_values(array_unique(array_map('norm_skill', $alts)));
+                sort($n);
+                return 'skill:'.implode('|', $n);
+            }
+        }
         return $it['kind'].':'.($it['kind'] === 'skill' ? norm_skill($it['name']) : $it['name']);
     }
 
@@ -78,7 +87,7 @@ class CaseSearch
             }));
             $off = [];
             foreach ($prev[$side] ?? [] as $p) if (($p['src'] ?? '') === 'case' && empty($p['on'])) $off[self::key($p)] = true;
-            foreach ($items as &$it) if (isset($off[self::key($it)])) $it['on'] = false;
+            foreach ($items as &$it) if (isset($off[self::key($it)]) || self::allOff($it, $off)) $it['on'] = false;
             unset($it);
             $have = [];
             foreach ($items as $it) $have[self::key($it)] = true;
@@ -91,6 +100,16 @@ class CaseSearch
         }
         $out['confirm'] = self::confirmConditions($c, $prev['confirm'] ?? []);
         return $out;
+    }
+
+    // どちらか項目で、前の検索で中の技術が全部外してあったか（1つでも外していなければ、オンのまま。v0.38.2）
+    private static function allOff(array $it, array $off): bool
+    {
+        if ($it['kind'] !== 'skill') return false;
+        $alts = \App\Support\CaseKeywords::alternatives((string) $it['name']);
+        if (count($alts) < 2) return false;
+        foreach ($alts as $a) if (!isset($off[self::key(['name' => $a, 'kind' => 'skill'])])) return false;
+        return true;
     }
 
     // 「エンジニアに確認」の項目：案件の確認事項の行（空行は捨て、同じ文は1つ）→ 前の検索で足した文。外した印は引き継ぐ
@@ -118,10 +137,28 @@ class CaseSearch
     }
 
     // 技術は、マスタにあれば正式な名前に。無い言葉はそのまま（マスタには足さない）
+    // どちらか項目（「MySQL または PostgreSQL」）は、中をそれぞれ正式な名前にしてつなぎ直す（v0.38.2）
     private static function skillName(string $w): string
     {
+        $alts = \App\Support\CaseKeywords::alternatives($w);
+        if (count($alts) >= 2) {
+            return implode(\App\Support\CaseKeywords::OR_SEP, array_values(array_unique(array_map(fn ($a) => self::skillName($a), $alts))));
+        }
         $t = SkillCatalog::find($w);
         return $t ? (string) $t[1] : $w;
+    }
+
+    // 手で足した言葉の技術の名前（1つ以上）。マスタの語でなく、1行に“どちらか”の書き方（「MySQL または PostgreSQL」）だけがあれば、その1項目にする（v0.38.2）。
+    // 「MySQL/PostgreSQL」のように手がかりの無い「/」は、案件の欄と同じく別々の項目にする（v0.38.2：/ は手がかりがあるときだけ）
+    private static function addedSkillNames(string $w): array
+    {
+        if (!SkillCatalog::find($w)) {
+            $skills = \App\Support\CaseKeywords::line($w)['skills'];
+            if (count($skills) === 1 && count(\App\Support\CaseKeywords::alternatives($skills[0])) >= 2) return [$skills[0]];
+            $parts = \App\Support\CaseKeywords::items($w);
+            if (count($parts) >= 2) return array_values(array_unique(array_map(fn ($p) => self::skillName($p), $parts)));
+        }
+        return [self::skillName($w)];
     }
 
     // 手で足した項目（「、」や改行で区切って複数）を、$side（req・pref）に足す。重なる項目は足さず、外してあれば戻す
@@ -134,13 +171,16 @@ class CaseSearch
             $w = trim(mb_substr(trim($w), 0, self::MAX_ITEM_LEN));
             if ($w === '') continue;
             if (++$n > self::MAX_ADD) break;
-            $it = isset($exps[$w]) ? ['name' => $w, 'kind' => 'exp', 'src' => 'added', 'on' => true] : ['name' => self::skillName($w), 'kind' => 'skill', 'src' => 'added', 'on' => true];
-            $found = false;
-            foreach ($cond[$side] as &$cur) {
-                if (self::key($cur) === self::key($it)) { $cur['on'] = true; $found = true; break; }
+            $its = isset($exps[$w]) ? [['name' => $w, 'kind' => 'exp', 'src' => 'added', 'on' => true]]
+                : array_map(fn ($nm) => ['name' => $nm, 'kind' => 'skill', 'src' => 'added', 'on' => true], self::addedSkillNames($w));
+            foreach ($its as $it) {
+                $found = false;
+                foreach ($cond[$side] as &$cur) {
+                    if (self::key($cur) === self::key($it)) { $cur['on'] = true; $found = true; break; }
+                }
+                unset($cur);
+                if (!$found) $cond[$side][] = $it;
             }
-            unset($cur);
-            if (!$found) $cond[$side][] = $it;
         }
         return $cond;
     }

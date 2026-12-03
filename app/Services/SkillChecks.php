@@ -588,8 +588,11 @@ class SkillChecks
     {
         $req = skill_items($c->required_skills);
         $pref = skill_items($c->preferred_skills);
-        $reqKeys = array_map('norm_skill', $req);
-        $prefKeys = array_map('norm_skill', $pref);
+        // どちらか項目（「MySQL または PostgreSQL」）は、中の名前ごとの鍵に開く（印は中のどれかに合う項目。v0.38.2）
+        $open = fn (string $s) => array_map('norm_skill', \App\Support\CaseKeywords::alternatives($s));
+        $reqEach = array_map($open, $req); // 必須の項目ごとの鍵
+        $reqKeys = array_merge([], ...$reqEach);
+        $prefKeys = array_merge([], ...array_map($open, $pref));
         $any = function (array $keys, array $wants) {
             foreach ($wants as $w) {
                 if ($w === '') continue;
@@ -609,7 +612,8 @@ class SkillChecks
             if (self::isOn($state, $id)) array_push($mine, ...$keys);
         }
         $missing = [];
-        foreach ($req as $i => $r) if (!$any($mine, [$reqKeys[$i]])) $missing[] = $r;
+        // 足りない必須：どちらか項目は、中のどれにも本人のチェックが合わないときだけ
+        foreach ($req as $i => $r) if (!$any($mine, $reqEach[$i])) $missing[] = $r;
         // 業務経験・業務領域：案件の必須・尚可の業務に印を付け、本人がチェックしていない必須の業務は足りないものに入れる
         $expReq = CaseExp::split($c->required_exp ?? null);
         $expPref = CaseExp::split($c->preferred_exp ?? null);

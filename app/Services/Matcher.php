@@ -47,6 +47,19 @@ class Matcher
 
     public static function hasSkill(array $idx, string $name): ?array
     {
+        // どちらか項目（「MySQL または PostgreSQL」）は、中のどれか1つに当たれば当たり。
+        // 返すのは当たった中で経験が一番長いもの（同じなら先に書いたもの）（v0.38.2）
+        $alts = \App\Support\CaseKeywords::alternatives($name);
+        if (count($alts) >= 2) {
+            $best = null; $bestLen = -1;
+            foreach ($alts as $a) {
+                $s = self::hasSkill($idx, $a);
+                if (!$s) continue;
+                $len = max((int) ($s['months'] ?? 0), max(0, (int) ($s['rank'] ?? -1)) * 12);
+                if ($len > $bestLen) { $best = $s; $bestLen = $len; }
+            }
+            return $best;
+        }
         $k = norm_skill($name);
         if (isset($idx[$k])) return $idx[$k];
         foreach ($idx as $key => $s) if (self::sameSkill((string) $key, $k)) return $s;

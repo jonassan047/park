@@ -1,3 +1,133 @@
+# PLAN v0.38.2：「MySQL / PostgreSQL」のような“どちらか”の書き方を、必須・尚可の1項目にまとめる
+
+TEZZO の依頼（2026-12-03。原文）「ここは１項目にまとめよう」。きっかけ：案件 CA-000008 の必須「・MySQL / PostgreSQL等のDB経験」（どちらか一方の意味）が、取り込みで MySQL と PostgreSQL の別々の必須2項目になり、必須の数が増えて合格の線が上がっていた。仕様（D1〜D10）は Leo が決定済み。変えないこと。版は v0.38.1 → v0.38.2。計画は park-planner、PLAN.md への書き込みは Leo（planner の席に Edit が無いため）。
+
+- プレーヤー：
+  - **PARK窓口担当者・一般担当者**：取り込み・案件の編集で、“どちらか”の書き方が「MySQL または PostgreSQL」の1項目になる。「エンジニアを検索」の必須の数が減り、どちらかに当たれば○。検索画面の「追加」で「MySQL または PostgreSQL」（「MySQL/PostgreSQL」でも同じ）と書くと1項目。
+  - **管理者**：案件の画面・一覧で必須が「MySQL または PostgreSQL」と出る。技術マスタにこの語は増えない。読み直しのコマンド（D6）は Leo が動かす。
+  - **エンジニア**：案件の画面・案内メール・面談の想定質問・スキルの「合わせる」の印で、どちらか項目が1項目として出て、どちらかの経験があれば足りる。
+- **確認事項（グループ単位の影響）**：CA-000008 などを読み直すと、受注 SES だけでなく「紹介の依頼」を受けた他社の検索・他社のエンジニアの点数も変わる（見える範囲は変えない）。
+- DB の変更なし（migrate なし）。メールの送信なし。データの削除なし（列の書き換えは D6 のコマンドだけ）。テストは架空の名前・`@example.test`。
+
+## 0. 今の形
+
+- `CaseKeywords::line()`：行そのものがマスタの語ならその名前。違えば `pick()`＝`scan()`（小文字・半角の文で `[名前, 始まり, 終わり]`）で別々に返す。`split()` で必須の名前を尚可から外す。`items()` は「、」で割り、「・」「/」で割った断片が全部マスタの語なら割る。
+- `Matcher::hasSkill`：完全一致 → `sameSkill`（3文字以上は部分一致）→「・」「/」の断片。
+- `CaseParser::finishSkills`：本文から `detect` した技術のうち必須に無いものを尚可に足す（今のままだと MySQL・PostgreSQL が尚可に足される）。
+- 取り込み・保存・AI は `finishSkills` → `Workflow::saveCase` → `normalizeCaseSkills` → `keywordColumns`（`items` → `split`）。
+- `park:case-keywords`：今の列を元の行とみなすので、分かれた CA-000008 は戻らない。元の行は `cases.required_lines`・`preferred_lines`。
+- `case_searches.conditions`：検索画面は案件の今の値から作り直し、手で足した項目と外した印だけを `CaseSearch::key` で引き継ぐ。
+- マスタ：「CI/CD」「PL/SQL」は1語。「C/C++」は無い（C は1字なので C++ だけ拾う）。「HTML/CSS」は無い。
+
+## 1. 決定
+
+> **レビュー後の修正（Leo、2026-12-03）**：「/」「／」は、同じ行に手がかり（等・など・いずれか・どれか・どちらか・any）があるときだけ“どちらか”（D1・A3・A4 のとおり）。下の D7・3-1・3-7・3-8・4 に「HTML/CSS は HTML または CSS」「OR_GAP」など古い書き方が残っているが、D1 が優先（実装は OR_GAP_WORD・OR_GAP_SLASH・OR_HINT）。`--or` は側（必須・尚可）ごとに判定する。
+> **再レビュー後の修正（Leo、2026-12-03）**：手がかりは「/」の連なりの直後（最後の語の終わりから次の「、」「，」「,」「。」「（」「(」「)」「）」か行末まで）にあるときだけ効く（D1 の「同じ行に」より優先。実装は OR_HINT_END）。「等」は直前が漢字（同等・高等など）か直後が「級」なら手がかりにしない。`--or` は、元の行で単独の項目として拾われた名前を列に残し、まとまり済みかは中の名前の集まりで（順不同で）見る。
+
+- **D1 まとめる条件**（レビューを受けて Leo が直した）：`line()` で拾った技術どうしの間の文字が“どちらか”の区切りだけ（前後の空白・全角空白は可）なら1項目。区切りは2種。**明示の区切り**（`OR_GAP_WORD`。いつでも“どちらか”）：`or`（大小文字を問わない）・`または`・`もしくは`・`あるいは`・`ないし`・`か`。**`/`・`／`**（`OR_GAP_SLASH`）：同じ行に“どちらか”の手がかり（`OR_HINT`：`等|など|いずれか|どれか|どちらか|のいずれ|any`）があるときだけ“どちらか”。無ければ今までどおり別々（求人票の「Java/Spring Boot」「PHP/Laravel」「React/TypeScript」は「両方」の意味が多いため）。検索画面の「追加」も同じ（「MySQL/PostgreSQL」は2項目、「MySQL または PostgreSQL」は1項目）。3つ以上続けば全部で1項目。「、」「・」「及び」「と」は今までどおり別々。
+- **D2 保存の形**：中の技術をマスタの正式な名前にし、書いた順で `const OR_SEP = ' または ';` でつなぐ。同じ名前は1つにし、1つしか残らなければふつうの項目。
+- **D3 判定**：中のどれか1つに当たれば当たり。返す経験は当たった中で `max(months, rank*12)` が一番大きいもの（同じなら先）。
+- **D4 手入力**：検索画面の「追加」・案件の編集で「MySQL または PostgreSQL」と書けば同じ扱い。
+- **D5 AI**：`finishSkills` → `split` を通るので同じ扱い。
+- **D6 読み直し**：一斉には書き換えない。`park:case-keywords --or` で対象だけを出し、`--apply` のときだけ書き換える。
+- **D7 マスタの1語・慣用**：マスタに1語で載っている書き方（CI/CD・PL/SQL）はその語のまま。「C/C++」は C++ の1項目（今どおり）。「HTML/CSS」は「HTML または CSS」。推薦文の `pickWithPos` は変えない。
+- **D8 重なり**：必須のどちらか項目の中の技術は、尚可のふつうの項目に重ねない（`split` と `finishSkills` の両方）。
+- **D9 検索の外した印**：前の検索で中の技術が全部外してあれば、どちらか項目も外したまま。1つでも外していなければオン。
+- **D10 技術マスタ**：どちらか項目は `new` にせず、`SkillCatalog::ensure` に渡さない。
+
+## 2. 受け入れ条件
+
+| # | 条件 |
+|---|---|
+| A1 | 取り込みで「MySQL / PostgreSQL等のDB経験」→ 必須1項目「MySQL または PostgreSQL」。尚可に MySQL・PostgreSQL が足されない |
+| A2 | 「PHP、Java」→ 2項目。「・PHP」「・Java」の2行も2項目 |
+| A3 | 「Java or Python」「JavaまたはPython」「Java／Pythonのどちらか」「MySQL / PostgreSQL / Oracle のいずれか」→ 1項目。「Java／Python」「Java/Spring Boot」（手がかり無し）→ 2項目 |
+| A4 | 「C/C++の開発経験」→「C++」。「CI/CD」→「CI/CD」。「HTML/CSS」→ HTML・CSS の2項目 |
+| A5 | `items('MySQL または PostgreSQL、Java')` が `['MySQL または PostgreSQL', 'Java']` |
+| A6 | 判定：MySQL だけ・PostgreSQL だけの人はどちらも○。両方ある人は長い方の年数。どちらも無い人は× |
+| A7 | `Matcher::score` でも1項目。合う点に「必須 MySQL または PostgreSQL（…）」 |
+| A8 | 検索の「追加」で「MySQL または PostgreSQL」「MySQL/PostgreSQL」→ 1項目（同じ鍵）。案件の編集で書いて保存 → 列にそのまま |
+| A9 | AI の結果に「MySQL / PostgreSQL等のDB経験」があれば1項目 |
+| A10 | 技術マスタに「MySQL または PostgreSQL」が足されない（取り込み・保存・読み直し・AI） |
+| A11 | `park:case-keywords --or`：対象の案件ID・#id と変わる内容だけを出し、DB を変えない。`--apply` で列だけ書き換え、`audit_log` に `case-keywords-or`。手で直した案件は飛ばしてそう出す |
+| A12 | 検索の条件：MySQL・PostgreSQL を両方外していれば、どちらか項目も外したまま。片方だけならオン。手で足した項目は残る |
+| A13 | エンジニアの「合わせる」：MySQL・PostgreSQL の項目に必須の印。どちらかにチェックがあれば「あなたのスキルに無い必須」に出ない |
+| A14 | マニュアル（ses・ses-steps・admin・admin-steps・engineer）と README に説明がある |
+| A15 | 版が v0.38.2（ログイン画面・`config('park.version')`・V070SearchTest t23 を含むテスト） |
+
+## 3. 作業手順
+
+### 3-1 拾い出し（`app/Support/CaseKeywords.php`）
+1. 定数：`const OR_SEP = ' または ';` と `const OR_GAP = '/^[\s　]*(?:\/|／|or|または|もしくは|あるいは|ないし|か)[\s　]*$/u';`。
+2. `public static function alternatives(string $item): array`：`/\s*または\s*/u` で割り、空を除いて2つ以上ならその配列、違えば `[$item]`。
+3. `line()`：`pick()` を、`scan()` の結果を組にまとめる private `group()` に変える。前の語の終わりから次の語の始まりまでの文字（scan と同じく小文字・半角にした文から `mb_substr`）が `OR_GAP` に合えば同じ組。組の中は重ねずに並べ、2つ以上なら `implode(OR_SEP)`。組どうしの同じものは1つ。行そのものがマスタの語のとき・新しい語のときは変えない。`pickWithPos` は変えない。
+4. `split()`：必須を `alternatives` で開いた名前も、尚可のふつうの項目から外す。中の名前の集まりが同じ尚可のどちらか項目も外す。
+5. `items()`：断片が「または」を含めば、「・」「/」で割らずに1項目。
+6. 頭のコメントに「v0.38.2：“どちらか”の書き方は1項目（OR_SEP でつなぐ）」。
+
+### 3-2 拾った後
+1. `CaseParser::finishSkills`：`$reqN`・`$listN` を、項目を `alternatives` で開いた名前の `norm_skill` で作る（A1・D8）。
+2. `Workflow::keywordColumns`・`normalizeCaseSkills`：変更なし（2回通しても同じ形になることをテストで確かめる）。
+
+### 3-3 技術の名前として使っている所
+
+| 場所 | 扱い |
+|---|---|
+| `Matcher::hasSkill` | **直す**。最初に `alternatives`。2つ以上なら1つずつ `hasSkill` を呼び、当たった中で `max((int)($s['months'] ?? 0), max(0, (int)($s['rank'] ?? -1)) * 12)` が最大のもの（同じなら先）。無ければ null |
+| `Matcher::score`、`CaseSearch` の `judge`・`noteFor`・`body`・`caseLines`・`renderProper` | 変更なし（`hasSkill` 経由） |
+| `CaseSearch::key` | **直す**。skill でどちらか項目なら `'skill:'.implode('|', 中の norm_skill を並べ替えたもの)` |
+| `CaseSearch::conditions` | **直す**（D9） |
+| `CaseSearch::skillName`・`addItems` | **直す**。`skillName`：どちらか項目なら中をマスタの正式名にしてつなぎ直す。`addItems`：マスタの語でも業務でもなく、`CaseKeywords::line($w)['skills']` が1つでそれがどちらか項目なら、その名前を使う |
+| `Qa::projectsUsing` | **直す**。中のどれかに合う経歴 |
+| `SkillChecks::caseMarks` | **直す**。印は中のどれかに合う項目。足りない必須は、中のどれにも本人のチェックが合わないときだけ |
+| `EngineerController::sheet` | **直す**。`$want` を開いた名前で作る |
+| `CaseAi`、`CaseController`、`CaseMail`、`AiJobs`、`ApplyBoard`・`CaseBoard`・`UpperBoard`・`ContractBoard`、画面 | 変更なし（比べる・表示するだけ） |
+| `IntroSkills`（`pickWithPos`） | 変更なし |
+
+最後に `grep -rn "skill_items\|required_skills\|preferred_skills\|hasSkill\|norm_skill" app resources/views` で、表に無い所が増えていないか確かめる。
+
+### 3-4 読み直しのコマンド（`app/Console/Commands/CaseKeywords.php`）
+1. signature に `{--or : 元の行に“どちらか”があり、列で別々になっている案件だけを1項目にまとめる}`。`--or` 無しの動きは変えない。
+2. `--or`（`--id` と併用可）：対象は `required_lines` か `preferred_lines` が null でない案件（null は「元の行が無いので対象外：N 件」）。元の行を `line()` に通してどちらか項目を集め、同じ側の列にまだ無く、中の名前が全部ふつうの項目として並んでいれば、それらを除き、最初の名前の位置にどちらか項目を入れる。1つでも欠けていれば飛ばして「手で直されているので飛ばしました」。列以外は変えない。マスタに足さない。出力は `案件ID（#id）`、「必須：前 → 後」「尚可：前 → 後」、最後に「対象 N 件：CA-…」（案件名は出さない）。`--apply` のときだけ `required_skills`・`preferred_skills`・`updated_at` を書き、`N::audit(null, 'case-keywords-or', 案件ID)`。
+
+### 3-5 公開版で読み直す（Leo）
+1. `park-deploy.sh` で反映。
+2. `php artisan park:case-keywords --or` で対象の件数と案件ID を記録し、CA-000008 が入っているか確かめる。
+3. `php artisan park:case-keywords --or --apply`。
+4. 確かめ：CA-000008 の必須が「MySQL または PostgreSQL」の1項目。もう一度「エンジニアを検索」を押すと一覧が作り直される。
+
+### 3-6 版
+`config/park.php` を `v0.38.2` に。`grep -rln "'v0.38.1'" tests` で出たファイルを全部 `'v0.38.2'` に（V070SearchTest の t23 の2か所を含む）。README の見出しなど経緯の文は変えない。
+
+### 3-7 マニュアル・README
+1. `ses.md`（必須・尚可の欄の説明）：「「MySQL / PostgreSQL」「Java または Python」のように、どちらか一方でよい書き方は、「MySQL または PostgreSQL」の1項目にまとめます（どちらかの経験があれば当たり）。「PHP、Java」のように「、」で並べたものは別々の項目です。」。検索の「追加」の説明に「どちらか一方でよい項目は「MySQL または PostgreSQL」と書くと1項目になります」、合格の説明に「どちらか項目は、どれか1つに当たれば当たりです」。
+2. `ses-steps.md`・`admin.md`・`admin-steps.md`：同じ趣旨の短い文。
+3. `engineer.md`（合わせるの説明）：「必須に「MySQL または PostgreSQL」のように書かれた項目は、どれか1つの経験があれば足ります（どちらにも印が付きます）。」
+4. `README.md`：拾い出しの説明に、まとめる条件（`CaseKeywords::OR_SEP`）、マスタの1語はそのまま、判定は `Matcher::hasSkill` でどれか1つ、`park:case-keywords --or` を足す。「## デザイン」の直後に `### 必須・尚可の“どちらか”の項目（v0.38.2。2026-12-03）` の節（箇条3つ）。
+5. Leo：41_Park-Project の `04_Manuals` の写しを写し直す。
+
+### 3-8 テスト（`tests/Feature/V0382OrItemTest.php`。V0140CaseKeywordsTest と同じく `RefreshDatabase`・`$seed = true`・`SkillCatalog::sync()`）
+1. `test_line_or_groups`（A1〜A4）：「MySQL / PostgreSQL等のDB経験」→ `['MySQL または PostgreSQL']`。「Java or Python」「JavaまたはPython」「Java／Python」「JavaかPython」→ `['Java または Python']`。「MySQL / PostgreSQL / Oracle のいずれか」→ 3つで1項目。「C/C++の開発経験」→ `['C++']`。「CI/CD」→ `['CI/CD']`。「HTML/CSS」→ `['HTML または CSS']`。「PHP、Java」→ 2つ。どれも `new` が null。
+2. `test_items_keeps_or_item`（A5）。
+3. `test_import_one_item`（A1・A10）：取り込みで `required_skills`＝「MySQL または PostgreSQL、Java」。尚可に MySQL・PostgreSQL が無い。`skill_terms` に `%または%` が無い。保存し直しても変わらない。
+4. `test_judge_either`（A6・A7）。
+5. `test_search_add_and_key`（A8・A12）。
+6. `test_case_edit_manual`（A8）。
+7. `test_ai_apply`（A9）。
+8. `test_command_or`（A11）。
+9. `test_eg_marks`（A13）。
+10. 4つの立場：一般担当者も同じ判定。他社の担当者・管理者・エンジニアはその検索を開けない（今どおり 403）。
+11. A14・A15。
+12. `php artisan test` を全部流す。「/」を含む行が別々に拾われる前提の期待が落ちたら、D1 に合っていれば期待を直してコメントに「v0.38.2：どちらか項目」と書く。
+
+## 4. 確認事項
+
+- グループ単位：上のとおり。
+- 「HTML/CSS」は方針どおり「HTML または CSS」になる。両方の意味の書き方の一覧（定数）を足す案は今回は入れない。
+- 公開版への反映は常時了承の範囲（migrate なし）。`--or --apply` は 3-5 の手順で Leo が実行する。
+
+---
+
 # PLAN v0.38.1：エンジニアを検索の合格の線を「必須に2つ以上」に、並びを「当たった数の多い順」に
 
 TEZZO の依頼（2026-12-03。原文）「ヒット0件ではシステムとして意味をなさないので、必須に2件以上ヒットしたものをヒット数でソートして一覧表示する形にしよう」。きっかけ：CA-000008 の「エンジニアを検索」で、必須8項目・合格線 3/4（6項目）のため対象58名が全員不合格（最高 5/8）で0件になった。仕様（下の D1〜D2）は Leo が決定済み。変えないこと。
