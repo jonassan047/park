@@ -407,7 +407,7 @@ class Workflow
             if ($me->ses_id) return ['type' => 'bad', 'msg' => '兼ねられるのは1社だけです。先に「'.self::sesCompanyName((int) $me->ses_id).'」の兼任をやめてください。'];
             if ($s->status !== 'active') return ['type' => 'bad', 'msg' => '担当者を兼ねられるのは、参加中の SES だけです。'];
             DB::table('users')->where('id', $me->id)->update(['ses_id' => $s->id, 'updated_at' => now_str()]);
-            Ids::assign('T', (int) $me->id); // 担当者の ID（ST-）。空のときだけ振る
+            Ids::assign('T', (int) $me->id); // 担当者の ID（CH-）。空のときだけ振る
             return ['type' => 'ok', 'msg' => '「'.$s->name.'」の担当者を兼ねるようになりました。次にログインするとき「一般担当者（'.$s->name.'）」を選べます。', 'name' => $me->name];
         });
         if ($res['type'] === 'ok' && isset($res['name'])) {
@@ -454,7 +454,7 @@ class Workflow
             + self::roleCodes($role));
     }
 
-    // 人の ID（表示 ID）。管理者は AD-、担当者（SES の人）は ST-。エンジニア（eg）の人には付けない（EG- は engineers の行にある）
+    // 人の ID（表示 ID）。管理者は AD-、担当者（SES の人）は CH-。エンジニア（eg）の人には付けない（EG- は engineers の行にある）
     public static function roleCodes(string $role): array
     {
         return match ($role) {

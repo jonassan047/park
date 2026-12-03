@@ -37,7 +37,7 @@ class V0210StaffListTest extends TestCase
         $this->completeProfile($admin);
 
         $this->ses = ['a' => $this->mkSes(self::A_NAME), 'b' => $this->mkSes(self::B_NAME), 'c' => $this->mkSes('架空若葉商会', 'pending'), 'd' => $this->mkSes('架空枯葉工業')];
-        // 作った順に ST- が振られる（会社をまたいで交互に作る）
+        // 作った順に CH- が振られる（会社をまたいで交互に作る）
         $this->user['aRep'] = $this->mkStaff('a', 'aRep', '架空 青代表', 'ろ');
         $this->user['bRep'] = $this->mkStaff('b', 'bRep', '架空 紅代表', 'あ');
         $this->user['aGen1'] = $this->mkStaff('a', 'aGen1', '架空 青一般一', 'は');
@@ -178,7 +178,7 @@ class V0210StaffListTest extends TestCase
         $a = $this->ses['a'];
         $html = $this->page(self::ADMIN, '/admin/ses');
         $this->assertStringContainsString('<h1>SES・担当者一覧</h1>', $html);
-        $this->assertCount(7, $this->codes($html, 'ST'));
+        $this->assertCount(7, $this->codes($html, 'CH'));
 
         $rep = $this->row($html, $this->st('aRep'));
         $this->assertStringContainsString('<td>PARK窓口担当者', $rep);
@@ -215,10 +215,10 @@ class V0210StaffListTest extends TestCase
     public function test_search_and_filters(): void
     {
         $html = $this->page(self::ADMIN, '/admin/ses?q='.urlencode('紅葉'));
-        $this->assertSame($this->sts('bRep', 'bGen'), $this->codes($html, 'ST'));
-        $this->assertSame($this->sts('bRep', 'bGen'), $this->codes($this->page(self::ADMIN, '/admin/ses?q='.$this->se('b')), 'ST'));
-        $this->assertSame($this->sts('aRep', 'bRep'), $this->codes($this->page(self::ADMIN, '/admin/ses?kind=rep'), 'ST'));
-        $this->assertSame($this->sts('aNext'), $this->codes($this->page(self::ADMIN, '/admin/ses?status=provisional'), 'ST'));
+        $this->assertSame($this->sts('bRep', 'bGen'), $this->codes($html, 'CH'));
+        $this->assertSame($this->sts('bRep', 'bGen'), $this->codes($this->page(self::ADMIN, '/admin/ses?q='.$this->se('b')), 'CH'));
+        $this->assertSame($this->sts('aRep', 'bRep'), $this->codes($this->page(self::ADMIN, '/admin/ses?kind=rep'), 'CH'));
+        $this->assertSame($this->sts('aNext'), $this->codes($this->page(self::ADMIN, '/admin/ses?status=provisional'), 'CH'));
     }
 
     // ---------- A8：人の並び ----------
@@ -226,10 +226,10 @@ class V0210StaffListTest extends TestCase
     public function test_people_order(): void
     {
         $reg = $this->sts('aRep', 'bRep', 'aGen1', 'bGen', 'aNext', 'aGen2', 'aDual');
-        $this->assertSame($reg, $this->codes($this->page(self::ADMIN, '/admin/ses'), 'ST'));
-        $this->assertSame($reg, $this->codes($this->page(self::ADMIN, '/admin/ses?order=reg'), 'ST'));
-        $this->assertSame($this->sts('aRep', 'aNext', 'aGen1', 'aGen2', 'aDual', 'bRep', 'bGen'), $this->codes($this->page(self::ADMIN, '/admin/ses?order=company'), 'ST'));
-        $this->assertSame($this->sts('bRep', 'bGen', 'aNext', 'aGen1', 'aDual', 'aGen2', 'aRep'), $this->codes($this->page(self::ADMIN, '/admin/ses?order=kana'), 'ST'));
+        $this->assertSame($reg, $this->codes($this->page(self::ADMIN, '/admin/ses'), 'CH'));
+        $this->assertSame($reg, $this->codes($this->page(self::ADMIN, '/admin/ses?order=reg'), 'CH'));
+        $this->assertSame($this->sts('aRep', 'aNext', 'aGen1', 'aGen2', 'aDual', 'bRep', 'bGen'), $this->codes($this->page(self::ADMIN, '/admin/ses?order=company'), 'CH'));
+        $this->assertSame($this->sts('bRep', 'bGen', 'aNext', 'aGen1', 'aDual', 'aGen2', 'aRep'), $this->codes($this->page(self::ADMIN, '/admin/ses?order=kana'), 'CH'));
     }
 
     // ---------- A9〜A11：エンジニアの並び ----------
@@ -263,7 +263,7 @@ class V0210StaffListTest extends TestCase
         $screens = [[self::ADMIN, "/admin/ses/{$this->ses['a']}"], [$this->mail('aRep'), '/ses/company']];
         foreach ($screens as [$who, $url]) {
             $html = $this->page($who, $url);
-            $this->assertSame($this->sts('aRep', 'aNext', 'aGen1', 'aGen2', 'aDual'), $this->codes($html, 'ST'), $url);
+            $this->assertSame($this->sts('aRep', 'aNext', 'aGen1', 'aGen2', 'aDual'), $this->codes($html, 'CH'), $url);
             $this->assertSame($this->egs('a1', 'a2'), $this->codes($html, 'EG'), $url);
             $this->assertStringNotContainsString('name="order"', $html, $url);
             $this->assertMatchesRegularExpression('#<dt>PARK窓口担当者</dt><dd>\s*<span class="code">'.$this->st('aRep').'</span>#', $html, $url);
@@ -284,7 +284,7 @@ class V0210StaffListTest extends TestCase
 
         $html = $this->page(self::ADMIN, '/admin/ses?status=left');
         foreach ($hidden as $n) $this->assertNotNull($this->row($html, $n), $n);
-        $this->assertCount(4, $this->codes($html, 'ST'));
+        $this->assertCount(4, $this->codes($html, 'CH'));
 
         $this->assertStringContainsString('退会済み 1 件は表示していません。', $this->page(self::ADMIN, '/admin/ses?q='.urlencode(self::A_NAME)));
     }
@@ -359,7 +359,7 @@ class V0210StaffListTest extends TestCase
     {
         $reg = $this->sts('aRep', 'bRep', 'aGen1', 'bGen', 'aNext', 'aGen2', 'aDual');
         foreach (['view[]=company', 'order=x', 'order[]=reg', 'kind=zzz', 'kind[]=rep', 'status[]=left', 'status=zzz', 'q[]=a', 'view='.str_repeat('a', 500)] as $q) {
-            $this->assertSame($reg, $this->codes($this->page(self::ADMIN, "/admin/ses?$q"), 'ST'), $q);
+            $this->assertSame($reg, $this->codes($this->page(self::ADMIN, "/admin/ses?$q"), 'CH'), $q);
         }
         $this->assertSame($this->egs('a1', 'b1', 'a2', 'b2'), $this->codes($this->page(self::ADMIN, '/admin/engineers?order[]=kana&status[]=left&q[]=a'), 'EG'));
         $this->assertSame($this->egs('a1', 'a2'), $this->codes($this->page($this->mail('aRep'), '/ses/engineers?order=company'), 'EG'));
@@ -392,16 +392,16 @@ class V0210StaffListTest extends TestCase
     {
         $many = $this->many(20);
         $pages = fn (string $q) => array_merge(
-            $this->codes($this->page(self::ADMIN, "/admin/ses?$q"), 'ST'),
-            $this->codes($this->page(self::ADMIN, "/admin/ses?$q&page=2"), 'ST'));
+            $this->codes($this->page(self::ADMIN, "/admin/ses?$q"), 'CH'),
+            $this->codes($this->page(self::ADMIN, "/admin/ses?$q&page=2"), 'CH'));
 
         $this->assertSame($this->sts('aRep', 'aNext', 'aGen1', 'aGen2', ...$many, ...['aDual', 'bRep', 'bGen']), $pages('order=company'));
         // 退会済みを表示すると、退会済みの人も同じ並びの中に入る
         $this->assertSame($this->sts('aRep', 'aNext', 'aGen1', 'aGen2', 'aLeft', ...$many, ...['aDual', 'bRep', 'bGen', 'dRep', 'dGen', 'dDual']), $pages('order=company&left=1'));
         // 範囲の外・文字のページは、端のページ
-        $this->assertSame($this->codes($this->page(self::ADMIN, '/admin/ses?page=2'), 'ST'), $this->codes($this->page(self::ADMIN, '/admin/ses?page=999'), 'ST'));
-        $first = $this->codes($this->page(self::ADMIN, '/admin/ses'), 'ST');
-        foreach (['page=0', 'page=-1', 'page=abc', 'left[]=1'] as $q) $this->assertSame($first, $this->codes($this->page(self::ADMIN, "/admin/ses?$q"), 'ST'), $q);
+        $this->assertSame($this->codes($this->page(self::ADMIN, '/admin/ses?page=2'), 'CH'), $this->codes($this->page(self::ADMIN, '/admin/ses?page=999'), 'CH'));
+        $first = $this->codes($this->page(self::ADMIN, '/admin/ses'), 'CH');
+        foreach (['page=0', 'page=-1', 'page=abc', 'left[]=1'] as $q) $this->assertSame($first, $this->codes($this->page(self::ADMIN, "/admin/ses?$q"), 'CH'), $q);
         // 区分・並びを持ったままの「表示する」のリンクは、ページを持ち越さない
         $this->as(self::ADMIN)->get('/admin/ses?order=kana&kind=general&page=2')->assertOk()->assertSee('order=kana&amp;kind=general&amp;left=1"', false);
     }
@@ -409,7 +409,7 @@ class V0210StaffListTest extends TestCase
     public function test_people_filters_combine(): void
     {
         DB::table('users')->where('id', $this->user['aGen1'])->update(['active' => 0]);
-        $get = fn (string $q) => $this->codes($this->page(self::ADMIN, "/admin/ses?$q"), 'ST');
+        $get = fn (string $q) => $this->codes($this->page(self::ADMIN, "/admin/ses?$q"), 'CH');
 
         $this->assertSame($this->sts('aGen1'), $get('status=suspended'));
         $this->assertSame($this->sts('aRep', 'bRep', 'bGen', 'aGen2', 'aDual'), $get('status=active'));
@@ -426,7 +426,7 @@ class V0210StaffListTest extends TestCase
         $this->assertStringNotContainsString('担当者はまだいません', $html);
         // 当たりが無ければ 0 行で、件数の文も出ない
         $html = $this->page(self::ADMIN, '/admin/ses?q=zzzzzz&order=kana');
-        $this->assertSame([], $this->codes($html, 'ST'));
+        $this->assertSame([], $this->codes($html, 'CH'));
         $this->assertStringNotContainsString('件は表示していません', $html);
     }
 
@@ -566,7 +566,7 @@ class V0210StaffListTest extends TestCase
 
         $h = $log(self::ADMIN);
         foreach ([...$this->sts('bGen', 'aGen1', 'aRep', 'aDual'), $adm] as $c) $this->assertStringContainsString($code($c), $h);
-        if ($dualAdm !== '') $this->assertStringNotContainsString($dualAdm, $h); // 担当者を兼ねる管理者は ST-
+        if ($dualAdm !== '') $this->assertStringNotContainsString($dualAdm, $h); // 担当者を兼ねる管理者は CH-
 
         foreach ([$this->mail('aRep'), $this->mail('aGen1')] as $who) {
             $h = $log($who);
@@ -576,16 +576,16 @@ class V0210StaffListTest extends TestCase
             $this->assertStringNotContainsString('@park.example', $h, $who);
         }
 
-        // エンジニア本人には、担当者の ID も記録も出ない。管理者・担当者の詳細には ST-
+        // エンジニア本人には、担当者の ID も記録も出ない。管理者・担当者の詳細には CH-
         $egUser = W::createUser('v21eguser@park.example', '架空 青社員一', 'eg', 'park1234', ['ses_id' => $this->ses['a'], 'engineer_id' => $a1]);
         $this->completeProfile($egUser);
         $st = $this->st('aRep');
         foreach ([self::ADMIN, $this->mail('aGen1')] as $who) $this->assertStringContainsString($st, $this->page($who, "/engineers/$a1"), $who);
         $mine = (string) $this->as('v21eguser@park.example')->get("/engineers/$a1")->getContent();
-        $this->assertStringNotContainsString('ST-', $mine);
+        $this->assertStringNotContainsString('CH-', $mine);
         $edit = (string) $this->as('v21eguser@park.example')->get("/engineers/$a1/edit")->getContent();
         $this->assertStringNotContainsString('付け替えの記録', $edit);
-        $this->assertStringNotContainsString('ST-', $edit);
+        $this->assertStringNotContainsString('CH-', $edit);
     }
 
     // ---------- 追加：立場の札の呼び方 ----------

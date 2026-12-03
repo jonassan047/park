@@ -457,7 +457,7 @@ class V0110AdminStaffDualTest extends TestCase
         $j = json_decode(Artisan::output(), true);
         $this->assertSame(1, $j['兼任（管理者＋担当者）']);
         $code = (string) $this->row(self::P)->staff_code;
-        $this->assertMatchesRegularExpression('/^ST-\d{6}$/', $code);
+        $this->assertMatchesRegularExpression('/^CH-\d{6}$/', $code);
         // ID で探せる（管理者は管理者の詳細へ）
         $this->as(self::P, 'admin')->get('/find?code='.urlencode($code))->assertRedirect(url('/admin/admins/'.$this->row(self::P)->id));
         // SES の代表・次の SES の候補に、兼任の管理者は入らない（会社の人数にも混ぜない）

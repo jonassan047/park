@@ -161,7 +161,7 @@ class V0230WordsAndCeoTest extends TestCase
         $h = $this->as('ses1@park.example')->get('/ses/company')->assertOk()->getContent();
         $this->assertStringContainsString('企業代表者', $h);
         $this->assertStringContainsString($name.'（窓口に同じ）', $h);
-        $this->assertMatchesRegularExpression('#企業代表者</dt><dd>.*ST-\d+.*'.preg_quote($name, '#').'（窓口に同じ）#su', $h);
+        $this->assertMatchesRegularExpression('#企業代表者</dt><dd>.*CH-\d+.*'.preg_quote($name, '#').'（窓口に同じ）#su', $h);
         // 足りない項目の画面に急に回されない
         $this->get('/ses')->assertOk();
         $h = $this->as('admin@park.example')->get('/admin/ses/1')->assertOk()->getContent();
@@ -381,8 +381,8 @@ class V0230WordsAndCeoTest extends TestCase
 
     public function test_e1_version_and_zero_cases_pages_open(): void
     {
-        $this->assertSame('v0.37.2', config('park.version'));
-        $this->assertStringContainsString('v0.37.2', $this->get('/login')->getContent());
+        $this->assertSame('v0.38.0', config('park.version'));
+        $this->assertStringContainsString('v0.38.0', $this->get('/login')->getContent());
         // 0 件でも開く（新しい凡例・企業代表者の行で壊れない）
         $this->as('admin@park.example')->get('/admin/engineers')->assertOk();
         $this->as('ses1@park.example')->get('/ses/engineers')->assertOk();

@@ -7,7 +7,7 @@
 @endphp
 <div class="grid2">
 <x-card title="基本"><p><a href="{{ url('/account/profile') }}">登録情報を見る</a></p>
-{{-- 自分の ID。管理者は AD-、担当者は ST-（と企業の SE-）、エンジニア（兼任の人も）は EG- --}}
+{{-- 自分の ID。管理者は AD-、担当者は CH-（と企業の SE-）、エンジニア（兼任の人も）は EG- --}}
 <p>ID：@if($u->role === 'admin')<x-code :v="$u->admin_code" />@elseif($u->role === 'ses')<x-code :v="$u->staff_code" />　企業：<x-code :v="DB::table('ses_companies')->where('id', $u->ses_id)->value('code')" />@endif
 @if($u->engineer_id || $u->role === 'eg')@if($u->role !== 'eg')　@endif<x-code :v="DB::table('engineers')->where('id', $u->engineer_id)->value('code')" />@endif</p>
 @if(is_dual())@php

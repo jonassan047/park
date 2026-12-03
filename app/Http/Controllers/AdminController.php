@@ -260,7 +260,7 @@ class AdminController extends Controller
         // SES の交代で選べる人：この会社の、本登録が済んだ担当者（今の SES を除く）
         $repCandidates = $users->filter(fn ($x) => $x->active && !$x->left_at && $x->registered_at && (int) $x->id !== (int) $s->rep_user_id)->values();
         // 表に出す行だけ、退会済みを除く（上の数え・交代の候補・「次のSES代表担当者」は全件のまま）
-        // 並びは 代表 → 次の代表 → 一般（ST- の順）。兼任の管理者はそのあと
+        // 並びは 代表 → 次の代表 → 一般（CH- の順）。兼任の管理者はそのあと
         [$usersShown, $usersLeft] = filter_left(sort_reg($users, 'staff_code')->sortBy(fn ($x) => staff_rank($x, $s))->values(), 'staff');
         $dualAdmins = sort_reg($dualAdmins, 'staff_code');
         [$dualAdminsShown, $dualLeft] = filter_left($dualAdmins, 'staff');

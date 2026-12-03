@@ -113,7 +113,7 @@ class V090DisplayIdTest extends TestCase
         $this->assertSame('CA-1234567', Ids::format('C', 1234567));
         $this->assertSame('AP-000005', Ids::format('AP', 5));
         // 接頭辞は、アルファベット2文字（v0.9.1）
-        $this->assertSame(['AD', 'ST', 'SE', 'EG', 'CA', 'AP', 'CT', 'IV', 'PV'], array_values(Ids::PREFIX));
+        $this->assertSame(['AD', 'CH', 'SE', 'EG', 'CA', 'AP', 'CT', 'IV', 'PV'], array_values(Ids::PREFIX));
     }
 
     // T3：入力のゆれ（全角・小文字・前後の空白・ゼロ埋めやハイフンの省略）
@@ -124,7 +124,7 @@ class V090DisplayIdTest extends TestCase
         $this->assertSame('CT-000007', Ids::normalize('ct-7'));
         $this->assertSame('IV-000001', Ids::normalize('iv1'));
         $this->assertSame('AD-000002', Ids::normalize('ad2'));
-        $this->assertSame('ST-000003', Ids::normalize('st3'));
+        $this->assertSame('CH-000003', Ids::normalize('st3'));
         $this->assertSame('SE-000004', Ids::normalize('se-4'));
         $this->assertSame('EG-000005', Ids::normalize('Eg5'));
         foreach (['X-1', 'CA-', '', 'CA-0', 'abc', 'CA-12x', 'EGG-1'] as $bad) $this->assertNull(Ids::normalize($bad), $bad);
@@ -134,7 +134,7 @@ class V090DisplayIdTest extends TestCase
     // T3b：v0.9.0 の旧い1文字の形も、新形式に読み替える（送信済みメールに残るため）
     public function test_t3b_normalize_old_prefixes(): void
     {
-        foreach (['C-12' => 'CA-000012', 'c12' => 'CA-000012', 'Ｃ－１２' => 'CA-000012', 'S-3' => 'SE-000003', 'E-000015' => 'EG-000015', 'A-1' => 'AD-000001', 't-2' => 'ST-000002'] as $in => $want) {
+        foreach (['C-12' => 'CA-000012', 'c12' => 'CA-000012', 'Ｃ－１２' => 'CA-000012', 'S-3' => 'SE-000003', 'E-000015' => 'EG-000015', 'A-1' => 'AD-000001', 't-2' => 'CH-000002', 'ch-2' => 'CH-000002'] as $in => $want) {
             $this->assertSame($want, Ids::normalize((string) $in), $in);
         }
         $this->assertSame('CA', Ids::PREFIX[Ids::kindOf('CA-000001')]);
@@ -292,7 +292,7 @@ class V090DisplayIdTest extends TestCase
         $s = DB::table('ses_companies')->where('name', 'V090仮登録商事')->first();
         $this->assertMatchesRegularExpression('/^SE-\d{6}$/', (string) $s->code);
         $rep = DB::table('users')->where('id', $s->rep_user_id)->first();
-        $this->assertMatchesRegularExpression('/^ST-\d{6}$/', (string) $rep->staff_code);
+        $this->assertMatchesRegularExpression('/^CH-\d{6}$/', (string) $rep->staff_code);
         $this->assertNull($rep->admin_code);
 
         $this->post('/admin/admins', ['company_name' => 'V090企業', 'name_sei' => '試験', 'name_mei' => '次郎', 'email' => 'v090-adm@example.test'])->assertRedirect();
@@ -301,7 +301,7 @@ class V090DisplayIdTest extends TestCase
         $this->assertNull($adm->staff_code);
     }
 
-    // T11：エンジニアに担当者の役割を足すと ST-。外して戻し、もう一度足すと同じ ST-
+    // T11：エンジニアに担当者の役割を足すと CH-。外して戻し、もう一度足すと同じ CH-
     public function test_t11_role_codes_are_kept(): void
     {
         $a = $this->sesId(self::SES1);
@@ -310,7 +310,7 @@ class V090DisplayIdTest extends TestCase
         $this->assertNull($this->code('users', $uid, 'staff_code'));
         W::addSesRole($uid, $this->user(self::ADMIN));
         $t = $this->code('users', $uid, 'staff_code');
-        $this->assertMatchesRegularExpression('/^ST-\d{6}$/', (string) $t);
+        $this->assertMatchesRegularExpression('/^CH-\d{6}$/', (string) $t);
         $this->assertSame('ses', $this->code('users', $uid, 'role'));
         $res = W::leaveSesUser($a, $uid, $this->user(self::ADMIN)); // 担当者の役割だけ外す（エンジニアとしては残る）
         $this->assertSame('ok', $res['type']);
@@ -318,7 +318,7 @@ class V090DisplayIdTest extends TestCase
         $this->assertSame($t, $this->code('users', $uid, 'staff_code'));
         W::addSesRole($uid, $this->user(self::ADMIN));
         $this->assertSame($t, $this->code('users', $uid, 'staff_code'));
-        // 管理者の役割を足すと AD-（ST- も残る）
+        // 管理者の役割を足すと AD-（CH- も残る）
         W::addAdminRole($uid, [], $this->user(self::ADMIN));
         $this->assertMatchesRegularExpression('/^AD-\d{6}$/', (string) $this->code('users', $uid, 'admin_code'));
         $this->assertSame($t, $this->code('users', $uid, 'staff_code'));
@@ -606,7 +606,7 @@ class V090DisplayIdTest extends TestCase
     // T26：版
     public function test_t26_version(): void
     {
-        $this->assertSame('v0.37.2', config('park.version'));
-        $this->get('/login')->assertOk()->assertSee('v0.37.2');
+        $this->assertSame('v0.38.0', config('park.version'));
+        $this->get('/login')->assertOk()->assertSee('v0.38.0');
     }
 }

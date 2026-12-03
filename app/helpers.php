@@ -121,7 +121,7 @@ function query_str(string $key): string
     return is_string($v) ? trim($v) : '';
 }
 
-// 登録順：ID（$codeKey。ST-・EG-）の小さい順。ID が空の行は最後、同じなら id の順
+// 登録順：ID（$codeKey。CH-・EG-）の小さい順。ID が空の行は最後、同じなら id の順
 function sort_reg(\Illuminate\Support\Collection $list, string $codeKey): \Illuminate\Support\Collection
 {
     $key = fn ($r) => [($r->$codeKey ?? '') === '', (string) ($r->$codeKey ?? ''), (int) $r->id];
@@ -510,7 +510,7 @@ function list_url(string $kind): string
 }
 
 // 企業代表者の表示。「窓口に同じ」なら、いまの PARK窓口担当者の氏名（窓口が替われば表示も替わる）に「（窓口に同じ）」を添える。
-// 「記入」なら記入した氏名。ST- は、呼ぶ側が「窓口に同じ」のときだけ前に置く
+// 「記入」なら記入した氏名。CH- は、呼ぶ側が「窓口に同じ」のときだけ前に置く
 function ceo_label(object $s): string
 {
     if (!isset($s->ceo_same) || $s->ceo_same) return (\App\Services\Registration::repName($s)[0] ?: '—').'（窓口に同じ）';

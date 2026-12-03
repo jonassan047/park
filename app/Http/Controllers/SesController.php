@@ -195,7 +195,7 @@ class SesController extends Controller
         $s = DB::table('ses_companies')->find($id);
         $egUsers = DB::table('users')->whereIn('engineer_id', $egIds)->orderByRaw("case when role = 'eg' then 1 else 0 end")->get()->keyBy('engineer_id');
         foreach ($engs as $e) { $e->account = engineer_state($e, $egUsers[$e->id] ?? null); $e->mail = self::mailForSes($egUsers[$e->id] ?? null); $e->login_id = self::provisionalLoginId($egUsers[$e->id] ?? null); }
-        // 並びは 代表 → 次の代表 → 一般（ST- の順）→ 担当者を兼ねる管理者（ST- の順）
+        // 並びは 代表 → 次の代表 → 一般（CH- の順）→ 担当者を兼ねる管理者（CH- の順）
         $users = sort_reg(DB::table('users')->where('ses_id', $id)->whereIn('role', ['ses', 'admin'])->get(), 'staff_code')->sortBy(fn ($x) => staff_rank($x, $s))->values();
         // 表に出す行だけ、退会済みを除く（下の契約・応募の数えは全件のまま）
         [$users, $staffLeft] = filter_left($users, 'staff');

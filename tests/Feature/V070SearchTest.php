@@ -451,7 +451,7 @@ class V070SearchTest extends TestCase
 
     public function test_t23_version(): void
     {
-        $this->assertSame('v0.37.2', config('park.version'));
-        $this->get('/login')->assertOk()->assertSee('v0.37.2');
+        $this->assertSame('v0.38.0', config('park.version'));
+        $this->get('/login')->assertOk()->assertSee('v0.38.0');
     }
 }

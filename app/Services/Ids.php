@@ -22,8 +22,12 @@ class Ids
         'PV' => ['providers', 'code'],           // プロバイダー
     ];
 
-    // 種類 => 画面に出す接頭辞（アルファベット2文字。v0.9.1）。数え表 id_counters の kind は、種類の文字のまま
-    const PREFIX = ['A' => 'AD', 'T' => 'ST', 'S' => 'SE', 'E' => 'EG', 'C' => 'CA', 'AP' => 'AP', 'CT' => 'CT', 'IV' => 'IV', 'PV' => 'PV'];
+    // 種類 => 画面に出す接頭辞（アルファベット2文字。v0.9.1）。数え表 id_counters の kind は、種類の文字のまま。
+    // 担当者は v0.38.0 で ST- から CH-（CHARGE）に変えた（2026-12-03 TEZZO）
+    const PREFIX = ['A' => 'AD', 'T' => 'CH', 'S' => 'SE', 'E' => 'EG', 'C' => 'CA', 'AP' => 'AP', 'CT' => 'CT', 'IV' => 'IV', 'PV' => 'PV'];
+
+    // 前に使っていた接頭辞 => 種類（送信済みのメール・記録に残っているので、探すときに受ける）
+    const OLD_PREFIX = ['ST' => 'T'];
 
     const DIGITS = 6;
 
@@ -37,6 +41,7 @@ class Ids
     {
         $kind = array_search($prefix, self::PREFIX, true);
         if ($kind !== false) return $kind;
+        if (isset(self::OLD_PREFIX[$prefix])) return self::OLD_PREFIX[$prefix]; // 前の接頭辞（ST- → CH-）
         return isset(self::PREFIX[$prefix]) ? $prefix : null; // 旧形式（種類の文字そのまま）
     }
 
@@ -81,8 +86,8 @@ class Ids
         $s = mb_convert_kana((string) $input, 'as');
         $s = str_replace(['－', '−', '‐', '―', 'ー', '–', '—'], '-', $s);
         $s = strtoupper(preg_replace('/\s+/u', '', $s));
-        // 新しい接頭辞（AD・ST・SE・EG・CA・AP・CT・IV）と、v0.9.0 の旧い1文字（A・T・S・E・C）の両方を受ける（送信済みメールに旧形式が残るため）
-        if (!preg_match('/^(AP|AD|CA|CT|IV|SE|ST|EG|PV|A|C|E|S|T)-?(\d{1,12})$/', $s, $m)) return null;
+        // 新しい接頭辞（AD・CH・SE・EG・CA・AP・CT・IV・PV）と、前の ST（担当者。v0.38.0 まで）、v0.9.0 の旧い1文字（A・T・S・E・C）を受ける（送信済みメールに旧形式が残るため）
+        if (!preg_match('/^(AP|AD|CA|CH|CT|IV|SE|ST|EG|PV|A|C|E|S|T)-?(\d{1,12})$/', $s, $m)) return null;
         $n = (int) ltrim($m[2], '0');
         if ($n < 1) return null;
         return self::format(self::kindOfPrefix($m[1]), $n);
@@ -100,7 +105,7 @@ class Ids
         [$table, $col] = self::KINDS[$kind];
         $q = DB::table($table)->whereNull($col);
         if ($kind === 'A') $q->where('role', 'admin');
-        if ($kind === 'T') $q->where(fn ($w) => $w->where('role', 'ses')->orWhere(fn ($x) => $x->where('role', 'admin')->whereNotNull('ses_id'))); // 担当者を兼ねる管理者にも ST- を振る
+        if ($kind === 'T') $q->where(fn ($w) => $w->where('role', 'ses')->orWhere(fn ($x) => $x->where('role', 'admin')->whereNotNull('ses_id'))); // 担当者を兼ねる管理者にも CH- を振る
         if ($kind === 'IV') return $q->whereIn('status', ['issued', 'paid'])->orderBy('issued_at')->orderBy('id');
         return $q->orderBy('id');
     }

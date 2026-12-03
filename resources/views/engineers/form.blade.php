@@ -47,7 +47,7 @@
   <h3>付け替えの記録</h3>
   @php
     $logUsers = DB::table('users')->whereIn('id', $staffLogs->flatMap(fn ($l) => [$l->from_user_id, $l->to_user_id, $l->changed_by])->filter()->unique()->all())->get(['id', 'name', 'ses_id', 'staff_code', 'admin_code'])->keyBy('id');
-    // 記録の人の ID。管理者が見るときは ST-（担当者でない管理者は AD-）。自社の担当者には、今の企業の人の ST- だけ（前の企業の人の ID と AD- は出さない）
+    // 記録の人の ID。管理者が見るときは CH-（担当者でない管理者は AD-）。自社の担当者には、今の企業の人の CH- だけ（前の企業の人の ID と AD- は出さない）
     $codeOf = fn ($x) => auth()->user()->role === 'admin' ? ($x->staff_code ?: $x->admin_code) : ((int) $x->ses_id === (int) $e->ses_id ? $x->staff_code : null);
   @endphp
   <x-table :head="['日時', '前', '後', 'した人', '理由']" :count="$staffLogs->count()">
