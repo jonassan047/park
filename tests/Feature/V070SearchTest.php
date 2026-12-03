@@ -108,8 +108,10 @@ class V070SearchTest extends TestCase
 
     public function test_t1_pass_rule_boundaries(): void
     {
-        foreach ([[0, 0, true], [1, 0, false], [1, 1, true], [2, 1, false], [2, 2, true], [3, 2, false], [3, 3, true], [4, 2, false], [4, 3, true],
-            [5, 3, false], [5, 4, true], [8, 5, false], [8, 6, true]] as [$n, $h, $ok]) {
+        // v0.38.1：必須に2つ以上（必須が1項目なら1つ）当たれば合格
+        $this->assertSame(2, CS::MIN_REQ_HITS);
+        foreach ([[0, 0, true], [1, 0, false], [1, 1, true], [2, 1, false], [2, 2, true], [3, 1, false], [3, 2, true], [4, 1, false], [4, 2, true],
+            [8, 1, false], [8, 2, true], [8, 5, true]] as [$n, $h, $ok]) {
             $this->assertSame($ok, CS::passes($h, $n), "n=$n h=$h");
         }
     }
@@ -149,6 +151,37 @@ class V070SearchTest extends TestCase
         $this->assertSame([$a1, $a2, $b1], $this->names($rows));
         $this->assertGreaterThan($rows[1]['j']['monthsSum'], $rows[0]['j']['monthsSum']);
         $this->assertGreaterThan(0, $rows[1]['j']['monthsSum']);
+    }
+
+    // v0.38.1：並びは当たった必須の数が先で、月数の合計はその次（A4）
+    public function test_t3b_order_by_hits_first(): void
+    {
+        $cid = $this->mkCase(self::SES1, ['required_skills' => 'Java、SQL、AWS', 'preferred_skills' => '']);
+        $a = $this->mkEng(self::SES1, '三つ 短い', 'M.M', [['Java', 'lang', 1], ['SQL', 'db', 1], ['AWS', 'infra', 1]]);
+        $b = $this->mkEng(self::SES1, '二つ 長い', 'F.N', [['Java', 'lang', 12], ['SQL', 'db', 12]]);
+        $c1 = $this->mkEng(self::SES1, '一つ だけ', 'H.D', [['Java', 'lang', 12]]);
+        $d = $this->mkEng(self::SES2, '他社 三つ', 'T.M', [['Java', 'lang', 1], ['SQL', 'db', 1], ['AWS', 'infra', 1]]);
+        $c = $this->c($cid);
+        $u = $this->user(self::SES1);
+        $sid = CS::run($u, $c, CS::conditions($c, null));
+        $rows = CS::rows($u, DB::table('case_searches')->find($sid))['rows'];
+        $this->assertSame([$a, $b, $d], $this->names($rows)); // 一つ だけ（h=1）は並ばない
+        $this->assertSame([3, 2], [$rows[0]['j']['h'], $rows[1]['j']['h']]);
+        $this->assertGreaterThan($rows[0]['j']['monthsSum'], $rows[1]['j']['monthsSum']); // 月数は B が多いのに、A が上
+        $this->assertNotContains($c1, $this->names($rows));
+    }
+
+    // v0.38.1：必須の多い案件（8項目）でも0件にならない（A3。CA-000008 の形）
+    public function test_t3c_many_required_not_empty(): void
+    {
+        $cid = $this->mkCase(self::SES1, ['required_skills' => 'Java、SQL、Oracle、Docker、AWS、PHP、Python、JavaScript', 'preferred_skills' => '']);
+        $this->mkEng(self::SES1, '五つ 当たり', 'G.A', $this->sk('Java', 'SQL', 'Oracle', 'Docker', 'AWS'));
+        $this->mkEng(self::SES1, '二つ 当たり', 'N.A', $this->sk('Java', 'SQL'));
+        $this->mkEng(self::SES1, '一つ 当たり', 'I.A', $this->sk('Java'));
+        $sid = $this->search(self::SES1, $cid);
+        $html = $this->as(self::SES1)->get("/searches/$sid")->assertOk()
+            ->assertSee('五つ 当たり')->assertSee('二つ 当たり')->assertDontSee('一つ 当たり')->assertSee('必須 5/8')->assertSee('必須 2/8')->assertSee('条件に届かなかった人：1名')->getContent();
+        $this->assertLessThan(strpos($html, '二つ 当たり'), strpos($html, '五つ 当たり'));
     }
 
     public function test_t4_project_only_skill_and_exp_hit(): void
@@ -449,9 +482,88 @@ class V070SearchTest extends TestCase
         $this->assertSame(0, DB::table('case_search_members')->where('search_id', $sa)->where('engineer_id', $rustOnly)->count());
     }
 
+    // v0.38.1（tester 追加）：必須0項目は全員、必須1項目は1つ当たれば合格・0なら不合格（A1・A2。画面まで通す）
+    public function test_t3d_zero_and_one_required(): void
+    {
+        $none = $this->mkEng(self::SES1, '技術 なし', 'G.N', []);
+        $java = $this->mkEng(self::SES1, '一つ ジャバ', 'H.J', $this->sk('Java'));
+        $sql = $this->mkEng(self::SES1, '一つ エスキュー', 'H.S', $this->sk('SQL'));
+        $u = $this->user(self::SES1);
+        $c0 = $this->c($this->mkCase(self::SES1, ['required_skills' => '', 'preferred_skills' => '']));
+        $rows = CS::rows($u, DB::table('case_searches')->find(CS::run($u, $c0, CS::conditions($c0, null))))['rows'];
+        foreach ([$none, $java, $sql] as $e) $this->assertContains($e, $this->names($rows), '必須0項目は全員');
+        $cid1 = $this->mkCase(self::SES1, ['required_skills' => 'Java', 'preferred_skills' => '']);
+        $sid1 = $this->search(self::SES1, $cid1);
+        $this->as(self::SES1)->get("/searches/$sid1")->assertOk()->assertSee('一つ ジャバ')->assertDontSee('一つ エスキュー')->assertDontSee('技術 なし')
+            ->assertSee('条件に届かなかった人：2名');
+    }
+
+    // v0.38.1（tester 追加）：パートナーの表も h の多い順。同じ h なら月数の合計の多い順（A4）
+    public function test_t3e_partner_order_and_same_hits_tiebreak(): void
+    {
+        $cid = $this->mkCase(self::SES1, ['required_skills' => 'Java、SQL、AWS', 'preferred_skills' => '']);
+        $ownShort = $this->mkEng(self::SES1, '自社 短い', 'J.M', [['Java', 'lang', 2], ['SQL', 'db', 2]]);
+        $ownLong = $this->mkEng(self::SES1, '自社 長い', 'J.N', [['Java', 'lang', 24], ['SQL', 'db', 24]]);
+        $pLong2 = $this->mkEng(self::SES2, '他社 二つ長', 'P.N', [['Java', 'lang', 60], ['SQL', 'db', 60]]);
+        $pShort3 = $this->mkEng(self::SES2, '他社 三つ短', 'P.M', [['Java', 'lang', 1], ['SQL', 'db', 1], ['AWS', 'infra', 1]]);
+        $c = $this->c($cid);
+        $u = $this->user(self::SES1);
+        $rows = CS::rows($u, DB::table('case_searches')->find(CS::run($u, $c, CS::conditions($c, null))))['rows'];
+        $this->assertSame([$ownLong, $ownShort, $pShort3, $pLong2], $this->names($rows));
+        $this->assertSame([2, 2, 3, 2], array_map(fn ($r) => $r['j']['h'], $rows));
+        $this->assertGreaterThan($rows[2]['j']['monthsSum'], $rows[3]['j']['monthsSum']); // 他社は月数の多い人が下（h が先）
+    }
+
+    // v0.38.1（tester 追加）：必須に全部当たっても、希望単価が金額＋10万円以上なら並ばない（A5）。境目の1つ下は並ぶ
+    public function test_t3f_price_over_is_excluded_even_with_all_hits(): void
+    {
+        $cid = $this->mkCase(self::SES1, ['required_skills' => 'Java、SQL、AWS', 'preferred_skills' => '', 'price' => 60]);
+        $over = $this->mkEng(self::SES1, '単価 超え', 'T.K', $this->sk('Java', 'SQL', 'AWS'), ['desired_price' => 70]);
+        $under = $this->mkEng(self::SES1, '単価 内側', 'T.U', $this->sk('Java', 'SQL', 'AWS'), ['desired_price' => 69.5]);
+        $c = $this->c($cid);
+        $u = $this->user(self::SES1);
+        $ev = collect(CS::evaluate($u, $c, CS::conditions($c, null)))->keyBy(fn ($r) => $r['e']->id);
+        $this->assertSame([3, true, false], [$ev[$over]['j']['h'], $ev[$over]['over'], $ev[$over]['pass']]);
+        $this->assertTrue($ev[$under]['pass']);
+        $rows = CS::rows($u, DB::table('case_searches')->find(CS::run($u, $c, CS::conditions($c, null))))['rows'];
+        $this->assertSame([$under], $this->names($rows));
+    }
+
+    // v0.38.1（tester 追加）：一般担当者も同じ線で並ぶ。他社の担当者・エンジニア・管理者は、その検索を開けない（4つの立場）
+    public function test_t3g_general_staff_same_rule_and_others_refused(): void
+    {
+        $staff = 'ses1-staff@example.test';
+        $this->completeProfile(W::createUser($staff, '緑川 架空', 'ses', 'park1234', ['ses_id' => $this->sesId(self::SES1)]));
+        $cid = $this->mkCase(self::SES1, ['required_skills' => 'Java、SQL、Oracle、Docker', 'preferred_skills' => '']);
+        $this->mkEng(self::SES1, '二つ 担当', 'N.T', $this->sk('Java', 'SQL'));
+        $this->mkEng(self::SES1, '一つ 担当', 'I.T', $this->sk('Java'));
+        $sid = $this->search($staff, $cid);
+        $this->as($staff)->get("/searches/$sid")->assertOk()->assertSee('二つ 担当')->assertDontSee('一つ 担当')->assertSee('条件に届かなかった人：1名');
+        $this->as(self::SES2)->get("/searches/$sid")->assertForbidden();
+        $this->as('eg1@park.example')->get("/searches/$sid")->assertForbidden();
+        $this->as(self::ADMIN)->get("/searches/$sid")->assertForbidden();
+    }
+
+    // v0.38.1（tester 追加）：マニュアル4つと README が新しい線・並びになっている（A7）
+    public function test_t3h_manuals_and_readme_describe_new_rule(): void
+    {
+        foreach (['ses.md', 'ses-steps.md', 'admin.md', 'admin-steps.md'] as $m) {
+            $t = file_get_contents(resource_path("manuals/$m"));
+            $this->assertStringNotContainsString('4分の3', $t, $m);
+            $this->assertStringContainsString('2つ以上', $t, $m);
+        }
+        foreach (['ses.md', 'admin.md'] as $m) $this->assertStringContainsString('必須に当たった数の多い人が上', file_get_contents(resource_path("manuals/$m")), $m);
+        $this->assertStringContainsString('必須に当たった数の多い順', file_get_contents(resource_path('manuals/ses-steps.md')));
+        $readme = file_get_contents(base_path('README.md'));
+        $this->assertStringContainsString('h >= min(2, n)', $readme);
+        $this->assertStringNotContainsString('h*4 >= n*3', $readme);
+        $this->assertStringContainsString('それぞれ、h → 当たった必須の技術の経験月数', $readme);
+        $this->assertStringContainsString('### エンジニアを検索の合格の線と並び（v0.38.1。2026-12-03）', $readme);
+    }
+
     public function test_t23_version(): void
     {
-        $this->assertSame('v0.38.0', config('park.version'));
-        $this->get('/login')->assertOk()->assertSee('v0.38.0');
+        $this->assertSame('v0.38.1', config('park.version'));
+        $this->get('/login')->assertOk()->assertSee('v0.38.1');
     }
 }

@@ -26,6 +26,7 @@ class CaseSearch
     const MAX_SUBJECT_LEN = 100; // 件名の長さ
     const MAX_DECLINE_LEN = 500; // 辞退のひとことの長さ
     const NO_STAFF = '担当者がいません';
+    const MIN_REQ_HITS = 2;    // 必須に当たる数の下限。必須がこれより少ない案件は、その数全部（2026-12-03 TEZZO）
 
     // ---------- 権限 ----------
 
@@ -273,10 +274,10 @@ class CaseSearch
         return ['engineers' => $eids, 'staff' => $rows->pluck('staff_user_id')->map(fn ($x) => (int) $x)->flip()->all()];
     }
 
-    // 必須のうち当たった数が 3/4 以上なら合格（必須が0項目なら全員合格）。尚可は足切りしない
+    // 必須のうち2つ以上（必須が1項目なら1つ）当たれば合格（必須が0項目なら全員合格）。尚可は足切りしない
     public static function passes(int $h, int $n): bool
     {
-        return $n === 0 || $h * 4 >= $n * 3;
+        return $n === 0 || $h >= min(self::MIN_REQ_HITS, $n);
     }
 
     // 1人分の判定。$items は activeItems の形。
@@ -322,12 +323,12 @@ class CaseSearch
         return (float) $e->desired_price >= (float) $c->price + self::PRICE_OVER;
     }
 
-    // 並び：自社 → 他社。それぞれ、当たった必須の技術の月数の合計 → h → 点数 → id の順
+    // 並び：自社 → 他社。それぞれ、当たった必須の数 → 必須の技術の月数の合計 → 点数 → id の順
     public static function sortRows(array $rows): array
     {
         usort($rows, fn ($a, $b) => ($b['own'] <=> $a['own'])
-            ?: ($b['j']['monthsSum'] <=> $a['j']['monthsSum'])
             ?: ($b['j']['h'] <=> $a['j']['h'])
+            ?: ($b['j']['monthsSum'] <=> $a['j']['monthsSum'])
             ?: ($b['score'] <=> $a['score'])
             ?: ($a['e']->id <=> $b['e']->id));
         return $rows;
