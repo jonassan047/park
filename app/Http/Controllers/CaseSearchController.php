@@ -295,6 +295,7 @@ class CaseSearchController extends Controller
         if ($ex['dup'] > 0) $note .= "この案件でもう送っている宛先 {$ex['dup']}件は、送りませんでした。";
         if ($ex['noReply']) $note .= '返信が届く先（受信の設定か、担当者のメールアドレス）が無いので、追加の宛先には送りませんでした。';
         if ($n === 0 && $x === 0) return $this->go($this->nextPath($s, $c), '送る相手がいません。'.$note, 'bad');
+        CS::notifySender($u, $c, ($n > 0 ? "エンジニア {$n}名" : '').($n > 0 && $x > 0 ? '、' : '').($x > 0 ? "追加の宛先 {$x}件" : '').'に、案内メールを送りました。');
         $msg = $n > 0 ? "{$n}名のエンジニアに案内メールを送りました。返事が来たら、案件の画面の「案内済メール」に記録してください。" : '';
         if ($x > 0) $msg .= $n > 0 ? "追加の宛先 {$x}件にも送りました。" : "追加の宛先 {$x}件に案内メールを送りました。";
         return $this->go($this->nextPath($s, $c), $msg.$note);
@@ -314,6 +315,7 @@ class CaseSearchController extends Controller
         $res = CS::sendStaff($r->user(), $c, $s, $ids, $subject, $body);
         $note = $res['skipped'] ? "{$res['skipped']}名は、送れなかったので飛ばしました（もう送っている・使えない担当者です）。" : '';
         if ($res['sent'] === 0) return $this->go($this->nextPath($s, $c), '送れた担当者はいません。'.$note, 'bad');
+        CS::notifySender($r->user(), $c, "グループの担当者 {$res['sent']}名に、エンジニアの紹介のお願いを送りました。");
         return $this->go($this->nextPath($s, $c), "{$res['sent']}名の担当者に、紹介のお願いを送りました。".$note);
     }
 

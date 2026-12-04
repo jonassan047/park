@@ -93,7 +93,7 @@ class CaseBoard
     {
         $sid = (int) $u->ses_id;
         $ids = $rows->pluck('id')->all();
-        $apps = DB::table('applications')->whereIn('case_id', $ids)->get(['id', 'case_id', 'ses_id', 'status']);
+        $apps = DB::table('applications')->whereIn('case_id', $ids)->get(['id', 'case_id', 'engineer_id', 'ses_id', 'status']);
         // 応募ごとの、これまでに通った状態（見送り・辞退になった後も、どこまで進んだかを数える）
         $events = DB::table('application_events')->whereIn('application_id', $apps->pluck('id'))->get(['application_id', 'status'])->groupBy('application_id');
         $reached = fn ($a, array $st) => in_array($a->status, $st) || ($events->get($a->id)?->pluck('status')->intersect($st)->isNotEmpty() ?? false);
@@ -101,6 +101,15 @@ class CaseBoard
         $searched = DB::table('case_searches as s')->join('case_search_members as m', 'm.search_id', '=', 's.id')
             ->whereIn('s.case_id', $ids)->where('s.ses_id', $sid)->pluck('s.case_id')->flip();
         $offered = DB::table('case_offers')->whereIn('case_id', $ids)->pluck('case_id')->flip();
+        // v0.38.4 案内メール（エンジニアごと）と紹介の依頼（他社の担当者ごと）も P提・G提に数える（2026-12-05 TEZZO「案内メールで増やす」）。
+        // 宛先のエンジニアの所属で P（自社）か G（他社）かを分ける。名前は持たず、数だけ
+        $mails = DB::table('case_mails as m')->join('engineers as e', 'e.id', '=', 'm.engineer_id')->whereIn('m.case_id', $ids)
+            ->orderByDesc('m.id')->get(['m.case_id', 'm.engineer_id', 'm.reply', 'e.ses_id'])->groupBy('case_id'); // 同じ人に2通あれば、新しい1通の返事を使う
+        // 案件の画面からの配信（メールでなくお知らせで届く）も、届いた案件（case_offers）で数える
+        $offers = DB::table('case_offers as o')->join('engineers as e', 'e.id', '=', 'o.engineer_id')->whereIn('o.case_id', $ids)
+            ->get(['o.case_id', 'o.engineer_id', 'o.status', 'e.ses_id'])->groupBy('case_id');
+        $asks = DB::table('case_search_staff')->whereIn('case_id', $ids)->whereNotNull('sent_at')
+            ->get(['case_id', 'partner_ses_id', 'declined_at'])->groupBy('case_id');
 
         foreach ($rows as $c) {
             $mine = $apps->where('case_id', $c->id);
@@ -111,20 +120,44 @@ class CaseBoard
             // 受注：自社の成約があれば P、他社だけなら G、成約なしで募集を終えていれば 失
             $c->result = $w ? ($w->contains(fn ($x) => (int) $x->ses_id === $sid) ? 'P' : 'G') : ($c->ended ? '失' : '');
 
-            $n = $mine->count();
+            // 提案の相手を1人（1社）1件で数える。応募 → 案内メール → 紹介の依頼の順に見て、先に数えた相手は重ねない。
+            // ses：その相手の企業。own：自社か。skip：見送（プロバイダーへ出す前に見送り・辞退。案内をエンジニアが見送った・依頼を担当者が辞退した も含む）
+            $who = [];
+            foreach ($mine as $a) {
+                $who[$a->engineer_id ? 'e'.$a->engineer_id : 'a'.$a->id] = ['ses' => (int) $a->ses_id,
+                    'skip' => in_array($a->status, ['rejected', 'withdrawn']) && !$reached($a, self::SENT)];
+            }
+            foreach ($mails->get($c->id, collect()) as $m) {
+                $who['e'.$m->engineer_id] ??= ['ses' => (int) $m->ses_id, 'skip' => $m->reply === 'declined'];
+            }
+            foreach ($offers->get($c->id, collect()) as $o) {
+                $k = 'e'.$o->engineer_id;
+                if (!isset($who[$k])) $who[$k] = ['ses' => (int) $o->ses_id, 'skip' => $o->status === 'declined'];
+                // 応募になっていない相手で、画面から見送った人も見送に入れる
+                elseif ($o->status === 'declined' && !$mine->contains('engineer_id', $o->engineer_id)) $who[$k]['skip'] = true;
+            }
+            // 紹介の依頼は、その企業のエンジニアがまだ数に入っていないときだけ（紹介されて応募になったら、そちらで数える）
+            // 同じ企業の担当者2人に頼んでも1社1件。見送は、その企業への依頼が全部辞退のときだけ
+            $sesIn = array_flip(array_column($who, 'ses'));
+            foreach ($asks->get($c->id, collect())->groupBy('partner_ses_id') as $pid => $sts) {
+                if (isset($sesIn[(int) $pid])) continue;
+                $who['s'.$pid] = ['ses' => (int) $pid, 'skip' => $sts->every(fn ($st) => $st->declined_at !== null)];
+            }
+
+            $n = count($who);
             $c->counted = $n > 0;
             if (!$n) {
                 $c->p = $c->g = $c->skip = $c->proposed = $c->upper = '';
                 continue;
             }
-            $p = $mine->filter(fn ($a) => (int) $a->ses_id === $sid)->count();
-            // 見送：プロバイダーへ出す前に、見送り・辞退になったもの
-            $skip = $mine->filter(fn ($a) => in_array($a->status, ['rejected', 'withdrawn']) && !$reached($a, self::SENT))->count();
+            $p = count(array_filter($who, fn ($x) => $x['ses'] === $sid));
+            $skip = count(array_filter($who, fn ($x) => $x['skip']));
             $upper = $mine->filter(fn ($a) => $reached($a, self::UPPER))->count();
             $c->p = ($p === 0 && $c->search === 'none') ? 'ー' : $p;
             $c->g = $n - $p;
             $c->skip = $skip;
-            $c->proposed = $n - $skip;
+            // 提案：プロバイダーへ出す応募の数（見送り・辞退を除く）。案内・依頼だけの相手は、応募になるまで数えない
+            $c->proposed = $mine->count() - $mine->filter(fn ($a) => in_array($a->status, ['rejected', 'withdrawn']) && !$reached($a, self::SENT))->count();
             // 一度もプロバイダーへ出せずに、結果が出た案件は「ー」
             $c->upper = ($c->ended && !$mine->contains(fn ($a) => $reached($a, self::SENT))) ? 'ー' : $upper;
         }

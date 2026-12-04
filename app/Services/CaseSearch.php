@@ -922,6 +922,13 @@ class CaseSearch
         return ['sent' => $sent, 'skipped' => $skipped];
     }
 
+    // 送った人のベルにも残す（v0.38.4、2026-12-05 TEZZO：送った SES のベルも数が増えるように）。メールは出さない。
+    // 兼任の人には、いまの立場あてにする（ベルはいまの立場の分を数える）
+    public static function notifySender($u, object $c, string $body): void
+    {
+        N::notify((int) $u->id, '案件を送りました：'.$c->title.Ids::tag($c->code ?? null), $body, "/cases/{$c->id}", false, 'case-sent', in_array($u->role, ['admin', 'ses', 'eg'], true) ? $u->role : null);
+    }
+
     // 担当者の紹介の依頼を辞退する（依頼を受けた会社の SES・担当者）。依頼した人にお知らせ。戻り：辞退を記録したら true
     public static function decline($u, object $c, object $st, ?string $note): bool
     {
