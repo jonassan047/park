@@ -15,7 +15,7 @@ class CaseMail
     // partner＝パートナーの担当者が、自社のエンジニアに送った案内（v0.16.0）
     const MODES = ['same' => '同じ内容', 'each' => '個別', 'search' => 'エンジニア検索', 'partner' => '担当者経由'];
     const NO_PRICE = '担当者にご確認ください'; // 案内メールの単価の文が無いエンジニアに出す金額
-    const PLACEHOLDERS = ['{呼び名}', '{案件名}', '{単価}', '{開始}', '{場所}', '{働き方}', '{必須}', '{確認事項}', '{合う点}', '{送り主}', '{案件ID}'];
+    const PLACEHOLDERS = ['{呼び名}', '{案件名}', '{単価}', '{開始}', '{場所}', '{働き方}', '{必須}', '{確認事項}', '{必須の確認}', '{合う点}', '{送り主}', '{案件ID}'];
 
     // 誰が案内できるか：受注 SES の担当者だけ（v0.11.0 から、管理者は案内できない。
     // 管理者が担当者を兼ねているときは、担当者の立場でだけ案内できる）
@@ -90,14 +90,29 @@ class CaseMail
 
     public static function defaultBody(): string
     {
-        return "{呼び名} さん\n\nお疲れさまです。{送り主}です。\nあなたに合いそうな案件が届いたので、ご案内します。\n\n■案件：{案件名}\n■案件 ID：{案件ID}\n■単価：{単価}\n■開始：{開始}\n■場所・働き方：{場所}／{働き方}\n■必須：{必須}\n■ご確認ください：{確認事項}\n■あなたに合う点：{合う点}\n\nご興味があれば、このメールに返信してください（条件で気になる点があれば、それも一緒に）。\n見送る場合も、理由をひとこと返信いただけると、次のご案内の参考にします。";
+        return "{呼び名} さん\n\nお疲れさまです。{送り主}です。\nあなたに合いそうな案件が届いたので、ご案内します。\n\n■案件：{案件名}\n■案件 ID：{案件ID}\n■単価：{単価}\n■開始：{開始}\n■場所・働き方：{場所}／{働き方}\n■必須：{必須}\n■ご確認ください：{確認事項}\n{必須の確認}\n■あなたに合う点：{合う点}\n\nご興味があれば、このメールに返信してください（条件で気になる点があれば、それも一緒に）。\n見送る場合も、理由をひとこと返信いただけると、次のご案内の参考にします。";
     }
 
     public static function render(string $tpl, object $c, object $e, array $score, bool $own, string $from): string
     {
         // 「エンジニアに確認」（人が確かめた文だけ。本文・元の行は入れない）。無ければ、■ご確認ください の行ごと消す
-        $confirm = implode('、', array_filter(array_map('trim', preg_split('/\R/u', (string) ($c->confirm_items ?? '')))));
+        // スキル登録に該当する項目が無い必須・尚可（印つきの行。M019）があれば、決まった文で出す。無ければ今までどおり「、」つなぎ
+        $lines = array_filter(array_map('trim', preg_split('/\R/u', (string) ($c->confirm_items ?? ''))));
+        $confirm = array_filter($lines, fn ($x) => \App\Support\CaseConfirm::side($x) !== null)
+            ? "\n".implode("\n", \App\Support\CaseConfirm::textLines($lines, $c->code ?? null))
+            : implode('、', $lines);
+        // 必須のチェック漏れの確認（M020）：その人がマッチしなかった必須の項目（score の missing の「必須 …」）。全部マッチなら、行ごと消す
+        // score の noCheck（チェックでマッチしなかった必須＋経歴だけでマッチした必須）があればそれ。無ければ missing の「必須 …」
+        $missing = $score['noCheck'] ?? null;
+        if ($missing === null) {
+            $missing = [];
+            foreach ($score['missing'] ?? [] as $m) if (str_starts_with((string) $m, '必須 ')) $missing[] = mb_substr((string) $m, 3);
+        }
+        $check = \App\Support\CaseConfirm::requiredCheck($missing, url(isset($e->id) ? "/engineers/{$e->id}/skills" : '/login'), $lines);
+        if ($check === '') $tpl = preg_replace('/^\{必須の確認\}[ \x{3000}]*(?:\R|$)/mu', '', $tpl) ?? $tpl;
+        else $tpl = \App\Support\CaseConfirm::withSlot($tpl); // 本文に差し込みが無いときも、自動で足す
         $out = strtr($tpl, [
+            '{必須の確認}' => $check,
             '{呼び名}' => self::callName($e, $own), '{案件名}' => $c->title, '{単価}' => $c->price ? man($c->price) : '相談',
             '{開始}' => $c->start_date ? fmt_date($c->start_date) : '相談', '{場所}' => $c->location ?: '—', '{働き方}' => lbl('workStyle', $c->work_style),
             '{必須}' => implode('、', skill_items($c->required_skills)) ?: '—', '{合う点}' => implode('、', array_slice($score['reasons'], 0, 4)) ?: '—', '{送り主}' => $from, '{案件ID}' => ($c->code ?? null) ?: '—',

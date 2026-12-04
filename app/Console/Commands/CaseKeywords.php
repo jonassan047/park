@@ -3,7 +3,10 @@
 namespace App\Console\Commands;
 
 use App\Services\Notifier as N;
+use App\Services\SkillChecks;
 use App\Services\Workflow as W;
+use App\Support\CaseConfirm;
+use App\Support\CaseExp;
 use App\Support\CaseKeywords as Keywords;
 use App\Support\SkillCatalog;
 use Illuminate\Console\Command;
@@ -15,12 +18,14 @@ use Illuminate\Support\Facades\DB;
 class CaseKeywords extends Command
 {
     protected $signature = 'park:case-keywords {--id= : 案件の id（行があっても、この1件を作り直す）} {--apply : 書き換える（付けないときは、変わる内容を出すだけ）}'
-        .' {--or : 元の行に“どちらか”があり、列で別々になっている案件だけを1項目にまとめる}';
+        .' {--or : 元の行に“どちらか”があり、列で別々になっている案件だけを1項目にまとめる}'
+        .' {--unregistered : スキル登録に該当する項目が無い必須・尚可を「エンジニアに確認」へ移し、該当が有るようになった項目を戻す（募集中・下書きの案件。--id なら状態を問わず）}';
     protected $description = '今までの案件の必須・尚可を、技術マスタの名前だけにして、拾えない文を「エンジニアに確認」へ移す（--apply を付けたときだけ書き換える）';
 
     public function handle(): int
     {
         if ($this->option('or')) return $this->handleOr();
+        if ($this->option('unregistered')) return $this->handleUnregistered();
         $apply = (bool) $this->option('apply');
         $q = DB::table('cases')->orderBy('id');
         if ($this->option('id')) $q->where('id', (int) $this->option('id'));
@@ -94,6 +99,66 @@ class CaseKeywords extends Command
             N::audit(null, 'case-keywords-or', (string) ($c->code ?: $c->id));
         }
         if ($noLines) $this->line("元の行が無いので対象外：{$noLines} 件");
+        $this->info('対象 '.count($targets).' 件'.($targets ? '：'.implode('、', $targets) : '').'。'.($apply ? '書き換えました。' : '書き換えていません（--apply を付けると書き換えます）。'));
+        return 0;
+    }
+
+    // --unregistered（v0.38.3。マッチングのルール M019）：スキル登録に該当する項目が無い必須・尚可の技術を、印つき（［必須］・［尚可］）で「エンジニアに確認」へ移す。
+    // 逆に、印つきの行で、今は該当する項目が有る（あとで誰かが「その他」に登録したなど）ものは、印を外して必須・尚可の後ろに戻す。
+    // required_skills・preferred_skills・confirm_items だけを書き換える（元の行・業務・技術マスタは変えない）。送ったメールは変えない
+    private function handleUnregistered(): int
+    {
+        $apply = (bool) $this->option('apply');
+        $q = DB::table('cases')->orderBy('id');
+        if ($this->option('id')) $q->where('id', (int) $this->option('id'));
+        else $q->whereIn('status', ['open', 'draft']);
+        $idx = SkillChecks::formIndex(); // 索引は最初に1回だけ作る
+        $targets = [];
+        foreach ($q->get() as $c) {
+            $req = Keywords::items($c->required_skills);
+            $pref = Keywords::items($c->preferred_skills);
+            $sorted = Keywords::sortOut($req, $pref, $idx);
+            $newReq = $sorted['req'];
+            $newPref = $sorted['pref'];
+            // 戻す：印つきの行で、今は該当が有るもの
+            $keep = [];
+            $back = ['req' => [], 'pref' => []];
+            foreach (preg_split('/\R/u', (string) $c->confirm_items) as $ln) {
+                $ln = trim($ln);
+                if ($ln === '') continue;
+                $side = CaseConfirm::side($ln);
+                $name = CaseConfirm::plain($ln);
+                if ($side !== null && CaseConfirm::hasAltNote($name)) {
+                    // どちらか項目に添えた行：項目は欄に残っているので、登録できるようになったら行だけ外す（欄には足さない）
+                    if (SkillChecks::registrable(CaseConfirm::baseName($name), $idx)) continue;
+                } elseif ($side !== null && SkillChecks::registrable($name, $idx)) { $back[$side][] = $name; continue; }
+                $keep[] = $ln;
+            }
+            foreach ($back['req'] as $n) if (!in_array($n, $newReq, true)) $newReq[] = $n;
+            foreach ($back['pref'] as $n) if (!in_array($n, $newPref, true) && !in_array($n, $newReq, true)) $newPref[] = $n;
+            $oldConfirm = array_values(array_filter(array_map('trim', preg_split('/\R/u', (string) $c->confirm_items)), fn ($x) => $x !== ''));
+            // 欄から消えたどちらか項目の添え書きの行は外す
+            $newConfirm = CaseConfirm::mergeLines(CaseConfirm::prune($keep, array_merge($newReq, $newPref)), $sorted['confirm']);
+            // 実際に足す行だけを出す（区切りの違いだけでは「変わる」に数えない。L2）
+            $addConfirm = array_values(array_diff($newConfirm, $oldConfirm));
+            if ($newReq === $req && $newPref === $pref && $newConfirm === $oldConfirm) continue;
+            $new = ['required_skills' => $newReq ? implode('、', $newReq) : null, 'preferred_skills' => $newPref ? implode('、', $newPref) : null,
+                'confirm_items' => $newConfirm ? implode("\n", $newConfirm) : null];
+            $code = $c->code ?: '-';
+            $targets[] = $code;
+            $this->line($code.'（#'.$c->id.'）　'.$c->title);
+            $this->line('  必須：'.($c->required_skills ?: '—').' → '.($new['required_skills'] ?: '—'));
+            $this->line('  尚可：'.($c->preferred_skills ?: '—').' → '.($new['preferred_skills'] ?: '—'));
+            if ($addConfirm) $this->line('  エンジニアに確認に足す：'.implode('、', array_map(fn ($x) => CaseConfirm::plain($x), $addConfirm)));
+            if ($back['req'] || $back['pref']) $this->line('  必須・尚可に戻す：'.implode('、', array_merge($back['req'], $back['pref'])));
+            if (!$newReq && !CaseExp::split($c->required_exp ?? null)) $this->line('  【注意】必須が0項目になり、対象の全員が合格になります');
+            elseif (count($newReq) + count(CaseExp::split($c->required_exp ?? null)) === 1) $this->line('  【注意】必須が1項目になり、1つのマッチで合格になります');
+            $nSearch = DB::table('case_searches')->where('case_id', $c->id)->count();
+            if ($nSearch) $this->line("  保存済みの検索 {$nSearch} 件：［エンジニアを検索］をもう一度押すと並び直ります");
+            if (!$apply) continue;
+            DB::table('cases')->where('id', $c->id)->update($new + ['updated_at' => now_str()]);
+            N::audit(null, 'case-keywords-unregistered', (string) ($c->code ?: $c->id));
+        }
         $this->info('対象 '.count($targets).' 件'.($targets ? '：'.implode('、', $targets) : '').'。'.($apply ? '書き換えました。' : '書き換えていません（--apply を付けると書き換えます）。'));
         return 0;
     }

@@ -36,6 +36,7 @@ class V0140CaseKeywordsTest extends TestCase
         config(['park.case_ai_wip' => false]); // 工事中の表示を外して、欄の中身を試す
         SkillCatalog::sync(); // 辞書（AI を含む）を入れた状態で試す
         SkillCatalog::forget();
+        // v0.38.3：スキル登録に該当する項目が無い技術（スクラムマスター・AI など）は、必須・尚可に残らず、印つきで「エンジニアに確認」に移る（M019）
     }
 
     private function sesId(string $email): int
@@ -107,11 +108,13 @@ class V0140CaseKeywordsTest extends TestCase
         $cases = DB::table('cases')->count();
         $terms = DB::table('skill_terms')->count();
         $r = $this->as(self::SES1)->post('/cases/import', ['raw_text' => self::RAW])->assertOk();
-        $r->assertSee('アジャイル、スクラムマスター', false);
         $html = $r->getContent();
-        preg_match('#<textarea name="preferred_skills"[^>]*>(.*?)</textarea>#s', $html, $m);
-        $this->assertStringContainsString('AI', $m[1] ?? '');
+        preg_match('#<textarea name="required_skills"[^>]*>(.*?)</textarea>#s', $html, $m);
+        $this->assertStringContainsString('アジャイル', $m[1] ?? '');
+        $this->assertStringNotContainsString('スクラムマスター', $m[1] ?? '', 'スキル登録に項目が無い技術は、必須に残らない');
         preg_match('#<textarea name="confirm_items"[^>]*>(.*?)</textarea>#s', $html, $m);
+        $this->assertStringContainsString('［必須］スクラムマスター', $m[1] ?? '');
+        $this->assertStringContainsString('［尚可］AI', $m[1] ?? '');
         $this->assertStringContainsString('技術的知見を有している人材', $m[1] ?? '');
         $this->assertStringContainsString('社員相当としての活躍', $m[1] ?? '');
         $r->assertSee('エンジニアに確認');
@@ -128,8 +131,9 @@ class V0140CaseKeywordsTest extends TestCase
         foreach ([self::SES1, $this->staff()] as $email) {
             $c = $this->register($email);
             $this->assertSame(self::RAW, $c->raw_text, "{$email}：全文がそのまま入る");
-            $this->assertSame('アジャイル、スクラムマスター、PM', $c->required_skills, $email);
+            $this->assertSame('アジャイル、PM', $c->required_skills, $email);
             $this->assertStringContainsString('技術的知見を有している人材', (string) $c->confirm_items);
+            $this->assertStringContainsString('［必須］スクラムマスター', (string) $c->confirm_items, $email);
             $this->assertStringContainsString('アジャイルスクラムマスター', (string) $c->required_lines);
             $this->assertStringContainsString('AI駆動開発経験', (string) $c->preferred_lines);
         }
@@ -139,9 +143,12 @@ class V0140CaseKeywordsTest extends TestCase
 
     public function test_save_adds_only_one_word_new_terms(): void // K6
     {
+        // Hotwire はスキル登録に項目が無く、誰も「その他」に登録していないので、必須に残らず「エンジニアに確認」（必須の印つき）に入る（v0.38.3）。
+        // マスタへの「確認待ち」の追加と管理者へのお知らせは、今までどおり
         $c = $this->register(self::SES1, ['required_skills' => 'PHP、Hotwire、コミュニケーション能力', 'confirm_items' => '']);
-        $this->assertSame('PHP、Hotwire', $c->required_skills);
+        $this->assertSame('PHP', $c->required_skills);
         $this->assertStringContainsString('コミュニケーション能力', (string) $c->confirm_items);
+        $this->assertStringContainsString('［必須］Hotwire', (string) $c->confirm_items);
         $this->assertSame('auto', DB::table('skill_terms')->where('name', 'Hotwire')->value('source'));
         $this->assertSame(0, DB::table('skill_terms')->where('name', 'コミュニケーション能力')->count());
         $n = DB::table('app_notifications')->where('title', 'like', '案件から新しい技術%')->first();
@@ -168,8 +175,8 @@ class V0140CaseKeywordsTest extends TestCase
         $row = fn ($t) => ['text' => $t, 'mark' => 'ok', 'from' => null];
         CaseAi::apply($c, ['req' => [], 'pref' => [$row('AI駆動開発経験'), $row('社員相当としての活躍')]], true); // 人が「使う」を押したとき
         $n = DB::table('cases')->find($c->id);
-        $this->assertStringContainsString('AI', (string) $n->preferred_skills . (string) $n->required_skills);
-        $this->assertSame('社員相当としての活躍', $n->confirm_items);
+        $this->assertStringNotContainsString('AI', (string) $n->preferred_skills . (string) $n->required_skills, 'AI はスキル登録に項目が無いので、尚可に残らない');
+        $this->assertSame("社員相当としての活躍\n［尚可］AI", $n->confirm_items);
         $this->assertSame("AI駆動開発経験\n社員相当としての活躍", $n->preferred_lines);
         $this->assertNull($n->required_lines);
     }
@@ -264,7 +271,9 @@ class V0140CaseKeywordsTest extends TestCase
         $c = $this->register(self::SES1);
         // 案件の画面の案内（CaseMail）は今の一行のまま。検索のメールは v0.15.0 から「確認事項の節」（チェックした項目。CaseSearch::confirmBlock）
         $body = CaseMail::render(CaseMail::defaultBody(), $c, $e, ['reasons' => []], true, '送り主');
-        $this->assertStringContainsString('■ご確認ください：技術的知見を有している人材', $body);
+        $this->assertStringContainsString('■ご確認ください：', $body);
+        $this->assertStringContainsString('・技術的知見を有している人材', $body);
+        $this->assertStringContainsString('・スクラムマスター', $body); // スキル登録に項目が無い必須（M019）は、決まった文でまとめて出る
         $this->assertStringNotContainsString('{確認事項}', $body);
         $this->assertStringContainsString('{確認事項の節}', CaseSearch::defaultBody());
         $this->assertStringNotContainsString('{確認事項}', CaseSearch::defaultBody());
@@ -318,8 +327,8 @@ class V0140CaseKeywordsTest extends TestCase
     public function test_three_paths_give_same_result(): void
     {
         $lines = ['アジャイルスクラムマスター', 'Java経験3年以上', '技術的知見を有している人材'];
-        $expectSkills = ['アジャイル', 'スクラムマスター', 'Java'];
-        $expectConfirm = ['技術的知見を有している人材'];
+        $expectSkills = ['アジャイル', 'Java'];
+        $expectConfirm = ['技術的知見を有している人材', '［必須］スクラムマスター'];
         $clean = fn ($s) => array_values(array_filter(array_map('trim', preg_split('/[、\n]/u', html_entity_decode((string) $s)))));
         // 1) 取り込み（画面の欄に出る）
         $raw = "【案件名】三経路\n【必須】\n・".implode("\n・", $lines);

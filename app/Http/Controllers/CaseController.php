@@ -16,6 +16,7 @@ use App\Services\PartnerTrack;
 use App\Services\Registration;
 use App\Services\SkillChecks;
 use App\Services\Workflow as W;
+use App\Support\CaseConfirm;
 use App\Support\CaseExp;
 use App\Support\Perms;
 use Illuminate\Http\Request;
@@ -57,13 +58,17 @@ class CaseController extends Controller
         $this->notForAdmin($r);
         $c = (object) (CaseParser::parse($r->input('raw_text')) + ['raw_text' => $r->input('raw_text')]);
         $found = $c->detected ?? [];
-        $nConfirm = count(array_filter(preg_split('/\R/u', (string) ($c->confirm_items ?? '')), fn ($x) => trim($x) !== ''));
+        $confirmLines = array_filter(preg_split('/\R/u', (string) ($c->confirm_items ?? '')), fn ($x) => trim($x) !== '');
+        $nMarked = count(array_filter($confirmLines, fn ($x) => CaseConfirm::side($x) !== null)); // スキル登録に該当する項目が無い必須・尚可（M019）
+        $nConfirm = count($confirmLines) - $nMarked;
         $expText = [];
         if (!empty($c->required_exp)) $expText[] = implode('、', CaseExp::split($c->required_exp)).'（必須）';
         if (!empty($c->preferred_exp)) $expText[] = implode('、', CaseExp::split($c->preferred_exp)).'（尚可）';
         session()->now('flash', ['msg' => '取り込みました。内容を確かめて、足りないところを直してから登録してください。'.($found ? '本文から見つかった技術：'.implode('、', $found).'（必須に無いものは尚可に入れました）。' : '')
             .($expText ? '本文の必須・尚可から見つかった業務：'.implode('、', $expText).'。' : '')
             .($nConfirm ? "マスタに当たらない文 {$nConfirm} 件は「エンジニアに確認」に入れました。" : '')
+            .($nMarked ? "スキル登録に該当する項目が無い必須・尚可 {$nMarked} 件も「エンジニアに確認」に入れました。" : '')
+            .($nMarked && empty($c->required_skills) && empty($c->required_exp) ? '【注意】必須が0項目になりました。このままだと、エンジニア検索では対象の全員が合格になります。' : '')
             .(CaseAi::blocked((object) ['raw_text' => $r->input('raw_text')]) === null ? '登録すると、手元の AI が必須・尚可を読み直します（1件 1分ほど）。結果は案件の画面に出ます。' : ''), 'type' => 'ok']);
         return view('cases.form', ['c' => $c, 'action' => '/cases', 'submit' => '登録する', 'providers' => $this->providerList(), 'import' => false]);
     }
@@ -76,7 +81,7 @@ class CaseController extends Controller
         $id = W::saveCase($r->all(), $r->user());
         $queued = CaseAi::queue($id, $r->user(), true); // 本文があれば、手元の AI に必須・尚可を読み直してもらう（入れられなくても登録は成功）
         return $this->go("/cases/$id", '登録しました。続けて「エンジニアに案内する」で、合うエンジニアにメールで案内できます。'
-            .($queued ? ' 手元の AI が必須・尚可を読み直しています。' : ''));
+            .($queued ? ' 手元の AI が必須・尚可を読み直しています。' : '').$this->zeroNotice($id));
     }
 
     private function load(int $id) { $c = DB::table('cases')->find($id); abort_unless($c, 404); return $c; }
@@ -96,7 +101,18 @@ class CaseController extends Controller
         W::saveCase($r->all(), $r->user(), $id);
         $new = (string) DB::table('cases')->where('id', $id)->value('raw_text');
         if ($new !== (string) $c->raw_text) CaseAi::queue($id, $r->user(), true); // 本文を変えたときだけ、読み直しを入れ直す
-        return $this->go("/cases/$id", '保存しました。');
+        // 前は0項目でなかったのに、0項目になったときだけ知らせる
+        $wasZero = !$c->required_skills && !CaseExp::split($c->required_exp ?? null);
+        return $this->go("/cases/$id", '保存しました。'.(!$wasZero ? $this->zeroNotice($id) : ''));
+    }
+
+    // 必須が0項目になり、「エンジニアに確認」に印つきの行（M019）があるときの知らせ
+    private function zeroNotice(int $id): string
+    {
+        $after = DB::table('cases')->find($id);
+        $zero = !$after->required_skills && !CaseExp::split($after->required_exp ?? null)
+            && array_filter(preg_split('/\R/u', (string) $after->confirm_items), fn ($x) => CaseConfirm::side($x) !== null);
+        return $zero ? '【注意】必須が0項目になりました。このままだと、エンジニア検索では対象の全員が合格になります。' : '';
     }
 
     // 「AI に読み直してもらう」ボタン

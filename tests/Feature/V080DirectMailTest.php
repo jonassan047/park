@@ -446,8 +446,8 @@ class V080DirectMailTest extends TestCase
 
     public function test_t22_version(): void
     {
-        $this->assertSame('v0.38.2', config('park.version'));
-        $this->get('/login')->assertOk()->assertSee('v0.38.2');
+        $this->assertSame('v0.38.3', config('park.version'));
+        $this->get('/login')->assertOk()->assertSee('v0.38.3');
     }
 
     public function test_t23_existing_mail_flows_remain(): void

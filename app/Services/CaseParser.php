@@ -194,20 +194,25 @@ class CaseParser
         $detected = \App\Support\SkillCatalog::detect($text);
         // どちらか項目（「MySQL または PostgreSQL」）は中の名前に開いて比べる（中の技術を尚可に足さない。v0.38.2）
         $open = fn (array $list) => array_map('norm_skill', array_merge([], ...array_map([\App\Support\CaseKeywords::class, 'alternatives'], $list)));
-        $reqN = $open($reqList);
+        // 必須が空かどうか・必須にある名前は、「エンジニアに確認」へ移す前で見る（拾ったが全部移った案件で、本文の技術を必須にしない。v0.38.3 H1）
+        $reqN = $open($k['required_before']);
         $extra = array_values(array_filter($detected, fn ($t) => !in_array(norm_skill($t), $reqN, true)));
-        if (!$reqList && $detected) $reqList = $detected;
+        if (!$k['required_before'] && $detected) $reqList = $detected;
         elseif ($extra) {
             $listN = $open($prefList);
             foreach ($extra as $t) if (!in_array(norm_skill($t), $listN, true)) $prefList[] = $t;
         }
+        // 本文から足した技術も含め、スキル登録に該当する項目が無いものは「エンジニアに確認」へ（v0.38.3。M019）
+        $sorted = \App\Support\CaseKeywords::sortOut($reqList, $prefList);
+        $reqList = $sorted['req'];
+        $prefList = $sorted['pref'];
         return [
             'required_skills' => implode('、', $reqList),
             'preferred_skills' => implode('、', $prefList),
             'required_exp' => \App\Support\CaseExp::join($k['required_exp']),
             'preferred_exp' => \App\Support\CaseExp::join($k['preferred_exp']),
             'detected' => $detected,
-            'confirm_items' => implode("\n", $k['confirm']),
+            'confirm_items' => implode("\n", \App\Support\CaseConfirm::mergeLines($k['confirm'], $sorted['confirm'])),
             'required_lines' => implode("\n", $k['required_lines']),
             'preferred_lines' => implode("\n", $k['preferred_lines']),
             'new_terms' => $k['new'],

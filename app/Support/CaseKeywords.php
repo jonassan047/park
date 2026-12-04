@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Services\CaseParser;
+use App\Services\SkillChecks;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -229,13 +230,39 @@ class CaseKeywords
             $alts = self::alternatives($s);
             if (count($alts) >= 2 ? in_array(self::nameSet($alts), $reqSets, true) : isset($reqNames[$s])) unset($pref[$s]);
         }
+        // スキル登録に該当する項目が無い技術は、必須・尚可に残さず、印つきで「エンジニアに確認」へ（v0.38.3。M019）
+        $sorted = self::sortOut(array_keys($req), array_keys($pref));
         $exp = CaseExp::fromLines($reqLines, $prefLines);
         return [
-            'required_skills' => array_keys($req), 'preferred_skills' => array_keys($pref),
+            'required_skills' => $sorted['req'], 'preferred_skills' => $sorted['pref'],
+            'required_before' => array_keys($req), // 「エンジニアに確認」へ移す前の必須の技術（本文から拾った技術を必須にするかの判定に使う）
             'required_exp' => $exp['required'], 'preferred_exp' => $exp['preferred'],
-            'confirm' => array_keys($confirm), 'new' => array_keys($new),
+            'confirm' => CaseConfirm::mergeLines(array_keys($confirm), $sorted['confirm']), 'new' => array_keys($new),
             'required_lines' => $reqLines, 'preferred_lines' => $prefLines,
         ];
+    }
+
+    // 必須・尚可の技術の項目を、スキル登録に該当する項目が有るもの（残す）と無いもの（印つきの行にして「エンジニアに確認」へ）に分ける（v0.38.3。M019）。
+    // 判定は SkillChecks::registrable（合否と同じ突き合わせ）。索引は1回だけ作る。必須にある名前は、尚可の印つきの行にしない
+    // 戻り値：['req' => 残す必須, 'pref' => 残す尚可, 'confirm' => [印つきの行…]]
+    public static function sortOut(array $req, array $pref, ?array $idx = null): array
+    {
+        if (!$req && !$pref) return ['req' => [], 'pref' => [], 'confirm' => []];
+        $idx ??= SkillChecks::formIndex();
+        $out = ['req' => [], 'pref' => [], 'confirm' => []];
+        foreach (['req' => $req, 'pref' => $pref] as $side => $list) {
+            foreach ($list as $item) {
+                if (SkillChecks::registrable((string) $item, $idx)) {
+                    $out[$side][] = $item;
+                    // どちらか項目の中に、登録できない技術があれば、項目は残しつつ、その技術を「エンジニアに確認」に添える（M2）
+                    $alts = self::alternatives((string) $item);
+                    if (count($alts) >= 2) {
+                        foreach ($alts as $a) if (!SkillChecks::registrable($a, $idx)) $out['confirm'][] = CaseConfirm::mark($side, CaseConfirm::altName($a, (string) $item));
+                    }
+                } else $out['confirm'][] = CaseConfirm::mark($side, (string) $item);
+            }
+        }
+        return ['req' => $out['req'], 'pref' => $out['pref'], 'confirm' => CaseConfirm::mergeLines([], $out['confirm'])];
     }
 
     // どちらか項目の中の名前の集まり（順は問わない。比べる用）

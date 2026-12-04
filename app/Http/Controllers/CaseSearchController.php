@@ -45,10 +45,11 @@ class CaseSearchController extends Controller
     }
 
     // 画面の入力から、この人の検索の条件を作る（チェックの状態と、各節の追加の欄）。保存はしない
-    private function formCond(Request $r, object $c): array
+    // $moved：足した技術のうち、スキル登録に該当する項目が無く「エンジニアに確認」に入れた名前（M019）
+    private function formCond(Request $r, object $c, ?array &$moved = null): array
     {
         $s = DB::table('case_searches')->where('case_id', $c->id)->where('created_by', $r->user()->id)->first();
-        return CS::applyForm(CS::conditions($c, $s), $r->all());
+        return CS::applyForm(CS::conditions($c, $s), $r->all(), $moved);
     }
 
     // 条件を保存して検索 →「エンジニアを選択」へ。案件の必須・尚可・技術マスタは変えない
@@ -56,9 +57,10 @@ class CaseSearchController extends Controller
     {
         $c = $this->loadCase($r, $id);
         if ($back = $this->closed($c)) return $back;
-        $sid = CS::run($r->user(), $c, $this->formCond($r, $c));
+        $moved = [];
+        $sid = CS::run($r->user(), $c, $this->formCond($r, $c, $moved));
         if ($r->has('message_all')) CS::saveMessage($sid, $r->input('message_all'));
-        return $this->go('/searches/'.$sid);
+        return $this->go('/searches/'.$sid, $moved ? 'スキル登録に該当する項目が無いので、エンジニアに確認に入れました：'.implode('、', array_unique($moved)) : null);
     }
 
     // 各「追加」ボタン：条件だけ保存して、案件の画面のキーワード欄へ戻る（検索はしない）
@@ -66,9 +68,11 @@ class CaseSearchController extends Controller
     {
         $c = $this->loadCase($r, $id);
         if ($back = $this->closed($c)) return $back;
-        $sid = CS::saveConditions($r->user(), $c, $this->formCond($r, $c));
+        $moved = [];
+        $sid = CS::saveConditions($r->user(), $c, $this->formCond($r, $c, $moved));
         if ($r->has('message_all')) CS::saveMessage($sid, $r->input('message_all'));
-        return $this->go("/cases/{$id}#keywords", 'キーワードを保存しました。');
+        $note = $moved ? '　スキル登録に該当する項目が無いので、エンジニアに確認に入れました：'.implode('、', array_unique($moved)) : '';
+        return $this->go("/cases/{$id}#keywords", 'キーワードを保存しました。'.$note);
     }
 
     // エンジニアを選択
@@ -234,7 +238,7 @@ class CaseSearchController extends Controller
             $partnerSide = CS::isPartnerSide($u, $c);
             return view('cases.search-compose', $base + ['mode' => 'proper', 'rows' => $t['rows'], 'extras' => $t['extras'], 'subject' => $s->proper_subject ?: CaseMail::defaultSubject($c), 'body' => $s->proper_body ?: $tpl,
                 'price' => CS::properPrice($u, $c, $s), 'priceLabel' => $partnerSide ? '伝えられた単価' : 'プロバイダーからの金額', 'who' => 'エンジニア',
-                'help' => '{呼び名}（その人の呼び名）・{合う点}（その人に合う点）・{個別メッセージ}（その人あての一言。無ければ行ごと消えます）は、1人ずつ入れ替わります。']);
+                'help' => '{呼び名}（その人の呼び名）・{合う点}（その人に合う点）・{個別メッセージ}（その人あての一言。無ければ行ごと消えます）は、1人ずつ入れ替わります。{必須の確認}（その人がマッチしなかった必須の項目。全部マッチした人には出ません）も1人ずつ入れ替わります。']);
         }
         if ($batch->isNotEmpty()) {
             $top = $batch->first();
@@ -249,7 +253,7 @@ class CaseSearchController extends Controller
             $top->initials = $this->initialsOf($top);
             return view('cases.search-compose', $base + ['mode' => 'staff', 'top' => $top, 'rest' => $rest, 'subject' => $top->subject ?: '【紹介のお願い】'.$c->title, 'body' => $top->body ?: CS::staffTemplate($u, $c, $s),
                 'price' => $c->price ? man($c->price) : '相談', 'priceLabel' => 'プロバイダーからの金額', 'who' => '担当者',
-                'help' => '{宛名}（企業名 氏名）と {依頼するエンジニア}（依頼するエンジニアのイニシャル）は、担当者ごとに入れ替わります。']);
+                'help' => '{宛名}（企業名 氏名）と {依頼するエンジニア}（依頼するエンジニアのイニシャル）は、担当者ごとに入れ替わります。{必須の確認}（マッチしなかった必須の項目。エンジニアごと）も入れ替わります。']);
         }
         return $this->go("/cases/{$c->id}#mails", '送る相手は残っていません。');
     }

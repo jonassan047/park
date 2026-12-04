@@ -560,6 +560,49 @@ class SkillChecks
         return $out;
     }
 
+    // ---------- スキル登録に該当する項目が有るか（v0.38.3。マッチングのルール M019） ----------
+
+    // 検索の対象になりうるエンジニアが「その他」に登録した名前（マッチングに使う節だけ）。[norm_skill した鍵 => 名前]。
+    // 条件は CaseSearch::pool の、案件によらない部分と同じ（本登録済みで使える・参加中の SES・休止でない）。応募済みなど案件ごとの条件は入れない。経歴は入れない
+    public static function otherNames(): array
+    {
+        $q = DB::table(self::TABLE.' as k')->join('engineers as e', 'e.id', '=', 'k.engineer_id')->join('ses_companies as s', 's.id', '=', 'e.ses_id')
+            ->where('s.status', 'active')->where('e.status', '!=', 'unavailable')->where('k.other_text', '<>', '');
+        \App\Services\Registration::usableEngineers($q, 'e');
+        $out = [];
+        foreach ($q->distinct()->get(['k.section', 'k.parent', 'k.item', 'k.other_text']) as $r) {
+            if (!SkillForm::matchable($r->section)) continue;
+            $n = SkillForm::byPath($r->section, $r->parent, $r->item);
+            if (!$n || !$n['other']) continue; // 「その他」の節点の行だけ（L5）
+            $k = norm_skill($r->other_text);
+            if ($k !== '') $out[$k] ??= $r->other_text;
+        }
+        return $out;
+    }
+
+    // スキル登録の索引：チェックできる項目（その他を除く）の言葉と、otherNames。Matcher::hasSkill にそのまま渡せる形。
+    // 呼ぶたびに作る（覚えておかない）
+    public static function formIndex(): array
+    {
+        $idx = [];
+        $row = ['name' => '', 'years' => null, 'rank' => -1, 'fromProject' => false];
+        foreach (SkillForm::nodes() as $n) {
+            if (!$n['checkable'] || $n['other'] || !SkillForm::matchable($n['section'])) continue;
+            foreach ($n['words'] as $w) {
+                $k = norm_skill($w);
+                if ($k !== '') $idx[$k] ??= ['name' => $n['item']] + $row;
+            }
+        }
+        foreach (self::otherNames() as $k => $name) $idx[$k] ??= ['name' => $name] + $row;
+        return $idx;
+    }
+
+    // 案件の技術の項目に、該当するスキル登録の項目が有るか。合否と同じ突き合わせ（Matcher::hasSkill）を通す
+    public static function registrable(string $item, ?array $idx = null): bool
+    {
+        return Matcher::hasSkill($idx ?? self::formIndex(), $item) !== null;
+    }
+
     // 技術マスタの言葉ごとの、使っている人（[term_id => [engineer_id => true]]）。行の言葉を技術マスタで引く
     public static function usedPeople(): array
     {

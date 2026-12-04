@@ -88,7 +88,7 @@ class Matcher
     {
         $W = self::WEIGHTS;
         $idx ??= self::skillIndex($e->id);
-        $reasons = []; $missing = []; $score = 0.0;
+        $reasons = []; $missing = []; $noCheck = []; $score = 0.0;
         $reqExp = CaseExp::split($c->required_exp ?? null);
         $prefExp = CaseExp::split($c->preferred_exp ?? null);
         if ($reqExp || $prefExp) $exp ??= SkillChecks::expMany([$e->id])[$e->id] ?? [];
@@ -97,12 +97,14 @@ class Matcher
         if ($req || $reqExp) {
             $hit = 0;
             foreach ($req as $r) {
-                if ($s = self::hasSkill($idx, $r)) { $hit += $s['fromProject'] ? 0.8 : 1; $reasons[] = "必須 $r".($s['years'] ? '（'.$s['years'].'）' : ''); }
-                else $missing[] = "必須 $r";
+                if ($s = self::hasSkill($idx, $r)) {
+                    $hit += $s['fromProject'] ? 0.8 : 1; $reasons[] = "必須 $r".($s['years'] ? '（'.$s['years'].'）' : '');
+                    if ($s['fromProject']) $noCheck[] = $r; // 経歴だけでマッチ：スキル表のチェック忘れの疑い（M020。点数は今のまま）
+                } else { $missing[] = "必須 $r"; $noCheck[] = $r; }
             }
             foreach ($reqExp as $r) {
                 if (isset($exp[$r])) { $hit++; $reasons[] = "必須 $r"; }
-                else $missing[] = "必須 $r";
+                else { $missing[] = "必須 $r"; $noCheck[] = $r; }
             }
             $score += $W['required'] * $hit / (count($req) + count($reqExp));
         } else $score += $W['required'] * 0.5;
@@ -134,7 +136,8 @@ class Matcher
         if ($cs === 'any' || $es === 'any' || $cs === $es || ($cs === 'hybrid' && $es !== 'remote') || ($es === 'hybrid' && $cs !== 'onsite')) $score += $W['style'];
         else $missing[] = '働き方（リモート／出社）';
 
-        return ['score' => (int) round($score), 'reasons' => $reasons, 'missing' => $missing];
+        // noCheck＝スキル表のチェックでマッチしなかった必須の名前（マッチしなかったもの＋経歴だけでマッチしたもの）。案内メールの M020 に使う
+        return ['score' => (int) round($score), 'reasons' => $reasons, 'missing' => $missing, 'noCheck' => $noCheck];
     }
 
     // 案件に合うエンジニアを点数順に（稼働中・休止・応募済みは除く）

@@ -71,7 +71,8 @@ class V050CatalogTest extends TestCase
         $this->cleanEg($eid);
         W::saveSkills($eid, $this->checkForm(['lang/PHP/WordPress' => '']));
         $admin = DB::table('users')->where('email', 'admin@park.example')->first();
-        $cid = W::saveCase(['title' => 'Word 必須', 'required_skills' => 'Word', 'status' => 'open'], $admin);
+        // Word はスキル登録に項目が無いので、保存（saveCase）を通すと「エンジニアに確認」に移る（v0.38.3）。マッチングの突き合わせだけを見るので、列に直接入れる
+        $cid = (int) DB::table('cases')->insertGetId(['title' => 'Word 必須', 'required_skills' => 'Word', 'status' => 'open', 'created_at' => now(), 'updated_at' => now()]);
         $s = Matcher::score(DB::table('cases')->find($cid), DB::table('engineers')->find($eid));
         $this->assertContains('必須 Word', $s['missing'], 'WordPress だけの人は Word が足りない');
         $this->assertNotContains('必須 Word', $s['reasons']);
@@ -155,6 +156,6 @@ class V050CatalogTest extends TestCase
     // ---------- T21 ----------
     public function test_t21_version_shown_on_login(): void
     {
-        $this->get('/login')->assertOk()->assertSee('v0.38.2');
+        $this->get('/login')->assertOk()->assertSee('v0.38.3');
     }
 }

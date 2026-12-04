@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use App\Services\Notifier as N;
+use App\Support\CaseConfirm;
 use App\Support\CaseExp;
 use App\Support\CaseKeywords;
 use App\Support\Requirements;
@@ -831,7 +832,11 @@ class Workflow
         $k = CaseKeywords::split(CaseKeywords::items($v['required_skills'] ?? ''), CaseKeywords::items($v['preferred_skills'] ?? ''), true);
         $trim = fn ($s) => preg_replace('/^[\s　]+|[\s　]+$/u', '', $s) ?? $s; // 全角の空白も取る
         $confirm = array_values(array_filter(array_map($trim, preg_split('/\R/u', (string) ($v['confirm_items'] ?? ''))), fn ($x) => $x !== ''));
-        foreach ($k['confirm'] as $s) if (!in_array($s, $confirm, true)) $confirm[] = $s;
+        // 印つきの行（M019）で、人が必須・尚可の欄に書き直して今は欄に残っている名前は、印つきの行から外す（重ねない）。
+        // 印つきの行は、ここでは判定し直さない（あとで登録されても自動では戻さない。D1b）
+        // どちらか項目の添え書きの行は、その項目が欄から消えたら外す
+        $confirm = CaseConfirm::prune($confirm, array_merge($k['required_skills'], $k['preferred_skills']));
+        $confirm = CaseConfirm::mergeLines($confirm, $k['confirm']);
         $v['required_skills'] = $k['required_skills'] ? implode('、', $k['required_skills']) : null;
         $v['preferred_skills'] = $k['preferred_skills'] ? implode('、', $k['preferred_skills']) : null;
         $v['confirm_items'] = $confirm ? implode("\n", $confirm) : null;
@@ -942,7 +947,9 @@ class Workflow
                 'missing' => implode(' / ', $s['missing']), 'sent_by' => $actor->id, 'sent_at' => now_str()]);
             N::toEg($eid, "あなたに合う案件が届きました：{$c->title}".Ids::tag($c->code),
                 "{$c->title}\n単価：".CaseMail::priceFor($c, $eid).'／開始：'.($c->start_date ? fmt_date($c->start_date) : '相談').'／'.lbl('workStyle', $c->work_style)
-                ."\n合う点：".(implode('、', array_slice($s['reasons'], 0, 4)) ?: '—').($message ? "\n\n管理者より：$message" : '')."\n\n条件を確認のうえ、応募するか見送るかを選んでください。"
+                ."\n合う点：".(implode('、', array_slice($s['reasons'], 0, 4)) ?: '—').($message ? "\n\n管理者より：$message" : '')
+                .self::distributeNotes($c, $eid, $s['noCheck'] ?? [])
+                ."\n\n条件を確認のうえ、応募するか見送るかを選んでください。"
                 ."\n\n届いた案件の一覧：".url('/eg/offers'),
                 "/cases/$caseId", true, 'offer');
             $bySes[$e->ses_id][] = "{$e->name}（{$s['score']}点）";
@@ -955,6 +962,17 @@ class Workflow
         foreach ($engineerIds as $eid) if ($mark === '') $mark = self::selfMark($actor, (int) $eid);
         N::audit($actor->id, 'distribute', "{$mark}{$c->title} → {$count}名");
         return $count;
+    }
+
+    // 配信の案内に添える、M019 の「エンジニアに確認」の節と、M020 の「必須のチェック漏れの確認」の節（無ければ ''）
+    private static function distributeNotes(object $c, int $eid, array $noCheck): string
+    {
+        $lines = array_values(array_filter(array_map('trim', preg_split('/\R/u', (string) ($c->confirm_items ?? ''))), fn ($x) => $x !== ''));
+        $out = '';
+        if ($lines) $out .= "\n\n■ご確認ください\n".implode("\n", CaseConfirm::textLines($lines, $c->code ?? null));
+        $check = CaseConfirm::requiredCheck($noCheck, url("/engineers/{$eid}/skills"), $lines);
+        if ($check !== '') $out .= "\n\n".$check;
+        return $out;
     }
 
     // ---------- 応募と選考 ----------

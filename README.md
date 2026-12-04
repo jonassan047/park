@@ -87,6 +87,19 @@ git pull --ff-only
 
 緑系・丸いフォント（M PLUS Rounded 1c、Google Fonts）の公園風。見本は 41_Park-Project の `99_Data/index.html`（2026-10-16 に適用）。トップの写真（`public/img/`）は Unsplash のフリー画像を取り込んだもの（外部からは読み込まない）。
 
+### スキル登録に該当する項目が無い必須・尚可は「エンジニアに確認」へ（v0.38.3。2026-12-04）
+
+- 正本は `41_Park-Project/01_Rules/マッチングのルール.md` の M019。案件の必須・尚可の**技術**の項目のうち、エンジニアのスキル登録に該当する項目が無いものは、技術マスタに載っていても合否・点数に使わず、`cases.confirm_items` に **`［必須］`・`［尚可］` の印つきの行**（`App\Support\CaseConfirm`）で入れる。印の無い行は今までの M011（マスタにも業務にも当たらない文）。
+- 「該当する項目が有る」の判定は `SkillChecks::registrable`（`Matcher::hasSkill` を通すので、合否の突き合わせと同じ）。索引（`SkillChecks::formIndex`）は、スキル登録でチェックできる項目（その他を除く。`match` が false でない節）の言葉と、**検索の対象になりうるエンジニアが「その他」に登録した名前**（`SkillChecks::otherNames`。本登録済みで使える・参加中の SES・休止でない。経歴は数えない）。業務の項目（`required_exp`）は skill_form の項目なので対象外。
+- 判定するのは、取り込み・保存・AI の結果を入れるとき（`CaseKeywords::split` → `CaseKeywords::sortOut`、`CaseParser::finishSkills`、`Workflow::keywordColumns`、`CaseAi::apply`。AI の自動は今の「エンジニアに確認」を残して足す）と、コマンドのときだけ。**あとでエンジニアが「その他」に登録しても、案件は自動では戻らない**（案件の編集で必須（尚可）の欄に書き直して保存するか、コマンドで戻す）。
+- 文の形は `CaseConfirm::textLines`（メール・案件の画面・返事のリンクの画面で同じ）。必須 →（尚可）→ `※不明箇所に関してはSES・担当者へお問い合わせください。` → M011 の項目。案内メールの `CaseSearch::confirmBlock`、案件の画面の案内 `CaseMail::render`、画面 `cases/_confirm_list.blade.php`。返事が必須になる仕組みは M011 と同じ。
+- 検索画面の「追加」で足した技術が該当なしなら、必須・尚可に足さず印つきで「エンジニアに確認」に足し、知らせを出す。保存済みの検索の、手で足した該当なしの項目も `CaseSearch::conditions` で移る（並びは［エンジニアを検索］を押し直したとき）。
+- 既存の案件は `php artisan park:case-keywords --unregistered [--id=] [--apply]`（募集中・下書き。`--id` は状態を問わない）で、移す・戻すの両方向を出す（`--apply` のときだけ書き換え、`audit_log` に `case-keywords-unregistered`）。必須が0項目・1項目になる案件は警告する。**公開版で `--apply` を流すのは TEZZO の了承を取ってから**。マイグレーションなし。テストは `tests/Feature/V0383UnregisteredConfirmTest.php`。
+
+- **M020：案内メールの「必須のチェック漏れの確認」**（v0.38.3）：本人あての案内メールに、その人がマッチしなかった必須の項目を「以下の項目も必須になっています。ご確認の上、項目にチェックが抜けていた場合は追加をお願いします。」＋スキル登録の画面（`/engineers/{id}/skills`）のリンクで出す（`CaseConfirm::requiredCheck`）。差し込みは `{必須の確認}`（`CaseSearch::body`＝プレビュー・`properTemplate`・`renderProper`、`CaseMail::render`）。その人の `judge` の必須で、hit が false のものと、経歴だけでマッチしたもの（`fromProject`。案件の画面の案内・配信は `score['noCheck']`）。「エンジニアに確認」と同じ名前は外す（`renderProper`・`renderStaff` にも渡す）。M019 の印つきの項目は必須の列に無く、重ねない。全部マッチした人には行ごと出さない。返事は必須にしない（`case_mails.confirm_items` には入れない）。他社の担当者あて（`renderStaff`）はエンジニアごと（`【イニシャル】`）。追加の宛先には出さない。
+
+- **v0.38.3 のレビュー対応**：本文から拾った技術を必須にするかは、移す前の必須で判定する（`required_before`）。`{必須の確認}` が本文に無くても自動で足す（`CaseConfirm::withSlot`）。配信（`Workflow::distribute`）の案内にも「エンジニアに確認」と M020 の節を入れ、他社の担当者あての雛形（`staffTemplate`）にも「エンジニアに確認」の節を入れる。M020 には、経歴だけでマッチした必須も出す（`Matcher::score` の `noCheck`。点数・合否は今のまま）。どちらか項目の中に登録できない技術があれば、項目は残して `［必須］名前（「…」のうち、スキル登録に項目が無いもの）` を「エンジニアに確認」に添える。同じ名前の印なしの行は印つきに置き換える。印は半角 `[必須]` や前の空白にも寛容。必須が0項目になったら知らせを出す。`otherNames` は「その他」の節点の行だけ。
+
 ### 必須・尚可の“どちらか”の項目（v0.38.2。2026-12-03）
 
 - 「Java or Python」「MySQL / PostgreSQL等」のような、どちらか一方でよい書き方は、「MySQL または PostgreSQL」の1項目にまとめる（`CaseKeywords::OR_SEP`）。「or」「または」などはいつでも。「/」「／」は、その書き方のすぐ後ろ（次の「、」「（」まで）に「等」「など」「いずれか」「どちらか」などの手がかりがあるときだけ（「Java/Spring Boot」「HTML/CSS」は2項目のまま）。「、」「・」で並べたものは今までどおり別々。「C/C++」は C++、「CI/CD」はそのまま。- 判定（`Matcher::hasSkill`）・検索の条件・面談の想定質問・スキルの「合わせる」の印は、中のどれか1つに当たれば当たり。どちらか項目は技術マスタに足さない。
@@ -184,7 +197,7 @@ SES が受けた案件メールから、エンジニアへの案内メールを�
 - **案件の画面**（`cases/show.blade.php`。`CaseMail::canSend` の人だけ新しい配置。カードは部分テンプレート `cases/_card_*.blade.php` に分けて両方の配置で使う）：左＝メール本文（`raw_text`。下に折りたたみの案件票）→ 案内メール（＋追加の宛先）→ プロバイダーへの返信 → この案件への応募 → エンジニアとのやり取り。右＝AI の読み直し → エンジニアを検索（`#keywords`）。「エンジニアとの相性」の表は、この人たちの画面からは外した（選択画面に移した。ほかの企業の SES には今までどおり出る）。
 - **エンジニアを検索**：必須・尚可・エンジニアに確認の項目に、チェック（`on[side][]`、フォームの目印 `kw=1`。外れたチェックは送られないため。`kw` が無い古い POST は `off[side][]` の読み方）。各節の最後の「追加」は `POST /cases/{id}/keywords`（条件だけ保存。検索はしない）、「エンジニアを検索」は `POST /cases/{id}/search`（保存して検索 → `/searches/{sid}`）。`GET /cases/{id}/search` は `/cases/{id}#keywords` へ移す。条件の JSON に `confirm`（エンジニアに確認。`kind=text`）を足した。点数・合否には使わない。
 - **エンジニアを選択**（`/searches/{sid}`）：「すべてを選択」、点数・マッチした点・マッチしなかった点・件数の列、「エンジニアを追加」（今の「一覧に足す」）、「メールアドレスを追加」。
-- **エンジニアに確認とメール**：チェックした「エンジニアに確認」は、検索から送るメール（`CaseSearch::defaultBody` の `{確認事項の節}`）に「■ご確認ください（必ずご返信ください）」の節と、返事が必須の一文で入る（0件なら節ごと無い）。送ったときの項目は `case_mails.confirm_items` に残し、返事のリンクの画面（`ReplyController`）は、これがあるとひとことを必須にする（空なら記録せず戻す）。案件の画面の案内（`/cases/{id}/mail`）は今の一行のまま。
+- **エンジニアに確認とメール**：チェックした「エンジニアに確認」は、検索から送るメール（`CaseSearch::defaultBody` の `{確認事項の節}`）に「■ご確認ください（必ずご返信ください）」の節と、返事が必須の一文で入る（0件なら節ごと無い）。送ったときの項目は `case_mails.confirm_items` に残し、返事のリンクの画面（`ReplyController`）は、これがあるとひとことを必須にする（空なら記録せず戻す）。案件の画面の案内（`/cases/{id}/mail`）は今の一行のまま（印つきの行があるときだけ、決まった文で出す。v0.38.3）。
 - **追加の宛先**（PARK に登録していない人。表 `case_search_extras`）：1行に1件「アドレス」か「名前 <アドレス>」。1回 10 件（`MAX_EXTRA_ADD`）・1つの検索 30 件（`MAX_EXTRAS`）まで。足せないもの：形が正しくない・同じ検索にある・この案件で送ったことがある・登録しているエンジニアのアドレス・PARK 自身のアドレス。送るのは `CaseSearch::sendExtras`（案件の行と宛先の行を押さえ、`sent_at` が空の行だけ更新して送る。件名の `[PARK-…]`・返信先 `park+トークン@…` と送った担当者・本文の最後の案内番号）。合う点・個別メッセージ・返事のリンク・PARK の画面のリンクは入れない。`case_mails`・`case_offers` は作らない。監査 `case-search-extra-add`・`case-search-extra-send`（アドレスは書かない）。
 - **返信の紐付け**：トークンの種類 `search-extra`（`reply_tokens.search_extra_id`）。①宛先トークン ②In-Reply-To は今のまま当たる。③件名・④本文の案内番号は、差出人がその宛先のアドレスのときだけ。`inbound_mails` は `sender_kind='extra'`・`search_extra_id`・`engineer_id` は空。受注 SES の担当者全員にお知らせだけ（メールなし）。差出人は伏せない。プロバイダーへの返信の下書きは作らない。案件の画面の「追加の宛先」に送った日と「返信メール n 件」（`/inbound?case=…&extra=…`）。管理者は読むだけ。ほかの企業・エンジニアには見えない。
 - **版**：`v0.15.0`（`config/park.php`）。マイグレーションは `2026_11_21_000002_case_search_extras.php`（足すだけ。`down` は足したものを消す）。

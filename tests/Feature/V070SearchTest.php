@@ -232,16 +232,26 @@ class V070SearchTest extends TestCase
         $before = (array) DB::table('cases')->where('id', $cid)->first(['required_skills', 'preferred_skills', 'required_exp', 'preferred_exp']);
         $terms = DB::table('skill_terms')->count();
         $exp = array_key_first(SkillForm::caseItems());
-        $sid = $this->search(self::SES1, $cid, ['add_req' => "ZZ架空の技術、Postgres\n$exp\nJava", 'add_pref' => 'Docker']);
+        $sid = $this->search(self::SES1, $cid, ['add_req' => "Ruby、Postgres\n$exp\nJava", 'add_pref' => 'Docker']);
         $cond = json_decode(DB::table('case_searches')->where('id', $sid)->value('conditions'), true);
         $byName = collect($cond['req'])->keyBy('name');
-        $this->assertSame('skill', $byName['ZZ架空の技術']['kind']);
+        $this->assertSame('skill', $byName['Ruby']['kind']);
         $this->assertSame('added', $byName['PostgreSQL']['src']);
         $this->assertSame('exp', $byName[$exp]['kind']);
         $this->assertSame(1, collect($cond['req'])->where('name', 'Java')->count()); // 重ねない
         $this->assertContains('Docker', array_column($cond['pref'], 'name'));
         $this->assertSame($before, (array) DB::table('cases')->where('id', $cid)->first(['required_skills', 'preferred_skills', 'required_exp', 'preferred_exp']));
         $this->assertSame($terms, DB::table('skill_terms')->count());
+    }
+
+    // v0.38.3（M019）：スキル登録に項目が無い架空の語は、必須に入らず「エンジニアに確認」（印つき）に入る
+    public function test_t7b_unregistered_added_word_goes_to_confirm(): void
+    {
+        $cid = $this->mkCase();
+        $sid = $this->search(self::SES1, $cid, ['add_req' => 'ZZ架空の技術']);
+        $cond = json_decode(DB::table('case_searches')->where('id', $sid)->value('conditions'), true);
+        $this->assertNotContains('ZZ架空の技術', array_column($cond['req'], 'name'));
+        $this->assertContains('［必須］ZZ架空の技術', array_column($cond['confirm'], 'name'));
     }
 
     public function test_t8_off_item_is_not_judged(): void
@@ -258,14 +268,14 @@ class V070SearchTest extends TestCase
     {
         $cid = $this->mkCase();
         $off = ['pref' => [CS::key(['kind' => 'skill', 'name' => 'AWS'])]];
-        $this->search(self::SES1, $cid, ['add_req' => 'ZZ架空の技術'] + $this->onExcept($cid, $off));
-        $this->search(self::SES1, $cid, ['add_req' => 'ZZ架空の技術'] + $this->onExcept($cid, $off));
+        $this->search(self::SES1, $cid, ['add_req' => 'Ruby'] + $this->onExcept($cid, $off));
+        $this->search(self::SES1, $cid, ['add_req' => 'Ruby'] + $this->onExcept($cid, $off));
         $this->assertSame(1, DB::table('case_searches')->where('case_id', $cid)->count());
         $s = DB::table('case_searches')->where('case_id', $cid)->first();
         $cond = CS::conditions($this->c($cid), $s);
-        $this->assertContains('ZZ架空の技術', array_column($cond['req'], 'name'));
+        $this->assertContains('Ruby', array_column($cond['req'], 'name'));
         $this->assertFalse($cond['pref'][0]['on']);
-        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('ZZ架空の技術');
+        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('Ruby');
     }
 
     public function test_t10_list_shows_passers_only_and_empty_message(): void
@@ -282,7 +292,7 @@ class V070SearchTest extends TestCase
         $this->assertSame(2, DB::table('case_search_members')->where('search_id', $sid)->count());
         $this->assertNotNull($f);
 
-        $cid2 = $this->mkCase(self::SES1, ['required_skills' => 'ZZNobodyHas', 'preferred_skills' => '']);
+        $cid2 = $this->mkCase(self::SES1, ['required_skills' => 'Kubernetes', 'preferred_skills' => '']); // スキル登録に項目が有って、誰も持っていない技術（項目が無い技術は v0.38.3 で「エンジニアに確認」に移る）
         $sid2 = $this->search(self::SES1, $cid2);
         $this->as(self::SES1)->get("/searches/$sid2")->assertOk()->assertSee('条件に合う自社のエンジニアがいません');
     }
@@ -563,7 +573,7 @@ class V070SearchTest extends TestCase
 
     public function test_t23_version(): void
     {
-        $this->assertSame('v0.38.2', config('park.version'));
-        $this->get('/login')->assertOk()->assertSee('v0.38.2');
+        $this->assertSame('v0.38.3', config('park.version'));
+        $this->get('/login')->assertOk()->assertSee('v0.38.3');
     }
 }

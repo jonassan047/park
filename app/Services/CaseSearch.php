@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Services\Notifier as N;
+use App\Support\CaseConfirm;
 use App\Support\CaseExp;
 use App\Support\SkillCatalog;
 use Illuminate\Support\Facades\DB;
@@ -74,6 +75,8 @@ class CaseSearch
         $prev = $s ? (json_decode((string) $s->conditions, true) ?: []) : [];
         $cols = ['req' => ['required_skills', 'required_exp'], 'pref' => ['preferred_skills', 'preferred_exp']];
         $out = [];
+        $moved = []; // 前の検索で手で足した必須・尚可のうち、スキル登録に該当する項目が無いもの（M019）。「エンジニアに確認」へ移す
+        $idx = null;
         foreach ($cols as $side => [$skillCol, $expCol]) {
             $items = [];
             foreach (skill_items($c->$skillCol) as $w) $items[] = ['name' => self::skillName($w), 'kind' => 'skill', 'src' => 'case', 'on' => true];
@@ -93,12 +96,21 @@ class CaseSearch
             foreach ($items as $it) $have[self::key($it)] = true;
             foreach ($prev[$side] ?? [] as $p) {
                 if (($p['src'] ?? '') !== 'added' || isset($have[self::key($p)])) continue;
+                if (($p['kind'] ?? '') !== 'exp' && !SkillChecks::registrable((string) $p['name'], $idx ??= SkillChecks::formIndex())) {
+                    $moved[] = [$side, (string) $p['name'], !empty($p['on'])];
+                    $have[self::key($p)] = true;
+                    continue;
+                }
                 $items[] = ['name' => (string) $p['name'], 'kind' => $p['kind'] === 'exp' ? 'exp' : 'skill', 'src' => 'added', 'on' => !empty($p['on'])];
                 $have[self::key($p)] = true;
             }
             $out[$side] = $items;
         }
         $out['confirm'] = self::confirmConditions($c, $prev['confirm'] ?? []);
+        foreach ($moved as [$side, $name, $on]) {
+            foreach ($out['confirm'] as $cur) if (CaseConfirm::plain((string) $cur['name']) === $name) continue 2;
+            $out['confirm'][] = ['name' => CaseConfirm::mark($side, $name), 'kind' => 'text', 'src' => 'added', 'on' => $on];
+        }
         return $out;
     }
 
@@ -162,10 +174,12 @@ class CaseSearch
     }
 
     // 手で足した項目（「、」や改行で区切って複数）を、$side（req・pref）に足す。重なる項目は足さず、外してあれば戻す
-    public static function addItems(array $cond, string $side, ?string $text): array
+    // スキル登録に該当する項目が無い技術（M019）は、必須・尚可に足さず、印つきで「エンジニアに確認」に足す。$moved にその名前を入れる（画面の知らせ用）
+    public static function addItems(array $cond, string $side, ?string $text, ?array &$moved = null): array
     {
         if ($side === 'confirm') return self::addConfirm($cond, $text);
         $exps = \App\Support\SkillForm::caseItems();
+        $idx = null;
         $n = 0;
         foreach (preg_split('/[、,，\r\n;；]+/u', (string) $text) as $w) {
             $w = trim(mb_substr(trim($w), 0, self::MAX_ITEM_LEN));
@@ -179,16 +193,42 @@ class CaseSearch
                     if (self::key($cur) === self::key($it)) { $cur['on'] = true; $found = true; break; }
                 }
                 unset($cur);
-                if (!$found) $cond[$side][] = $it;
+                if ($found) continue;
+                if ($it['kind'] === 'skill' && !SkillChecks::registrable($it['name'], $idx ??= SkillChecks::formIndex())) {
+                    $cond = self::moveToConfirm($cond, $side, $it['name']);
+                    if ($moved !== null) $moved[] = $it['name'];
+                    continue;
+                }
+                $cond[$side][] = $it;
+                // どちらか項目の中に登録できない技術があれば、案件の欄からと同じく、添え書きの行を「エンジニアに確認」に足す（M2）
+                if ($it['kind'] === 'skill') {
+                    $alts = \App\Support\CaseKeywords::alternatives($it['name']);
+                    if (count($alts) >= 2) {
+                        foreach ($alts as $a) if (!SkillChecks::registrable($a, $idx ??= SkillChecks::formIndex())) $cond = self::moveToConfirm($cond, $side, CaseConfirm::altName($a, $it['name']));
+                    }
+                }
             }
         }
+        return $cond;
+    }
+
+    // スキル登録に該当する項目が無い技術を、印つき（［必須］・［尚可］）で「エンジニアに確認」に足す（同じ名前があれば、オンにするだけ）
+    private static function moveToConfirm(array $cond, string $side, string $name): array
+    {
+        $cond['confirm'] ??= [];
+        foreach ($cond['confirm'] as &$cur) {
+            if (CaseConfirm::plain((string) $cur['name']) === $name) { $cur['on'] = true; unset($cur); return $cond; }
+        }
+        unset($cur);
+        $cond['confirm'][] = ['name' => CaseConfirm::mark($side, $name), 'kind' => 'text', 'src' => 'added', 'on' => true];
         return $cond;
     }
 
     // 画面のフォームの値を条件に反映する。$input は Request の入力（配列）
     // kw=1（新しいフォーム）：on[side][] にある鍵だけオン、無い鍵はオフ（外れたチェックはブラウザが送らないため、目印の kw で区別する）
     // kw が無い（古い形・空の POST）：off[side][] にある鍵だけオフ。off が無ければ前回の状態のまま
-    public static function applyForm(array $cond, array $input): array
+    // $moved：「追加」で足した技術のうち、スキル登録に該当する項目が無く「エンジニアに確認」に入れた名前（M019）
+    public static function applyForm(array $cond, array $input, ?array &$moved = null): array
     {
         $sides = ['req', 'pref', 'confirm'];
         if (!empty($input['kw'])) {
@@ -205,7 +245,7 @@ class CaseSearch
                 unset($it);
             }
         }
-        foreach ($sides as $side) $cond = self::addItems($cond, $side, (string) ($input['add_'.$side] ?? ''));
+        foreach ($sides as $side) $cond = self::addItems($cond, $side, (string) ($input['add_'.$side] ?? ''), $moved);
         return $cond;
     }
 
@@ -327,11 +367,12 @@ class CaseSearch
         $out = ['req' => [], 'pref' => [], 'h' => 0, 'n' => 0, 'k' => 0, 'm' => 0, 'monthsSum' => 0];
         foreach (['req' => ['h', 'n'], 'pref' => ['k', 'm']] as $side => [$hitKey, $allKey]) {
             foreach ($items[$side] ?? [] as $it) {
-                $row = ['name' => $it['name'], 'kind' => $it['kind'], 'hit' => false, 'months' => 0, 'label' => ''];
+                $row = ['name' => $it['name'], 'kind' => $it['kind'], 'hit' => false, 'months' => 0, 'label' => '', 'fromProject' => false];
                 if ($it['kind'] === 'exp') {
                     $row['hit'] = isset($exp[$it['name']]);
                 } elseif ($s = Matcher::hasSkill($idx, $it['name'])) {
                     $row['hit'] = true;
+                    $row['fromProject'] = !empty($s['fromProject']);
                     $rank = (int) ($s['rank'] ?? -1);
                     $row['months'] = max((int) ($s['months'] ?? 0), $rank >= 0 ? $rank * 12 : 0);
                     $row['label'] = self::yearsLabel($row['months'], !empty($s['fromProject']), $s['years'] ?? null);
@@ -589,20 +630,22 @@ class CaseSearch
     public static function defaultBody(): string
     {
         return "{呼び名} さん\n\nお疲れさまです。{送り主}です。\nあなたに合いそうな案件が届いたので、ご案内します。\n\n"
-            ."■案件：{案件名}\n■案件 ID：{案件ID}\n■単価：{単価}\n■開始：{開始}\n■場所・働き方：{場所}／{働き方}\n■必須：{必須}\n■尚可：{尚可}\n\n{確認事項の節}\n\n■あなたに合う点：{合う点}\n\n"
+            ."■案件：{案件名}\n■案件 ID：{案件ID}\n■単価：{単価}\n■開始：{開始}\n■場所・働き方：{場所}／{働き方}\n■必須：{必須}\n■尚可：{尚可}\n\n{確認事項の節}\n\n{必須の確認}\n\n■あなたに合う点：{合う点}\n\n"
             ."{個別メッセージ}\n\n"
             ."ご興味があれば、このメールに返信してください（条件で気になる点があれば、それも一緒に）。\n見送る場合も、理由をひとこと返信いただけると、次のご案内の参考にします。";
     }
 
     // 「エンジニアに確認」の節（チェックした項目だけ。0件なら空）。返事が必須であることを書く
     // $byLink：返信が届かない（受信が使えない他社のエンジニアあて）ので、返事のリンクの「ひとこと」で答えてもらうとき
-    public static function confirmBlock(array $names, bool $byLink = false): string
+    // 印つきの行（［必須］・［尚可］。スキル登録に該当する項目が無い条件。M019）があれば、決まった文でまとめて出す（CaseConfirm::textLines）。
+    // $code は案件 ID（文の中の案件は ID で示す）
+    public static function confirmBlock(array $names, bool $byLink = false, ?string $code = null): string
     {
         $names = array_values(array_filter(array_map('trim', $names), fn ($n) => $n !== ''));
         if (!$names) return '';
         $how = $byLink ? '下の返事のリンクの「ひとこと」で' : 'このメールへの返信で';
         return "■ご確認ください（必ずご返信ください）\n"
-            .implode("\n", array_map(fn ($n) => '・'.$n, $names))
+            .implode("\n", CaseConfirm::textLines($names, $code))
             ."\n上の項目について、{$how}必ずお答えください（お答えがないと、ご提案を進められません）。";
     }
 
@@ -646,7 +689,8 @@ class CaseSearch
         $vals = [
             '{個別メッセージ}' => self::clean($row['member']->message ?? null),
             '{必須}' => $names($items['req']) ?: '—', '{尚可}' => $names($items['pref']), '{合う点}' => implode('、', $fit) ?: '—',
-            '{確認事項の節}' => self::confirmBlock($confirm, !$row['own'] && !Inbound::enabled()), // 受信が使えない他社のエンジニアは、返信が届かない
+            '{確認事項の節}' => self::confirmBlock($confirm, !$row['own'] && !Inbound::enabled(), $c->code ?? null), // 受信が使えない他社のエンジニアは、返信が届かない
+            '{必須の確認}' => self::requiredCheckFor($row, $confirm), // M020：その人がマッチしなかった必須。全部マッチなら空（行ごと消える）
         ];
         $tpl = self::defaultBody();
         if ($vals['{尚可}'] === '') $tpl = str_replace("■尚可：{尚可}\n", '', $tpl); // 尚可が無ければ、その行ごと無くす
@@ -659,6 +703,19 @@ class CaseSearch
             $text = preg_replace_callback('/^■単価：.*$/mu', fn () => '■単価：'.$price, $text, 1) ?? $text;
         }
         return ['subject' => CaseMail::defaultSubject($c), 'body' => $text, 'confirm' => $confirm];
+    }
+
+    // スキル表のチェックでマッチしなかった必須の項目の名前（judge の結果。マッチしなかったもの＋経歴だけでマッチしたもの＝チェック忘れの疑い。M020）。
+    // 「エンジニアに確認」に入れた印つきの項目は、必須の列に無いので入らない
+    public static function missingReq(array $row): array
+    {
+        return array_values(array_map(fn ($it) => $it['name'], array_filter($row['j']['req'] ?? [], fn ($it) => empty($it['hit']) || !empty($it['fromProject']))));
+    }
+
+    // 必須のチェック漏れの確認の節（M020。本人あて）。スキル登録の画面へのリンク付き。全部マッチなら ''
+    private static function requiredCheckFor(array $row, array $confirm = []): string
+    {
+        return CaseConfirm::requiredCheck(self::missingReq($row), url('/engineers/'.(int) $row['e']->id.'/skills'), $confirm);
     }
 
     private static function clean(?string $v): string
@@ -683,7 +740,7 @@ class CaseSearch
         $names = fn (array $list) => implode('、', array_column($list, 'name'));
         return ['title' => $c->title, 'code' => ($c->code ?? null) ?: '—', 'start' => $c->start_date ? fmt_date($c->start_date) : '相談',
             'place' => ($c->location ?: '—').'／'.lbl('workStyle', $c->work_style), 'req' => $names($items['req']) ?: '—', 'pref' => $names($items['pref']),
-            'confirm' => self::confirmBlock(array_column($items['confirm'], 'name'), $byLink), 'confirmNames' => array_column($items['confirm'], 'name')];
+            'confirm' => self::confirmBlock(array_column($items['confirm'], 'name'), $byLink, $c->code ?? null), 'confirmNames' => array_column($items['confirm'], 'name')];
     }
 
     // プロパーの本文の単価：受注 SES なら案件の金額（無ければ「相談」）。パートナー側の検索なら、紹介の依頼で伝えられた単価（無ければ「相談」）
@@ -705,7 +762,7 @@ class CaseSearch
             ."■案件：{$l['title']}\n■案件 ID：{$l['code']}\n■単価：".self::properPrice($u, $c, $s)."\n■開始：{$l['start']}\n■場所・働き方：{$l['place']}\n■必須：{$l['req']}\n"
             .($l['pref'] !== '' ? "■尚可：{$l['pref']}\n" : '')
             ."\n".($l['confirm'] !== '' ? $l['confirm']."\n\n" : '')
-            ."■あなたに合う点：{合う点}\n\n{個別メッセージ}\n\n"
+            ."{必須の確認}\n\n■あなたに合う点：{合う点}\n\n{個別メッセージ}\n\n"
             ."ご興味があれば、このメールに返信してください（条件で気になる点があれば、それも一緒に）。\n見送る場合も、理由をひとこと返信いただけると、次のご案内の参考にします。";
         return $text;
     }
@@ -718,30 +775,42 @@ class CaseSearch
             .self::messageBlock($s)
             ."■案件：{$l['title']}\n■案件 ID：{$l['code']}\n■単価：".($c->price ? man($c->price) : '相談')."\n■開始：{$l['start']}\n■場所・働き方：{$l['place']}\n■必須：{$l['req']}\n"
             .($l['pref'] !== '' ? "■尚可：{$l['pref']}\n" : '')
-            ."\n■ご紹介をお願いしたい方（貴社のエンジニア）\n{依頼するエンジニア}\n\n"
+            .($l['confirmNames'] ? "\n■ご確認ください\n".implode("\n", CaseConfirm::textLines($l['confirmNames'], $c->code ?? null))."\n" : '') // M1：エンジニアに確認の節（紹介を受けた会社には、返事の必須の一文は付けない）
+            ."\n■ご紹介をお願いしたい方（貴社のエンジニア）\n{依頼するエンジニア}\n\n{必須の確認}\n\n"
             ."上の方への案内や、ほかの方の検索は、PARK の案件の画面からできます。\nここに書いた単価が、貴社から案内するときの単価になります。";
     }
 
     // プロパー1人分の本文：{呼び名}・{合う点}・{個別メッセージ} を差し替える（個別メッセージが空なら、その行ごと消す）
-    public static function renderProper(string $body, array $row): string
+    // $confirm：案件の「エンジニアに確認」の項目名（M020 から、同じ名前を外す）
+    public static function renderProper(string $body, array $row, array $confirm = []): string
     {
         $fit = [];
         foreach (['req', 'pref'] as $side) foreach ($row['j'][$side] as $it) if ($it['hit']) $fit[] = $it['name'].($it['label'] ? '（'.$it['label'].'）' : '');
-        $vals = ['{合う点}' => implode('、', $fit) ?: '—', '{個別メッセージ}' => self::clean($row['member']->message ?? null)];
+        $check = self::requiredCheckFor($row, $confirm);
+        $vals = ['{合う点}' => implode('、', $fit) ?: '—', '{個別メッセージ}' => self::clean($row['member']->message ?? null), '{必須の確認}' => $check];
         $call = CaseMail::callName($row['e'], true);
-        return self::fill(str_replace("\r\n", "\n", $body), $vals, fn ($t) => str_replace('{呼び名}', $call, $t));
+        $body = str_replace("\r\n", "\n", $body);
+        if ($check !== '') $body = CaseConfirm::withSlot($body); // 本文に差し込みが無い（直して消した・前の下書き）ときも、自動で足す
+        return self::fill($body, $vals, fn ($t) => str_replace('{呼び名}', $call, $t));
     }
 
     // 担当者1人分の本文：{宛名}（企業名 氏名）・{依頼するエンジニア}（イニシャルを「・K.A」の形で1行ずつ）を差し替える
-    public static function renderStaff(string $body, object $user, array $engineerIds): string
+    // $missing：[engineer_id => その人がマッチしなかった必須の名前…]（M020）。{必須の確認} は、エンジニアごと（イニシャル）に分けて出す。全員が全部マッチなら空（行ごと消える）
+    public static function renderStaff(string $body, object $user, array $engineerIds, array $missing = [], array $confirm = []): string
     {
         $lines = [];
+        $checks = [];
         foreach ($engineerIds as $id) {
             $ini = DB::table('engineers')->where('id', (int) $id)->value('initials');
-            $lines[] = '・'.($ini ?: '（イニシャル未登録）');
+            $label = $ini ?: '（イニシャル未登録）';
+            $lines[] = '・'.$label;
+            $b = CaseConfirm::requiredCheck($missing[(int) $id] ?? [], url('/engineers/'.(int) $id.'/skills'), $confirm);
+            if ($b !== '') $checks[] = '【'.$label.'】'."\n".$b;
         }
         $list = $lines ? implode("\n", $lines) : '（指定なし。貴社のエンジニアからお探しください）';
-        return self::fill(str_replace("\r\n", "\n", $body), ['{依頼するエンジニア}' => $list, '{宛名}' => staff_label($user)], fn ($t) => $t);
+        $body = str_replace("\r\n", "\n", $body);
+        if ($checks) $body = CaseConfirm::withSlot($body); // 本文に差し込みが無いときは、末尾に自動で足す
+        return self::fill($body, ['{依頼するエンジニア}' => $list, '{必須の確認}' => implode("\n\n", $checks), '{宛名}' => staff_label($user)], fn ($t) => $t);
     }
 
     // 作成画面に出す、送るプロパー（チェック済み・未送信の自社のエンジニア）と追加の宛先（チェック済み・未送信）
@@ -802,7 +871,7 @@ class CaseSearch
         foreach (self::evaluate($u, $c, json_decode((string) $s->conditions, true) ?: []) as $row) {
             $eid = (int) $row['e']->id;
             if (!isset($members[$eid]) || !$row['own'] || $row['sent'] !== null) continue;
-            $items[$eid] = ['subject' => $subject, 'body' => self::renderProper($body, $row + ['member' => $members[$eid]]), 'confirm' => $confirm, 'price_text' => $price];
+            $items[$eid] = ['subject' => $subject, 'body' => self::renderProper($body, $row + ['member' => $members[$eid]], $confirm), 'confirm' => $confirm, 'price_text' => $price];
         }
         if (!$items) return 0;
         // 同時に2回押されても、同じ人に2通出さない：案件の行を押さえてから、送信済みを見直して送る
@@ -822,7 +891,11 @@ class CaseSearch
         $price = self::priceTextOf($body);
         $sent = 0;
         $skipped = 0;
-        DB::transaction(function () use ($u, $c, $s, $staffIds, $subject, $body, $price, &$sent, &$skipped) {
+        // M020：エンジニアごとの、マッチしなかった必須の名前（1回だけ評価する）
+        $missing = [];
+        foreach (self::evaluate($u, $c, json_decode((string) $s->conditions, true) ?: []) as $row) $missing[(int) $row['e']->id] = self::missingReq($row);
+        $confirmNames = array_column(self::activeItems(json_decode((string) $s->conditions, true) ?: [])['confirm'], 'name');
+        DB::transaction(function () use ($u, $c, $s, $staffIds, $subject, $body, $price, $missing, $confirmNames, &$sent, &$skipped) {
             DB::table('cases')->where('id', $c->id)->lockForUpdate()->first(); // 同時に2回押されても、同じ担当者に2通出さない
             foreach (array_values(array_unique(array_map('intval', $staffIds))) as $id) {
                 $st = DB::table('case_search_staff')->where('id', $id)->where('search_id', $s->id)->first();
@@ -832,7 +905,7 @@ class CaseSearch
                 // 先に「送った」印を付ける。0行なら、ほかで送っているので送らない
                 $claimed = DB::table('case_search_staff')->where('id', $st->id)->whereNull('sent_at')->update(['sent_at' => now_str(), 'sent_by' => $u->id, 'in_batch' => false, 'checked' => false, 'updated_at' => now_str()]);
                 if (!$claimed) { $skipped++; continue; }
-                $text = self::renderStaff($body, $user, (array) json_decode((string) $st->engineer_ids, true));
+                $text = self::renderStaff($body, $user, (array) json_decode((string) $st->engineer_ids, true), $missing, $confirmNames);
                 $text .= "\n\n▼案件の画面（紹介の依頼）\n".url("/cases/{$c->id}#referral")."\n※このメールに返信しても届きません。ご返事（案内・推薦・辞退）は上の画面からお願いします。";
                 // Reply-To は付けない：他社の人に個人のアドレスを出さない。返事は PARK の画面で受ける
                 $outbox = N::queueMail($user->email, $user->name, $subject, $text, 'case-referral', null, null);
@@ -949,6 +1022,7 @@ class CaseSearch
     {
         $body = str_replace("\r\n", "\n", $body ?? self::properTemplate($u, $c, $s));
         $body = preg_replace('/^.*\{合う点\}.*\n?/mu', '', $body) ?? $body;
+        $body = preg_replace('/^[ \x{3000}]*\{必須の確認\}[ \x{3000}]*\n?/mu', '', $body) ?? $body; // 追加の宛先は、スキル表が無いので出さない（M020）
         $body = preg_replace('/^[ \x{3000}]*\{個別メッセージ\}[ \x{3000}]*\n?/mu', '', $body) ?? $body;
         $body = $x->name ? str_replace('{呼び名} さん', $x->name.' 様', $body) : str_replace('{呼び名} さん', 'ご担当者 様', $body);
         $body = str_replace('{呼び名}', $x->name ?: 'ご担当者', $body);

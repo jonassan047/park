@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Services\Notifier as N;
+use App\Support\CaseConfirm;
 use App\Support\CaseExp;
 use App\Support\SkillCatalog;
 use Illuminate\Support\Facades\DB;
@@ -216,7 +217,23 @@ TXT;
             'required_exp' => $fin['required_exp'], 'preferred_exp' => $fin['preferred_exp'], 'updated_at' => now_str(),
         ];
         if ($replaceAll) $upd += ['confirm_items' => $v['confirm_items'], 'required_lines' => $fin['required_lines'] ?: null, 'preferred_lines' => $fin['preferred_lines'] ?: null];
+        else {
+            // 自動のときも、スキル登録に該当する項目が無い必須・尚可（印つきの行）は、今の「エンジニアに確認」を残したまま後ろに足す（M019）
+            $marks = array_values(array_filter(preg_split('/\R/u', (string) $v['confirm_items']), fn ($x) => CaseConfirm::side($x) !== null));
+            $now = array_values(array_filter(array_map('trim', preg_split('/\R/u', (string) $case->confirm_items)), fn ($x) => $x !== ''));
+            // 必須・尚可の欄に戻った名前の印つきの行・欄から消えたどちらか項目の添え書きの行は外し、新しい印つきの行を足す
+            $merged = CaseConfirm::mergeLines(CaseConfirm::prune($now, array_merge(skill_items($upd['required_skills']), skill_items($upd['preferred_skills']))), $marks);
+            if ($merged !== $now) $upd['confirm_items'] = $merged ? implode("\n", $merged) : null;
+        }
+        $wasZero = !$case->required_skills && !CaseExp::split($case->required_exp ?? null);
         DB::table('cases')->where('id', $case->id)->update($upd);
+        // 必須が0項目になったら、登録した人に知らせる（対象の全員が合格になるため。L3。前は0項目でなかったときだけ）
+        $after = DB::table('cases')->find($case->id);
+        if (!$wasZero && $after && !$after->required_skills && !CaseExp::split($after->required_exp ?? null) && $after->registered_by
+            && array_filter(preg_split('/\R/u', (string) $after->confirm_items), fn ($x) => CaseConfirm::side($x) !== null)) {
+            N::notify((int) $after->registered_by, '必須が0項目になりました：'.$after->title.Ids::tag($after->code ?? null),
+                '必須の項目がすべて「エンジニアに確認」に移ったため、エンジニア検索では対象の全員が合格になります。案件の画面で、必須の項目を確かめてください。', "/cases/{$after->id}", false, 'case');
+        }
     }
 
     // 結果が届いたとき（AiJobs::finish が done にしたあとに呼ぶ）
