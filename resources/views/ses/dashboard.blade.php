@@ -30,7 +30,7 @@
 <td class="date">{{ $c->deadline ? fmt_date($c->deadline) : '' }}</td>
 <td class="date">{{ $c->start_date ? fmt_date($c->start_date) : '' }}</td>
 <td class="mid nw">@if($c->search === 'todo')<a class="btn small search-todo" href="{{ url('/cases/'.$c->id) }}#keywords">検索</a>@elseif($c->search === 'done')<span class="search-done">検索済</span>@else<span>ー</span>@endif</td>
-@foreach([$c->p, $c->g, $c->skip, $c->proposed, $c->upper] as $v)<td class="num{{ $c->counted ? ' on' : '' }}">{{ $v }}</td>@endforeach
+{{-- v0.38.5 その段階をした（1件以上）ときだけ数字と緑。していない（0）は空欄。「ー」は出すが緑にしない（2026-12-05 TEZZO） --}}@foreach([$c->p, $c->g, $c->skip, $c->proposed, $c->upper] as $v)@php $done = is_int($v) && $v > 0; @endphp<td class="num{{ $done ? ' on' : '' }}">{{ $done || $v === 'ー' ? $v : '' }}</td>@endforeach
 <td class="res {{ ['P' => 'res-p', 'G' => 'res-g', '失' => 'res-lost'][$c->result] ?? '' }}">{{ $c->result }}</td>
 <td><a class="btn small" href="{{ url('/cases/'.$c->id) }}">開く</a></td></tr>
 @empty
@@ -51,6 +51,7 @@
 <li>EG検索：「検索」はまだ検索していない案件（押すと検索の欄へ）。「検索済」は検索した案件。「ー」は貴社が検索しない案件。</li>
 <li>P提：貴社のエンジニアへの提案の数。G提：グループのほかの企業（エンジニア・担当者）への提案の数。案件の案内メール・配信・紹介のお願いを送った時点で数えます。同じエンジニアは応募になっても1件のまま、紹介のお願いは、その企業のエンジニアがまだ数に入っていないときだけ1社1件です。</li>
 <li>見送：プロバイダーへ出す前に見送り・辞退になった数（エンジニアが案内を見送った・担当者が紹介を辞退した も含む）。提案：プロバイダーへ出す応募の数（見送り・辞退を除く）。上位：書類通過より先に進んだ数。</li>
+<li>数字と色は、その段階まで進んだ（1件以上の）ときだけ出ます。まだの段階は空欄です。</li>
 <li>受注：P＝貴社が受注、G＝グループの企業が受注、失＝受注なしで終了。</li>
 </ul></details>
 @endsection
