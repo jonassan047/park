@@ -6,6 +6,8 @@
 @php $hideSource = $u->role === 'ses' && !\App\Services\CaseMail::canSend($u, $c); @endphp
 <dt>金額</dt><dd>@if($u->role === 'eg'){{-- エンジニアには、届いた案内メールの単価の文だけ（プロバイダーからの金額は出さない。v0.16.0） --}}{{ \App\Services\CaseMail::priceFor($c, (int) $u->engineer_id) }}@elseif($hideSource){{ \App\Services\CaseMail::priceForSes($u, $c) }}@else{{ man($c->price) }} <span class="muted">{{ $c->price_note }}</span>@endif</dd>
 @if($u->role !== 'eg')@unless($hideSource)<dt>元請け</dt><dd>{{ $c->client_label ?: '—' }}</dd>@endunless<dt>受注 SES</dt><dd>@if($c->ses_name)<x-code :v="$c->ses_code ?? null" /> {{ $c->ses_name }}@else—@endif</dd>@endif
+{{-- 受注担当者（案件を登録した受注 SES の担当者）：管理者だけ（2026-12-05 TEZZO） --}}
+@if($u->role === 'admin')<dt>受注担当者</dt><dd>@if($c->reg_name ?? null)<x-code :v="$c->reg_code ?? null" /> {{ $c->reg_name }}@else—@endif</dd>@endif
 <dt>必須</dt><dd><x-chips :list="skill_items($c->required_skills)" /></dd>
 <dt>尚可</dt><dd><x-chips :list="skill_items($c->preferred_skills)" /></dd>
 @php $expReq = \App\Support\CaseExp::split($c->required_exp ?? null); $expPref = \App\Support\CaseExp::split($c->preferred_exp ?? null); @endphp

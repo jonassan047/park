@@ -539,7 +539,9 @@ class AdminController extends Controller
         $st = query_str('status') ?: 'open';
         // 受注SES：選んだ企業、'none' は受注SES が未設定の案件、ほかは全部
         $ses = query_str('ses') === 'none' ? 'none' : $this->sesFilter();
-        $q = DB::table('cases as c')->leftJoin('ses_companies as s', 's.id', '=', 'c.source_ses_id')->select('c.*', 's.name as ses_name', 's.code as ses_code')
+        // 受注担当者：案件を登録した受注 SES の担当者（cases.registered_by。2026-12-05 TEZZO）
+        $q = DB::table('cases as c')->leftJoin('ses_companies as s', 's.id', '=', 'c.source_ses_id')->leftJoin('users as ru', 'ru.id', '=', 'c.registered_by')
+            ->select('c.*', 's.name as ses_name', 's.code as ses_code', 'ru.name as reg_name', 'ru.staff_code as reg_code')
             ->selectSub(DB::table('case_offers')->whereColumn('case_id', 'c.id')->selectRaw('count(*)'), 'offers')
             ->selectSub(DB::table('applications')->whereColumn('case_id', 'c.id')->selectRaw('count(*)'), 'apps')->orderByDesc('c.id');
         if ($st !== 'all') $q->where('c.status', $st);

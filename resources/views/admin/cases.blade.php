@@ -6,8 +6,8 @@
 <label>受注SES <select name="ses" onchange="this.form.submit()"><option value="">すべて</option>@foreach($sesOptions as $id => $t)<option value="{{ $id }}" @selected((string) $ses === (string) $id)>{{ $t }}</option>@endforeach<option value="none" @selected($ses === 'none')>受注SES 未設定</option></select></label>
 <noscript><button class="btn small">表示</button></noscript>
 </form>
-<x-table :head="['ID', '案件', '受注SES', '金額', '必須', '開始', '配信', '応募', '状態', '']" :count="$list->count()">
-@foreach($list as $c)<tr><td><x-code :v="$c->code" /></td><td><a href="{{ url('/cases/'.$c->id) }}">{{ $c->title }}</a></td><td>@if($c->source_ses_id)<x-code :v="$c->ses_code" />　{{ $c->ses_name }}@else<span class="muted">未設定</span>@endif</td><td>{{ man($c->price) }}</td><td><small>{{ implode('、', skill_items($c->required_skills)) }}</small></td>
+<x-table :head="['ID', '案件', '受注SES', '受注担当者', '金額', '必須', '開始', '配信', '応募', '状態', '']" :count="$list->count()">
+@foreach($list as $c)<tr><td><x-code :v="$c->code" /></td><td><a href="{{ url('/cases/'.$c->id) }}">{{ $c->title }}</a></td><td>@if($c->source_ses_id)<x-code :v="$c->ses_code" />　{{ $c->ses_name }}@else<span class="muted">未設定</span>@endif</td><td>@if($c->reg_name)<x-code :v="$c->reg_code" />　{{ $c->reg_name }}@else<span class="muted">—</span>@endif</td><td>{{ man($c->price) }}</td><td><small>{{ implode('、', skill_items($c->required_skills)) }}</small></td>
 <td>{{ fmt_date($c->start_date) }}</td><td>{{ $c->offers }}</td><td>{{ $c->apps }}</td><td>{{ badge('caseStatus', $c->status) }}</td><td><a class="btn small" href="{{ url('/cases/'.$c->id) }}">開く</a></td></tr>@endforeach
 </x-table>
 @endsection

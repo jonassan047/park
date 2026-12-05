@@ -128,7 +128,8 @@ class CaseController extends Controller
     public function show(Request $r, int $id)
     {
         $u = $r->user();
-        $c = DB::table('cases as c')->leftJoin('ses_companies as s', 's.id', '=', 'c.source_ses_id')->where('c.id', $id)->select('c.*', 's.name as ses_name', 's.code as ses_code')->first();
+        $c = DB::table('cases as c')->leftJoin('ses_companies as s', 's.id', '=', 'c.source_ses_id')->leftJoin('users as ru', 'ru.id', '=', 'c.registered_by')->where('c.id', $id)
+            ->select('c.*', 's.name as ses_name', 's.code as ses_code', 'ru.name as reg_name', 'ru.staff_code as reg_code')->first();
         abort_unless($c, 404);
         abort_unless(Perms::caseView($u, $c), 403);
 
