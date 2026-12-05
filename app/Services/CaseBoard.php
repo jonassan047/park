@@ -27,9 +27,13 @@ class CaseBoard
         $cases = DB::table('cases')->where(fn ($q) => $q->where('status', '!=', 'draft')->orWhere('source_ses_id', $sid))
             ->orderByDesc('id')->get(['id', 'code', 'title', 'required_skills', 'created_at', 'deadline', 'start_date', 'status', 'source_ses_id']);
         $won = DB::table('applications')->where('status', 'won')->get(['case_id', 'ses_id'])->groupBy('case_id');
-        $list = $cases->filter(function ($c) use ($sid, $won, $state, $owner) {
+        // v0.38.10 他社の案件は、自社に紹介の依頼が届いたものだけ出す。届く前は行ごと出さない（01_Rules/ダッシュボードの表示.md の3章 No.3、2026-12-05 TEZZO）
+        $asked = DB::table('case_search_staff')->where('partner_ses_id', $sid)->whereNotNull('sent_at')->pluck('case_id')->flip();
+        $list = $cases->filter(function ($c) use ($sid, $won, $state, $owner, $asked) {
             $c->ended = self::ended($c, $won);
-            return in_array($c->ended ? 'ended' : 'progress', $state) && in_array((int) $c->source_ses_id === $sid ? 'own' : 'group', $owner);
+            $own = (int) $c->source_ses_id === $sid;
+            if (!$own && !isset($asked[$c->id])) return false;
+            return in_array($c->ended ? 'ended' : 'progress', $state) && in_array($own ? 'own' : 'group', $owner);
         })->values();
         $total = $list->count();
         $pages = max(1, (int) ceil($total / self::PER_PAGE));

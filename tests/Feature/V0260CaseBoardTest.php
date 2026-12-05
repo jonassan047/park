@@ -29,6 +29,14 @@ class V0260CaseBoardTest extends TestCase
         foreach ($events as $e) DB::table('application_events')->insert(['application_id' => $id, 'status' => $e, 'at' => now()]);
     }
 
+    // 紹介の依頼（$case の受注 SES から $partner へ）。他社の案件は、依頼が届いた会社にだけ出る（v0.38.10）
+    private function ask_(int $case, int $partner): void
+    {
+        $from = (int) DB::table('cases')->where('id', $case)->value('source_ses_id');
+        DB::table('case_search_staff')->insert(['search_id' => 0, 'case_id' => $case, 'ses_id' => $from, 'created_by' => 1, 'partner_ses_id' => $partner,
+            'staff_user_id' => 1, 'sent_at' => now()]);
+    }
+
     private function board(int $ses, array $state = ['progress', 'ended'], array $owner = ['own', 'group'], int $page = 1): array
     {
         return CaseBoard::page((object) ['id' => 1, 'role' => 'ses', 'ses_id' => $ses], $state, $owner, $page);
@@ -53,6 +61,8 @@ class V0260CaseBoardTest extends TestCase
         $this->assertSame([1, 1, 1, 1, 1, 'G'], [$r->p, $r->g, $r->skip, $r->proposed, $r->upper, $r->result]);
         $r = $rows[$lost];
         $this->assertSame([1, 0, 1, 0, 'ー', '失'], [$r->p, $r->g, $r->skip, $r->proposed, $r->upper, $r->result]);
+        $this->assertFalse($this->board($b)['rows']->keyBy('id')->has($won), '依頼が届く前の他社の案件は、行ごと出さない（v0.38.10）');
+        $this->ask_($won, $b);
         $this->assertSame('P', $this->board($b)['rows']->keyBy('id')[$won]->result);
     }
 
@@ -62,7 +72,9 @@ class V0260CaseBoardTest extends TestCase
         $a = $this->ses('自社');
         $b = $this->ses('他社');
         for ($i = 0; $i < 11; $i++) $this->case_($a, "自社{$i}");
-        $this->app_($this->case_($b, '他社の終了'), $b, 'won');
+        $this->app_($bc = $this->case_($b, '他社の終了'), $b, 'won');
+        $this->case_($b, '依頼が届いていない他社の案件'); // 自社には出ない（v0.38.10）
+        $this->ask_($bc, $a);
         $this->case_($a, '受注なしで募集終了', 'closed'); // 失注が確定しているので終了
 
         $this->assertSame(13, $this->board($a)['total']);

@@ -32,7 +32,7 @@
 <td class="mid nw">@if($c->search === 'todo' && $c->phase === 'sent')<span class="search-done" aria-disabled="true">検索済</span>{{-- 検索を通さずに送った案件（v0.38.8） --}}@elseif($c->search === 'todo')<a class="search-todo" href="{{ url('/cases/'.$c->id) }}#keywords">検索可</a>@elseif($c->search === 'done')<span class="search-done" aria-disabled="true">検索済</span>@else<span>ー</span>@endif</td>
 {{-- v0.38.5 その段階をした（1件以上）ときだけ数字と緑。していない（0）は空欄。「ー」は出すが緑にしない（2026-12-05 TEZZO） --}}@foreach([$c->p, $c->g, $c->skip, $c->proposed, $c->upper] as $v)@php $done = is_int($v) && $v > 0; @endphp<td class="num{{ $done ? ' on' : '' }}">{{ $done || $v === 'ー' ? $v : '' }}</td>@endforeach
 <td class="res {{ ['P' => 'res-p', 'G' => 'res-g', '失' => 'res-lost'][$c->result] ?? '' }}">{{ $c->result }}</td>
-{{-- v0.38.8 他社の案件で、紹介の依頼がまだ届いていないものは「開く」を出さない（01_Rules/ダッシュボードの表示.md の3章） --}}
+{{-- 他社の案件で紹介の依頼がまだ届いていないものは、v0.38.10 から行ごと出さない（CaseBoard::page）。下の 'none' は念のため --}}
 <td>@if($c->phase !== 'none')<a class="btn small" href="{{ url('/cases/'.$c->id) }}">開く</a>@endif</td></tr>
 @empty
 <tr><td colspan="14" class="muted">当てはまる案件はありません。</td></tr>

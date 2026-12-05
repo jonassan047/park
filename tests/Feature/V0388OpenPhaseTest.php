@@ -121,13 +121,19 @@ class V0388OpenPhaseTest extends TestCase
         $this->assertSame('sent', $this->phase(self::SES1, $cid3), '追加の宛先だけに送っても送信済');
     }
 
-    // 3：他社の案件・依頼が届く前 → 開くを出さない
-    public function test_3_group_case_before_referral_has_no_open(): void
+    // 3：他社の案件・依頼が届く前 → 行ごと出さない（v0.38.10。前は「開く」だけを出さなかった）
+    public function test_3_group_case_before_referral_has_no_row(): void
     {
         $cid = $this->mkCase();
         $this->assertSame('none', $this->phase(self::SES2, $cid));
-        $this->assertFalse($this->hasOpen(self::SES2, $cid));
-        $this->assertFalse($this->hasOpen(self::BY, $cid), '同じ企業の一般担当者も同じ');
+        foreach ([self::SES2, self::BY] as $who) { // 同じ企業の一般担当者も同じ
+            $html = $this->as($who)->get('/ses')->assertOk()->getContent();
+            $this->assertStringNotContainsString('<tr data-case="'.$cid.'">', $html);
+        }
+        $this->assertTrue($this->hasOpen(self::SES1, $cid), '受注 SES には出る');
+        // 依頼が届いたら行が出る（4）
+        $this->referral($cid, $this->mkEng(self::SES2, '他社 次郎', 'J.J'));
+        $this->assertTrue($this->hasOpen(self::SES2, $cid));
     }
 
     // 4：他社の案件・依頼が届き、送る前 → 絞込み。送れるのは自社のエンジニアだけ。元のメール（プロバイダーの金額）は出さない

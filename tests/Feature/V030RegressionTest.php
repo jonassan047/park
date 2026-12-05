@@ -174,8 +174,8 @@ class V030RegressionTest extends TestCase
 
     public function test_r_06_version(): void
     {
-        $this->assertSame('v0.38.8', config('park.version'));
-        $this->get('/login')->assertOk()->assertSee('v0.38.8');
+        $this->assertSame('v0.38.10', config('park.version'));
+        $this->get('/login')->assertOk()->assertSee('v0.38.10');
     }
 
     public function test_r_07_manuals_describe_the_new_skill_table(): void
