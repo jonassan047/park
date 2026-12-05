@@ -619,3 +619,42 @@ function id_title(?string $code, ?string $name, bool $left = false): string
 {
     return trim(($code ? $code.'　' : '').($name ?? '')).($left ? '　退会済み' : '');
 }
+
+// v0.38.6 お知らせ（ベル）の題を「案件 ID ＋ 段階」で始めて見せる（2026-12-05 TEZZO。正本は 41_Park-Project の 01_Rules/ダッシュボードの表示.md）。
+// 保存してある題（メールの件名と同じ）は変えず、画面に出すときだけ並べ替える。戻り：[案件 ID か null, 段階の言葉か null, 残りの題]
+// 案件の ID は、題の［CA-］から。無ければ［AP-］（応募）・［CT-］（契約）から案件を引く（応募・契約の ID は題に残す）
+function notice_head(string $title): array
+{
+    static $memo = [];
+    $code = null;
+    if (preg_match('/［(CA-\d+)］/u', $title, $m)) {
+        $code = $m[1];
+        $title = trim(str_replace($m[0], '', $title));
+    } elseif (preg_match('/［((AP|CT)-\d+)］/u', $title, $m)) {
+        $t = $m[2] === 'AP' ? 'applications' : 'contracts';
+        $code = $memo[$m[1]] ??= (string) \Illuminate\Support\Facades\DB::table($t)->where("$t.code", $m[1])
+            ->join('cases', 'cases.id', '=', "$t.case_id")->value('cases.code');
+        if ($code === '') $code = null;
+    }
+    if (!$code) return [null, null, $title];
+    // 題の頭の言葉 → 段階（ダッシュボードの列にそろえる）。頭だけに当て、案件名の中の言葉では決めない。上から順に見る
+    $who = '(?:.+? さん )?';
+    $map = [
+        '/^(SES から案件が登録されました|管理者が貴社の案件として登録しました|案件を登録しました)/u' => '追加',
+        '/^(あなたに合う案件が届きました|案件のご案内が届きました|貴社のエンジニアに案件を配信しました|グループの案件が、貴社のエンジニアに届きました)：/u' => 'P提案',
+        '/^エンジニアの紹介の依頼：/u' => 'G提案',
+        '/^案件を送りました：/u' => 'P・G提案',
+        '/^(紹介の依頼の辞退|見送りを受け付けました)：/u' => '見送',
+        '/^.+? さんから返事：見送り/u' => '見送',
+        '/^'.$who.'(見送り|辞退)：/u' => '見送',
+        '/^(提案の依頼|応募を受け付けました|応募がありました|貴社のエンジニアが応募しました|案件に応募しました)：/u' => '応募依頼',
+        '/^.+? さんから返事：応募したい/u' => '応募依頼',
+        '/^'.$who.'書類提出：/u' => '提案',
+        '/^'.$who.'書類通過：/u' => '上位',
+        '/^(面談が決まりました|面談の依頼が来ました|面談を通過しました|面談通過)：/u' => '上位',
+        '/^(成約の報告|成約しました|成約おめでとうございます|先方から合格の連絡がありました)：/u' => '受注',
+        '/^(不成約の連絡|今回は見送りとなりました)：/u' => '失注',
+    ];
+    foreach ($map as $re => $w) if (preg_match($re, $title)) return [$code, $w, $title];
+    return [$code, null, $title];
+}

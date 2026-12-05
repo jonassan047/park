@@ -62,12 +62,12 @@ class V0340SesEngineerNoticeTest extends TestCase
         $h = $this->page(self::SES1, '/ses');
         $this->assertSame(1, preg_match('#<tr data-case="'.$cid.'">.*?</tr>#s', $h, $m));
         preg_match_all('#<td class="(num[^"]*)">([^<]*)</td>#', $m[0], $c);
-        // v0.38.5：P提1・G提1・提案2 だけ数字と緑。見送・上位はまだなので空欄（2026-12-05 TEZZO）
+        // v0.38.6：P提1・G提1・提案2 だけ数字と緑。見送・上位はまだなので空欄（2026-12-05 TEZZO）
         $this->assertSame(['num on', 'num on', 'num', 'num on', 'num'], $c[1]);
         $this->assertSame(['1', '1', '', '2', ''], $c[2]);
     }
 
-    // v0.38.5 案内を送っただけの案件（CA-000008 と同じ形）：P提・G提だけ。見送・提案・上位は空欄で緑なし
+    // v0.38.6 案内を送っただけの案件（CA-000008 と同じ形）：P提・G提だけ。見送・提案・上位は空欄で緑なし
     public function test_only_sent_shows_p_and_g(): void
     {
         $cid = $this->mkCase();

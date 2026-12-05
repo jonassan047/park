@@ -105,10 +105,12 @@ class V0350AdminLikeSesMoreTest extends TestCase
         DB::table('cases')->where('id', $b)->update(['status' => 'closed']);
         $h = $this->page('/admin');
         preg_match('#<tr data-case="'.$done.'">.*?</tr>#s', $h, $m);
-        preg_match('#<td class="won">.*?</td>#s', $m[0], $won);
+        preg_match('#<td class="won[^"]*">.*?</td>#s', $m[0], $won); // v0.38.6 成約は赤地（res-p）
+        $this->assertStringContainsString('res-p', $won[0]);
         $this->assertStringContainsString($this->code('ses_companies', $this->a()), $won[0]);
         preg_match('#<tr data-case="'.$b.'">.*?</tr>#s', $h, $m);
         $this->assertStringContainsString('失', $m[0]);
+        $this->assertStringContainsString('won res-lost', $m[0]); // v0.38.6 失注はグレー地
 
         // チェックを全部外すと 0 件の文
         $h = $this->page('/admin?f=1');

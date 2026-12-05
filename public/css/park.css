@@ -606,11 +606,16 @@ table.case-board { min-width: 1180px; background: #fff; font-size: 13px; }
 /* 件数の数字は［開く］と同じ大きさ（2026-12-01 TEZZO） */
 .case-board td.num.on { background: var(--blue3); color: rgb(var(--darkest-rgb)); font-size: 12px; font-weight: 800; }
 .case-board td.res { width: 34px; font-weight: 800; }
-.case-board td.res-p { background: #e60000; color: #fff; }
-.case-board td.res-g { background: #ffc000; color: #222; }
-.case-board td.res-lost { background: #bdd7ee; color: #222; }
-.case-board .search-todo { color: #fff; }
-.case-board .search-done { color: #999; }
+/* v0.38.6 受注の色は、まわりの薄い緑と同じ明るさにそろえる（原色にしない。2026-12-05 TEZZO。01_Rules/ダッシュボードの表示.md） */
+.case-board td.res-p { background: #f2b8b5; color: #8e2420; }
+.case-board td.res-g { background: #f7d2a6; color: #7a4a12; }
+.case-board td.res-lost { background: #dcdedd; color: #4a4f4c; }
+/* EG検索：検索可（押せる）も検索済（押せない）も緑地。検索可は下線と矢印で押せるとわかるように */
+.case-board .search-todo, .case-board .search-done { display: inline-block; padding: 3px 10px; border-radius: 6px; background: var(--blue3); color: rgb(var(--darkest-rgb)); font-size: 12px; font-weight: 800; text-decoration: none; }
+.case-board .search-todo { box-shadow: inset 0 0 0 1px var(--blue); }
+.case-board .search-todo:hover { background: var(--blue); color: #fff; }
+.case-board .search-done { cursor: default; opacity: .75; }
+.notice-kw { display: inline-block; margin-right: 6px; padding: 0 7px; border-radius: 6px; background: var(--blue3); color: rgb(var(--darkest-rgb)); font-size: 12px; }
 .pager { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; margin: 12px 0 0; }
 .board-help summary { cursor: pointer; color: var(--sub); }
 

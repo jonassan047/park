@@ -582,7 +582,7 @@ class DualRoleTest extends TestCase
 
         // エンジニアの立場
         $page = $this->as(self::SES1, 'eg')->get('/notifications')->assertOk();
-        $page->assertSee($n->title)->assertDontSee('SES あてのテスト');
+        $page->assertSee(notice_head($n->title)[2])->assertDontSee('SES あてのテスト'); // v0.38.6 題は案件 ID を前に出して見せる
         $this->get("/notifications/{$n->id}")->assertRedirect($n->link);
         $this->assertNotNull(DB::table('app_notifications')->find($n->id)->read_at);
     }

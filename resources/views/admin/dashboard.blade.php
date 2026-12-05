@@ -37,7 +37,7 @@
 <td class="date">{{ $c->start_date ? fmt_date($c->start_date) : '' }}</td>
 <td class="cut source" title="{{ $c->source ? id_title($c->source->code, $c->source->name) : '' }}">@if($c->source)<x-code :v="$c->source->code" />　{{ $c->source->name }}@else<span class="muted">未設定</span>@endif</td>
 {{-- v0.38.5 その段階をした（1件以上）ときだけ数字と緑。していない（0）は空欄。「ー」は出すが緑にしない（2026-12-05 TEZZO） --}}@foreach([$c->apps, $c->skip, $c->proposed, $c->upper] as $v)@php $done = is_int($v) && $v > 0; @endphp<td class="num{{ $done ? ' on' : '' }}">{{ $done || $v === 'ー' ? $v : '' }}</td>@endforeach
-<td class="won">@foreach($c->winners as $s)<div title="{{ id_title($s->code, $s->name) }}"><x-code :v="$s->code" /></div>@endforeach @if($c->lost)失@endif</td>
+<td class="won{{ $c->winners->count() ? ' res-p' : ($c->lost ? ' res-lost' : '') }}">@foreach($c->winners as $s)<div title="{{ id_title($s->code, $s->name) }}"><x-code :v="$s->code" /></div>@endforeach @if($c->lost)失@endif</td>
 <td><a class="btn small" href="{{ url('/cases/'.$c->id) }}">開く</a></td></tr>
 @empty
 <tr><td colspan="13" class="muted">当てはまる案件はありません。</td></tr>
