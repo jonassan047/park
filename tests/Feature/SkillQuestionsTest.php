@@ -647,8 +647,8 @@ class SkillQuestionsTest extends TestCase
 
     public function test_t20_version_is_shown(): void
     {
-        $this->assertSame('v0.38.6', config('park.version'));
-        $this->get('/login')->assertOk()->assertSee('v0.38.6');
+        $this->assertSame('v0.38.7', config('park.version'));
+        $this->get('/login')->assertOk()->assertSee('v0.38.7');
     }
 
     // ---------- 既存の7節は変わらない ----------
