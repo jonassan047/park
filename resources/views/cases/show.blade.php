@@ -1,7 +1,12 @@
 @php
 $u = auth()->user();
 // 新しい配置（v0.15.0）：受注 SES の担当者だけ。ほかの人（管理者・ほかの SES・エンジニア）は今までの配置
-$newLayout = $canMail;
+// v0.38.8（01_Rules/ダッシュボードの表示.md の3章）：提案メールを送る前は「エンジニア情報絞込み」（紹介の依頼を受けた他社の SES・担当者も。送れるのは自社のエンジニアだけ）。
+// 自社が送った後は「この案件の提案メールは送信済です」（検索の欄を出さず、そのあとの仕事の記録だけ）
+$phase = $phase ?? null;
+$sentView = $phase === 'sent';
+$newLayout = !$sentView && ($canMail || $phase === 'search');
+$partnerSearch = $newLayout && !$canMail;
 @endphp
 @extends('layouts.app', ['title' => id_title($c->code, $c->title), 'wide' => true])
 @section('content')
@@ -18,6 +23,10 @@ $newLayout = $canMail;
 </x-card>
 @endif
 @php $aiBtn = isset($ai) && !config('park.case_ai_wip') && !$ai['block'] && !($ai['job'] && in_array($ai['job']->status, ['queued', 'running'])) && in_array($c->status, ['open', 'draft']); @endphp
+@if($partnerSearch)
+{{-- 他社の案件：元のメール（プロバイダーの金額・名前）は出さない。案件票だけ --}}
+<x-card title="案件内容" id="ai">@include('cases._card_case')</x-card>
+@else
 <x-card title="案件内容" id="ai">
 <x-slot:actions>
 @if($aiBtn)<x-post :action="'/cases/'.$c->id.'/ai-parse'" label="AI読み直し" cls="small" confirm="AI に必須・尚可を読み直してもらいます。終わると（1〜4分ほど）、今の必須・尚可・エンジニアに確認が AI の結果にそのまま入れ替わります。よろしいですか？" />@endif
@@ -32,12 +41,39 @@ $newLayout = $canMail;
 @include('cases._card_case')
 </details>
 </x-card>
+@endif
 @include('cases._card_threads')
 </div><div>
 @include('cases._card_keywords')
 </div></div>
+@if($partnerSearch)
+@if(isset($referrals) && $referrals->count())@include('cases._card_referral', ['noSearchBtn' => true])@endif
+@include('cases._card_partner_mails')
+@else
 @include('cases._card_mails')
 @include('cases._card_provider')
+@endif
+@include('cases._card_apps')
+@elseif($sentView)
+{{-- この案件の提案メールは送信済です（v0.38.8）：自社の誰かが送った後。検索の欄は出さず、案件の内容とそのあとの仕事の記録 --}}
+<div class="role-hero slim" style="background-image:url('{{ asset('img/hero.jpg') }}')"><p>この案件の提案メールは送信済です</p></div>
+<div class="cols"><div>
+<x-card title="案件票">
+<x-slot:actions>
+@if(\App\Support\Perms::caseEdit($u, $c))<a class="btn small" href="{{ url('/cases/'.$c->id.'/edit') }}">編集</a>@endif
+</x-slot:actions>
+@include('cases._card_case')
+@if($canMail && trim((string) $c->raw_text) !== '')<details><summary>元の案件メール</summary><pre class="mailbody">{{ $c->raw_text }}</pre></details>@endif
+</x-card>
+</div><div>
+@if(!$canMail && isset($referrals) && $referrals->count())@include('cases._card_referral')@endif
+@include('cases._card_threads')
+@if(!$canMail)@include('cases._card_partner_mails')@endif
+</div></div>
+@if($canMail)
+@include('cases._card_mails')
+@include('cases._card_provider')
+@endif
 @include('cases._card_apps')
 @else
 <div class="cols"><div>

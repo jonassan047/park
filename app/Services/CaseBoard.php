@@ -113,6 +113,7 @@ class CaseBoard
 
         foreach ($rows as $c) {
             $mine = $apps->where('case_id', $c->id);
+            $c->phase = CaseSearch::openPhase($u, $c); // v0.38.8「開く」の画面（'none' は開くを出さない）
             $done = isset($searched[$c->id]) || ((int) $c->source_ses_id === $sid && isset($offered[$c->id]));
             $c->search = $done ? 'done' : (!$c->ended && $c->status === 'open' && CaseSearch::canUse($u, $c) ? 'todo' : 'none');
 

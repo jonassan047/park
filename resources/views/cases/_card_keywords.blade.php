@@ -33,6 +33,7 @@ $kwBlocks = [
 @if($cardId === 'kwpref')
 <p><button class="btn">エンジニアを検索</button></p>
 <p class="muted">この検索にだけ使います。案件の必須・尚可は変わりません。チェックを外した必須は、検索に使いません。</p>
+@if(\App\Services\CaseSearch::isPartnerSide($u, $c))<p class="muted">紹介の依頼を受けた案件です。提案メールを送れるのは、貴社のエンジニアだけです。</p>@endif
 @endif
 </x-card>
 @endforeach

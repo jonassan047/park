@@ -13,7 +13,7 @@
 @if($t->declined_at)
 <p class="muted">辞退しました（{{ fmt_date($t->declined_at) }}）@if($t->declined_note)：{{ $t->declined_note }}@endif</p>
 @elseif($c->status === 'open')
-<form method="post" action="{{ url('/cases/'.$c->id.'/referral/'.$t->id.'/search') }}" class="inline">@csrf<button class="btn">自社のエンジニアを検索する</button></form>
+@if(empty($noSearchBtn))<form method="post" action="{{ url('/cases/'.$c->id.'/referral/'.$t->id.'/search') }}" class="inline">@csrf<button class="btn">自社のエンジニアを検索する</button></form>@endif{{-- 絞込みの画面では、上の［エンジニアを検索］を使う（v0.38.8） --}}
 <form method="post" action="{{ url('/cases/'.$c->id.'/referral/'.$t->id.'/decline') }}" style="margin-top:.6em" onsubmit="return confirm('今回は紹介できる人がいない、と依頼した担当者に伝えます。よろしいですか？')">@csrf
 <x-field label="ひとこと（なくてもかまいません）" name="note" type="textarea" rows="2" />
 <button class="btn ghost">今回は紹介できる人がいません</button></form>

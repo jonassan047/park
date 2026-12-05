@@ -39,6 +39,50 @@ class CaseSearch
             && DB::table('case_search_staff')->where('case_id', $c->id)->where('partner_ses_id', (int) $u->ses_id)->whereNotNull('sent_at')->whereNull('declined_at')->exists();
     }
 
+    // v0.38.8 ダッシュボードの「開く」の画面（01_Rules/ダッシュボードの表示.md の3章、2026-12-05 TEZZO）。SES・担当者だけ（ほかは null）。
+    // 'search' 絞込み（1・4）／'sent' 送信済（2・5）／'none' 依頼が届く前の他社の案件（3。開くを出さない）／'declined' 依頼を全部辞退した他社の案件（今までの案件票）
+    public static function openPhase($u, object $c): ?string
+    {
+        if ($u->role !== 'ses' || empty($u->ses_id)) return null;
+        $sid = (int) $u->ses_id;
+        $mailed = DB::table('case_mails')->where('case_id', $c->id)->where('ses_id', $sid)->exists();
+        if (CaseMail::canSend($u, $c)) {
+            $sent = $mailed
+                || DB::table('case_search_staff')->where('case_id', $c->id)->where('ses_id', $sid)->whereNotNull('sent_at')->exists()
+                || DB::table('case_search_extras')->where('case_id', $c->id)->where('ses_id', $sid)->whereNotNull('sent_at')->exists() // 追加の宛先だけに送ったときも
+                || DB::table('case_offers as o')->join('users as us', 'us.id', '=', 'o.sent_by')->where('o.case_id', $c->id)->where('us.ses_id', $sid)->exists();
+            return $sent ? 'sent' : 'search';
+        }
+        $asks = DB::table('case_search_staff')->where('case_id', $c->id)->where('partner_ses_id', $sid)->whereNotNull('sent_at')->get(['declined_at']);
+        if ($asks->isEmpty()) return 'none';
+        if ($mailed) return 'sent';
+        return $asks->contains(fn ($t) => $t->declined_at === null) ? 'search' : 'declined';
+    }
+
+    // 紹介の依頼（辞退していない新しい1件）。パートナー側だけ
+    public static function liveRequest($u, object $c): ?object
+    {
+        if (!self::isPartnerSide($u, $c) || empty($u->ses_id)) return null;
+        return DB::table('case_search_staff')->where('case_id', $c->id)->where('partner_ses_id', (int) $u->ses_id)->whereNotNull('sent_at')->whereNull('declined_at')
+            ->orderByDesc('sent_at')->orderByDesc('id')->first();
+    }
+
+    // パートナー側の絞込みから検索したとき（v0.38.8）：紹介の依頼につなぎ（伝えられた単価を使うため）、依頼で名前の挙がった自社のエンジニアを足す。
+    // 前の［自社のエンジニアを検索する］（startFromRequest）と同じ結果にそろえる
+    public static function linkRequest($u, object $c, int $sid): void
+    {
+        if (!$st = self::liveRequest($u, $c)) return;
+        DB::table('case_searches')->where('id', $sid)->update(['request_id' => $st->id, 'updated_at' => now_str()]);
+        foreach ((array) json_decode((string) $st->engineer_ids, true) as $eid) self::addMember($u, DB::table('case_searches')->find($sid), $c, (int) $eid);
+    }
+
+    // パートナー側の絞込みのはじめの条件（v0.38.8）：まだ自分の検索が無ければ、依頼元の検索の条件（外した印・足した項目）を引き継ぐ
+    public static function partnerStart($u, object $c): ?object
+    {
+        $st = self::liveRequest($u, $c);
+        return $st ? DB::table('case_searches')->find($st->search_id) : null;
+    }
+
     // パートナー側の検索か：SES・担当者で、受注 SES ではない（紹介の依頼を受けて、自社のエンジニアだけで探す）
     public static function isPartnerSide($u, object $c): bool
     {

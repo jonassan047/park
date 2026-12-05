@@ -48,7 +48,7 @@ class CaseSearchController extends Controller
     // $moved：足した技術のうち、スキル登録に該当する項目が無く「エンジニアに確認」に入れた名前（M019）
     private function formCond(Request $r, object $c, ?array &$moved = null): array
     {
-        $s = DB::table('case_searches')->where('case_id', $c->id)->where('created_by', $r->user()->id)->first();
+        $s = DB::table('case_searches')->where('case_id', $c->id)->where('created_by', $r->user()->id)->first() ?? CS::partnerStart($r->user(), $c); // 画面と同じはじめの条件（v0.38.8）
         return CS::applyForm(CS::conditions($c, $s), $r->all(), $moved);
     }
 
@@ -59,6 +59,7 @@ class CaseSearchController extends Controller
         if ($back = $this->closed($c)) return $back;
         $moved = [];
         $sid = CS::run($r->user(), $c, $this->formCond($r, $c, $moved));
+        CS::linkRequest($r->user(), $c, $sid); // パートナー側の絞込み（v0.38.8）：紹介の依頼の単価と、名前の挙がった自社のエンジニア
         if ($r->has('message_all')) CS::saveMessage($sid, $r->input('message_all'));
         return $this->go('/searches/'.$sid, $moved ? 'スキル登録に該当する項目が無いので、エンジニアに確認に入れました：'.implode('、', array_unique($moved)) : null);
     }

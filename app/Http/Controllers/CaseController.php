@@ -139,6 +139,7 @@ class CaseController extends Controller
         // 案内メールの記録：受注 SES の担当者は操作もでき、管理者は読むだけ（v0.11.0）
         $data = ['c' => $c, 'apps' => $apps->get(), 'canMail' => CM::canSend($u, $c)];
         $data['canSeeMails'] = $data['canMail'] || $u->role === 'admin';
+        $data['phase'] = \App\Services\CaseSearch::openPhase($u, $c); // v0.38.8 絞込み／送信済（01_Rules/ダッシュボードの表示.md の3章）
         if ($data['canSeeMails']) {
             // パートナーの担当者が自社のエンジニアに送った案内（mode=partner）は、受注 SES には出さない（管理者には出す）。代わりに下の「担当者への依頼」の表（v0.16.0）
             $q = DB::table('case_mails as m')->join('engineers as e', 'e.id', '=', 'm.engineer_id')->join('ses_companies as s', 's.id', '=', 'e.ses_id')
@@ -206,9 +207,10 @@ class CaseController extends Controller
                 });
         }
         // エンジニアを検索（案内できる人の右の列。募集中だけ）：自分の検索の条件（外した印・足した項目を引き継ぐ）
-        if ($data['canMail'] && $c->status === 'open') {
+        if ($data['phase'] === 'search' && $c->status === 'open') { // 絞込みの画面のときだけ（送信済は検索の欄を出さない）
             $mySearch = DB::table('case_searches')->where('case_id', $id)->where('created_by', $u->id)->first();
-            $data['cond'] = CaseSearch::conditions($c, $mySearch);
+            // パートナー側は、まだ自分の検索が無ければ依頼元の条件から始める（v0.38.8）
+            $data['cond'] = CaseSearch::conditions($c, $mySearch ?? CaseSearch::partnerStart($u, $c));
             $data['messageAll'] = (string) ($mySearch->message_all ?? ''); // 全体メッセージ（v0.37.0）
         }
 

@@ -363,8 +363,8 @@ class V0110NoDirectTest extends TestCase
         $this->as(self::ADMIN, 'admin')->get("/cases/$cid")->assertOk()
             ->assertDontSee('エンジニアを検索')->assertSee('案内は、受注 SES（'.id_title(DB::table('ses_companies')->where('name', 'みどり情報システム')->value('code'), 'みどり情報システム').'）の担当者が行います。')
             ->assertSee('案内済メール')->assertSee('自社 太郎')->assertDontSee("/case-mails/$mid/reply", false)->assertDontSee("/case-mails/$mid/doc/", false);
-        // 受注 SES の担当者には、今までどおり操作が出る
-        $this->as(self::SES1, 'ses')->get("/cases/$cid")->assertOk()->assertSee('エンジニアを検索')->assertSee("/case-mails/$mid/reply", false);
+        // 受注 SES の担当者には、今までどおり操作が出る（v0.38.8 送った後は「送信済」の画面。検索の欄は出さない）
+        $this->as(self::SES1, 'ses')->get("/cases/$cid")->assertOk()->assertSee('この案件の提案メールは送信済です')->assertDontSee('エンジニアを検索')->assertSee("/case-mails/$mid/reply", false);
     }
 
     public function test_n5_ses_acts_on_cases_registered_by_admin(): void
