@@ -126,7 +126,7 @@ class PartnerTrack
         $q = DB::table('case_mails as m')->join('engineers as e', 'e.id', '=', 'm.engineer_id')->join('ses_companies as p', 'p.id', '=', 'm.ses_id')
             ->leftJoin('users as hu', 'hu.id', '=', 'm.handoff_by')
             ->where('m.case_id', $c->id)->where('m.mode', CaseSearch::MODE_PARTNER)->whereNotNull('m.handoff_at')
-            ->select('m.id', 'm.handoff_at', 'm.handoff_note', 'm.result', 'm.result_note', 'm.result_at', 'm.outcome', 'm.outcome_at', 'm.reply', 'e.initials', 'p.name as partner_name', 'hu.name as staff_name')
+            ->select('m.id', 'm.handoff_at', 'm.handoff_note', 'm.result', 'm.result_note', 'm.result_at', 'm.outcome', 'm.outcome_at', 'm.reply', 'm.check_required_at', 'm.check_question_at', 'm.check_other_at', 'e.initials', 'p.name as partner_name', 'hu.name as staff_name')
             ->orderByDesc('m.handoff_at')->orderByDesc('m.id');
         return $q->get();
     }

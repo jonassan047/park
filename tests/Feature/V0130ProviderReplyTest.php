@@ -178,6 +178,7 @@ class V0130ProviderReplyTest extends TestCase
         $this->enableInbound();
         [$cm, $iid] = $this->reply($this->eg1, '参画したいです。');
         $d = $this->draft($iid);
+        $this->passReplyCheck($cm->id); // v0.39.0 「応募したい」の返信は、精査が済んでから送れる
         $before = DB::table('mail_outbox')->count();
         $this->as(self::SES1)->post("/provider-mails/{$d->id}/send")->assertRedirect();
         $this->assertSame($before + 1, DB::table('mail_outbox')->count());
@@ -207,14 +208,16 @@ class V0130ProviderReplyTest extends TestCase
     {
         $cm = $this->sendMail(self::SES1, $this->eg1);
         $id = ProviderReply::draftFromCaseMail($cm->id, User::find($this->uid(self::SES1)));
+        $this->passReplyCheck($cm->id); // v0.39.0
         $this->as(self::SES1)->post("/provider-mails/$id/send");
-        $this->assertSame(self::SES1, DB::table('mail_outbox')->where('kind', 'provider-mail')->value('reply_to'));
+        $this->assertSame(self::SES1,DB::table('mail_outbox')->where('kind', 'provider-mail')->value('reply_to'));
     }
 
     public function test_send_stops_when_eg_name_remains_unless_forced(): void
     {
         $cm = $this->sendMail(self::SES1, $this->eg1);
         $id = ProviderReply::draftFromCaseMail($cm->id, User::find($this->uid(self::SES1)));
+        $this->passReplyCheck($cm->id); // v0.39.0
         $e = DB::table('engineers')->find($this->eg1);
         DB::table('provider_mails')->where('id', $id)->update(['body' => "{$e->name} さんは参画を希望しています。"]);
         $this->as(self::SES1)->post("/provider-mails/$id/send")->assertRedirect();
@@ -268,8 +271,9 @@ class V0130ProviderReplyTest extends TestCase
         $this->enableInbound();
         $cm = $this->sendMail(self::SES1, $this->eg1);
         $id = ProviderReply::draftFromCaseMail($cm->id, User::find($this->uid(self::SES1)));
+        $this->passReplyCheck($cm->id); // v0.39.0
         $this->as(self::SES1)->post("/provider-mails/$id/send");
-        $tok = DB::table('reply_tokens')->where('kind', 'provider')->first();
+        $tok =DB::table('reply_tokens')->where('kind', 'provider')->first();
         $r = Inbound::ingest($this->eml(self::PV_MAIL, 'park+'.$tok->token.'@example.test', 'Re: 【ご返事】x', '合格です。'), 'file');
         $m = DB::table('inbound_mails')->find($r['id']);
         $this->assertSame(['linked', 'provider', (int) $id], [$m->status, $m->sender_kind, (int) $m->provider_mail_id]);
@@ -286,6 +290,19 @@ class V0130ProviderReplyTest extends TestCase
         $this->as(self::SES2)->get('/inbound/'.$r['id'])->assertNotFound();
     }
 
+    // v0.39.0 受信メールから画面で下書きを作るときも、案内の返事が none なら、返事の記録と精査が先（軽4）
+    public function test_draft_from_inbound_needs_the_reply_check(): void
+    {
+        [$cm, $iid] = $this->reply($this->eg1, '参画したいです。');
+        DB::table('provider_mails')->where('inbound_mail_id', $iid)->delete(); // 自動で作られた下書きを消して、画面から作り直す
+        $this->as(self::SES1)->post("/inbound/$iid/provider-draft")->assertRedirect("/cases/{$this->caseId}#mails")
+            ->assertSessionHas('flash.msg', \App\Services\ReplyCheck::NEED_REPLY);
+        $this->assertNull($this->draft($iid));
+        $this->passReplyCheck($cm->id);
+        $this->as(self::SES1)->post("/inbound/$iid/provider-draft")->assertRedirect();
+        $this->assertNotNull($this->draft($iid));
+    }
+
     public function test_unlink_discards_draft(): void
     {
         [, $iid] = $this->reply($this->eg1, '参画したいです。');
@@ -300,6 +317,7 @@ class V0130ProviderReplyTest extends TestCase
         $this->enableInbound();
         [$cm, $iid] = $this->reply($this->eg1, "参画したいです。");
         $d = $this->draft($iid);
+        $this->passReplyCheck($cm->id); // v0.39.0
         $this->as(self::SES1)->post("/provider-mails/{$d->id}/send")->assertRedirect();
         $caseCode = DB::table("cases")->where("id", $this->caseId)->value("code");
         $egCode = DB::table("engineers")->where("id", $this->eg1)->value("code");

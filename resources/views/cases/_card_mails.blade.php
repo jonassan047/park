@@ -15,7 +15,8 @@
 @if($canMail)<td>@if($m->route === 'own')<form method="post" action="{{ url('/case-mails/'.$m->id.'/reply') }}" class="inline">@csrf
 <select name="reply" autocomplete="off">@foreach($replyLabels as $k => $t)<option value="{{ $k }}" @selected($m->reply === $k)>{{ $t }}</option>@endforeach</select>
 <input name="note" value="{{ $m->reply_note }}" placeholder="返信の要点"><button class="btn ghost small">記録</button></form>@else<span class="muted">本人が PARK の画面で返事します</span>@endif</td>
-<td>@if(isset($mailApps[$m->engineer_id]))<a class="btn {{ $sent ? 'ghost ' : '' }}small" href="{{ url('/applications/'.$mailApps[$m->engineer_id]) }}">応募する</a><br>@elseif($m->route === 'own' && $m->reply === 'interested')<x-post :action="'/case-mails/'.$m->id.'/submitted'" label="応募する" cls="small" /><br>@endif
+<td>@if(!$sent && \App\Services\ReplyCheck::needed($m) && \App\Services\ReplyCheck::gate($m))<a class="btn small" href="{{ url(\App\Services\ApplyBoard::detailUrl($m->case_id, $m->engineer_id, []).'#reply-check') }}">返信を精査する</a><br>{{-- v0.39.0 精査が済むまで［応募する］は出さない --}}
+@elseif(isset($mailApps[$m->engineer_id]))<a class="btn {{ $sent ? 'ghost ' : '' }}small" href="{{ url('/applications/'.$mailApps[$m->engineer_id]) }}">応募する</a><br>@elseif($m->route === 'own' && $m->reply === 'interested')<x-post :action="'/case-mails/'.$m->id.'/submitted'" label="応募する" cls="small" /><br>@endif
 @if(!empty($m->canThread))<a class="btn ghost small" href="{{ url('/cases/'.$c->id.'/threads/'.$m->engineer_id) }}">やり取り</a><br>@endif
 @if($m->route === 'own')<a href="{{ url('/case-mails/'.$m->id.'/doc/resume') }}">履歴書</a>・<a href="{{ url('/case-mails/'.$m->id.'/doc/careersheet') }}">業務経歴書</a>・<a href="{{ url('/case-mails/'.$m->id.'/doc/careersheet-anon') }}">業務経歴書（名前を伏せる）</a>
 @elseif($m->reply === 'interested')<a href="{{ url('/case-mails/'.$m->id.'/doc/careersheet-anon') }}">業務経歴書（名前を伏せる）</a>@else<span class="muted">応募したいと返事が来たら出せます</span>@endif</td>@endif
@@ -56,7 +57,9 @@
 @foreach($handoffs as $h)@php $pm = $providerMails->where('case_mail_id', $h->id)->where('status', '!=', 'discarded')->sortBy(fn ($p) => $p->status === 'draft' ? 0 : 1)->first(); $sentPm = $providerMails->where('case_mail_id', $h->id)->where('status', 'sent')->count(); @endphp<tr>
 <td>{{ $h->initials ?: '—' }}（{{ $h->partner_name }}［{{ $h->staff_name }}］）</td>
 <td>{{ fmt_dt($h->handoff_at) }}@if($h->handoff_note)<div class="muted">{{ $h->handoff_note }}</div>@endif</td>
-<td>@if($pm)<a class="btn {{ $pm->status === 'draft' ? '' : 'ghost ' }}small" href="{{ url('/provider-mails/'.$pm->id) }}">{{ $pm->status === 'draft' ? '下書きを開く' : '送ったメール' }}</a>
+<td>@if(\App\Services\ReplyCheck::done($h))<div class="muted">精査済（S社）</div>{{-- v0.39.0 S社が済ませた印だけ。メモ・確かめた人の名前は出さない --}}@endif
+@if($pm)<a class="btn {{ $pm->status === 'draft' ? '' : 'ghost ' }}small" href="{{ url('/provider-mails/'.$pm->id) }}">{{ $pm->status === 'draft' ? '下書きを開く' : '送ったメール' }}</a>
+@elseif(!\App\Services\ReplyCheck::done($h))<span class="muted">パートナーの返信内容の精査が済むと、作れます。</span>
 @else<x-post :action="'/case-mails/'.$h->id.'/provider-draft'" label="プロバイダーへの返信を作る" cls="small" />@endif</td>
 <td><a href="{{ url('/case-mails/'.$h->id.'/doc/careersheet-anon') }}">業務経歴書（名前を伏せる）</a></td>
 <td>@if($sentPm)@include('cases._result', ['m' => $h, 'canEdit' => true, 'hideNote' => false, 'primary' => !in_array($h->result, ['passed', 'failed'], true)])@else<span class="muted">プロバイダーへの返信を送ると、登録できます。</span>@endif</td>

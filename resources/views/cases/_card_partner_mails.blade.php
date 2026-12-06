@@ -12,6 +12,7 @@
 <select name="reply" autocomplete="off">@foreach($replyLabels as $k => $t)<option value="{{ $k }}" @selected($m->reply === $k)>{{ $t }}</option>@endforeach</select>
 <input name="note" value="{{ $m->reply_note }}" placeholder="返信の要点"><button class="btn ghost small">記録</button></form></td>
 <td>@if($m->handoff_at)頼みました（{{ fmt_date($m->handoff_at) }}）@if($m->handoff_note)<div class="muted">{{ $m->handoff_note }}</div>@endif
+@elseif($m->reply === 'interested' && $c->status === 'open' && \App\Services\ReplyCheck::gateHandoff($m))<a class="btn small" href="{{ url(\App\Services\ApplyBoard::detailUrl($m->case_id, $m->engineer_id, []).'#reply-check') }}">返信を精査する</a><div class="muted">先に返信内容の精査（必須・問合せ・その他条件）を済ませてください。</div>
 @elseif($m->reply === 'interested' && $c->status === 'open')<form method="post" action="{{ url('/case-mails/'.$m->id.'/handoff') }}" class="inline">@csrf
 <input name="note" maxlength="500" placeholder="ひとこと（任意。氏名は書かないでください）"><button class="btn small">受注 SES に提案を頼む</button></form>
 @else<span class="muted">—</span>@endif</td>

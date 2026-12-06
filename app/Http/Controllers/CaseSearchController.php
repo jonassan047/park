@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\CaseBoard;
 use App\Services\CaseMail;
 use App\Services\CaseSearch as CS;
 use App\Services\Notifier as N;
@@ -279,6 +280,21 @@ class CaseSearchController extends Controller
         return CS::batch($s)->isNotEmpty() ? "/searches/{$s->id}/compose" : "/cases/{$c->id}#mails";
     }
 
+    // v0.39.0 送ったあとの行き先：束が残っていれば次の担当者の作成画面。束が空で、貴社が送り終えていれば、次の新規案件（無ければ案件一覧）。
+    // 1通も送っていないときは、今までどおり案件の画面
+    private function afterSent(Request $r, object $s, object $c, string $msg)
+    {
+        if (CS::batch($s)->isNotEmpty()) return $this->go("/searches/{$s->id}/compose", $msg);
+        $u = $r->user();
+        if (CS::openPhase($u, $c) !== 'sent') return $this->go("/cases/{$c->id}#mails", $msg);
+        // 別の画面を開くので、「案件の画面の…に記録してください」の文は、開いた案件のことに読めないよう言い換える
+        $msg = str_replace('返事が来たら、案件の画面の「案内済メール」に記録してください。', '返事が来たら、送った案件の画面の「案内済メール」に記録します。', $msg);
+        if ($next = CaseBoard::nextNew($u, (int) $c->id)) {
+            return $this->go("/cases/{$next->id}", $msg.'次の新規案件 '.id_title($next->code, $next->title).' を開きました。');
+        }
+        return $this->go('/ses#cases', $msg.'新規案件は残っていません。案件一覧を開きました。');
+    }
+
     // プロパー（と追加の宛先）に、直した本文で送る
     public function sendProper(Request $r, int $sid)
     {
@@ -299,7 +315,7 @@ class CaseSearchController extends Controller
         CS::notifySender($u, $c, ($n > 0 ? "エンジニア {$n}名" : '').($n > 0 && $x > 0 ? '、' : '').($x > 0 ? "追加の宛先 {$x}件" : '').'に、案内メールを送りました。');
         $msg = $n > 0 ? "{$n}名のエンジニアに案内メールを送りました。返事が来たら、案件の画面の「案内済メール」に記録してください。" : '';
         if ($x > 0) $msg .= $n > 0 ? "追加の宛先 {$x}件にも送りました。" : "追加の宛先 {$x}件に案内メールを送りました。";
-        return $this->go($this->nextPath($s, $c), $msg.$note);
+        return $this->afterSent($r, $s, $c, $msg.$note);
     }
 
     // 担当者の画面：一番上の担当者と、チェックした同じ条件の担当者に、同じ本文（宛名と依頼するエンジニアだけ差し替え）で送る
@@ -317,7 +333,7 @@ class CaseSearchController extends Controller
         $note = $res['skipped'] ? "{$res['skipped']}名は、送れなかったので飛ばしました（もう送っている・使えない担当者です）。" : '';
         if ($res['sent'] === 0) return $this->go($this->nextPath($s, $c), '送れた担当者はいません。'.$note, 'bad');
         CS::notifySender($r->user(), $c, "グループの担当者 {$res['sent']}名に、エンジニアの紹介のお願いを送りました。");
-        return $this->go($this->nextPath($s, $c), "{$res['sent']}名の担当者に、紹介のお願いを送りました。".$note);
+        return $this->afterSent($r, $s, $c, "{$res['sent']}名の担当者に、紹介のお願いを送りました。".$note);
     }
 
     // この担当者には今回は送らない：束から外して、次へ
@@ -327,7 +343,7 @@ class CaseSearchController extends Controller
         if ($back = $this->closed($c)) return $back;
         abort_unless(CS::batch($s)->contains('id', $stid), 404);
         DB::table('case_search_staff')->where('id', $stid)->where('search_id', $s->id)->whereNull('sent_at')->update(['in_batch' => false, 'updated_at' => now_str()]);
-        return $this->go($this->nextPath($s, $c), 'この担当者には、今回は送りませんでした。');
+        return $this->afterSent($r, $s, $c, 'この担当者には、今回は送りませんでした。');
     }
 
     // 下書きを保存（送らずに、同じ画面へ）。kind＝proper（検索の下書き）／staff（その担当者の行の下書き）

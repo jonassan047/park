@@ -37,6 +37,7 @@ class V0160PartnerComposeTest extends TestCase
         Storage::fake('local');
         config(['mail.from.address' => 'park@example.test']);
         DB::table('engineers')->update(['status' => 'unavailable']); // テストで作る人だけで確かめる
+        DB::table('cases')->update(['status' => 'closed']); // v0.39.0 見本の案件を新規案件に数えない（送ったあとの行き先を確かめるため）
         $b = $this->sesId(self::SES2);
         foreach ([[self::BX, '架空 担当X', $b], [self::BY, '架空 担当Y', $b], [self::AS2, '架空 担当A', $this->sesId(self::SES1)]] as [$mail, $name, $ses]) {
             $this->completeProfile(W::createUser($mail, $name, 'ses', 'park1234', ['ses_id' => $ses]));
@@ -203,10 +204,11 @@ class V0160PartnerComposeTest extends TestCase
         $this->as(self::SES1)->post("/searches/{$w['sid']}/compose", ['pick' => [$w['b1']]])->assertRedirect("/searches/{$w['sid']}/compose");
         $this->as(self::SES1)->get("/searches/{$w['sid']}/compose")->assertOk()->assertSee('担当者へメールを送信')->assertDontSee('エンジニアへメールを送信');
         // B4：未送信の担当者がいなければ案件の画面へ
+        DB::table('cases')->where('id', $w['cid'])->update(['status' => 'closed']); // 前半で作った案件を新規案件に数えない
         $w2 = $this->world2();
         $this->as(self::SES1)->post("/searches/{$w2['sid']}/compose", ['pick' => [$w2['a1']]])->assertRedirect();
         $body = $this->bodyOf(self::SES1, $w2['sid']);
-        $this->as(self::SES1)->post("/searches/{$w2['sid']}/compose/proper", ['subject' => '件名', 'body' => $body])->assertRedirect("/cases/{$w2['cid']}#mails");
+        $this->as(self::SES1)->post("/searches/{$w2['sid']}/compose/proper", ['subject' => '件名', 'body' => $body])->assertRedirect('/ses#cases'); // v0.39.0 送ったあとは、新規案件が無ければ案件一覧へ
     }
 
     // 担当者のいない世界（プロパーだけ）
@@ -256,7 +258,7 @@ class V0160PartnerComposeTest extends TestCase
         $this->assertStringContainsString('{依頼するエンジニア}', $body);
         $body = str_replace('■単価：60万円', '■単価：50万円', $body);
         $this->as(self::SES1)->post("/searches/{$w['sid']}/compose/staff/$stid", ['subject' => '【紹介のお願い】十六テスト案件', 'body' => $body])
-            ->assertRedirect("/cases/{$w['cid']}#mails");
+            ->assertRedirect('/ses#cases'); // v0.39.0
         $x = $this->user(self::BX);
         $st = DB::table('case_search_staff')->find($stid);
         $this->assertNotNull($st->sent_at);
@@ -290,7 +292,7 @@ class V0160PartnerComposeTest extends TestCase
         $this->assertSame(1, DB::table('case_search_staff')->where('search_id', $sid)->whereNotNull('sent_at')->count());
         // C4：残りは今回は送らない → 案件の画面へ。送られていない
         $second = DB::table('case_search_staff')->where('search_id', $sid)->where('id', '!=', $first->id)->first();
-        $this->as(self::SES1)->post("/searches/$sid/compose/staff/{$second->id}/skip")->assertRedirect("/cases/{$w['cid']}#mails");
+        $this->as(self::SES1)->post("/searches/$sid/compose/staff/{$second->id}/skip")->assertRedirect('/ses#cases'); // v0.39.0 1名には送ってあるので、新規案件が無ければ案件一覧へ
         $this->assertNull(DB::table('case_search_staff')->find($second->id)->sent_at);
         $this->assertSame(0, (int) DB::table('case_search_staff')->find($second->id)->in_batch);
     }
@@ -304,7 +306,7 @@ class V0160PartnerComposeTest extends TestCase
         $this->as(self::SES1)->post("/searches/$sid/compose", ['pick' => [$w['b1'], $b2]])->assertRedirect();
         $rows = DB::table('case_search_staff')->where('search_id', $sid)->orderBy('id')->get();
         $this->as(self::SES1)->post("/searches/$sid/compose/staff/{$rows[0]->id}", ['subject' => '件名', 'body' => $this->bodyOf(self::SES1, $sid), 'others' => [$rows[1]->id]])
-            ->assertRedirect("/cases/{$w['cid']}#mails");
+            ->assertRedirect('/ses#cases'); // v0.39.0
         $this->assertSame(2, DB::table('mail_outbox')->where('kind', 'case-referral')->count());
         $this->assertSame(2, DB::table('case_search_staff')->where('search_id', $sid)->whereNotNull('sent_at')->count());
     }
@@ -356,7 +358,7 @@ class V0160PartnerComposeTest extends TestCase
         $this->as(self::BX)->post("/searches/$sid/compose", ['pick' => [$w['b1']]])->assertRedirect("/searches/$sid/compose");
         $body = $this->bodyOf(self::BX, $sid);
         $this->assertStringContainsString('■単価：50万円', $body);
-        $this->as(self::BX)->post("/searches/$sid/compose/proper", ['subject' => '件名', 'body' => $body])->assertRedirect("/cases/{$w['cid']}#mails");
+        $this->as(self::BX)->post("/searches/$sid/compose/proper", ['subject' => '件名', 'body' => $body])->assertRedirect('/ses#cases'); // v0.39.0
         $m = DB::table('case_mails')->where('engineer_id', $w['b1'])->first();
         $this->assertSame(['partner', $this->sesId(self::SES2), '50万円', 'own'], [$m->mode, (int) $m->ses_id, $m->price_text, $m->route]);
     }
@@ -599,7 +601,7 @@ class V0160PartnerComposeTest extends TestCase
 
     public function test_version(): void
     {
-        $this->assertSame('v0.38.10', config('park.version'));
-        $this->get('/login')->assertOk()->assertSee('v0.38.10');
+        $this->assertSame('v0.39.0', config('park.version'));
+        $this->get('/login')->assertOk()->assertSee('v0.39.0');
     }
 }

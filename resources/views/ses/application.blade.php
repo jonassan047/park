@@ -18,6 +18,12 @@
         'drafting' => '応募（またはプロバイダーへの提案のメール）を作っていて、まだ送っていません。',
         'applied' => 'プロバイダーへ出しました。その後の進み具合は下のとおりです。',
     ];
+    // v0.39.0 返信内容の精査：「応募したい」の返事で、まだ出していない組（応募依頼・応募作成）に出す。受注 SES の人には、S社の分（パートナー経由）は出さない（精査済の印だけ案件の画面に出る）
+    $RC = \App\Services\ReplyCheck::class;
+    $showCheck = $g->cm && $RC::needed($g->cm) && $RC::applies($g->cm) && in_array($g->state, ['request', 'drafting'])
+        && ($asAdmin || $g->can_act === 'partner' || ($g->can_act === 'source' && $g->cm->mode !== \App\Services\CaseSearch::MODE_PARTNER));
+    $needCheckSource = $g->cm && $RC::gate($g->cm) !== null;   // 提案メールを作る前に精査が要る
+    $needCheckPartner = $g->cm && $RC::gateHandoff($g->cm) !== null; // 受注 SES に頼む前に精査が要る
     // ボタンの無い立場には、ボタンの名前を出さない
     if ($g->can_act !== 'source') {
         $guides['request'] = $g->can_act === 'partner' ? '受注 SES に提案を頼むかどうかを検討します。' : '担当者がプロバイダーへの提出を検討します。';
@@ -41,6 +47,8 @@
 <p><span class="badge {{ \App\Services\ApplyBoard::TONES[$g->state] }}">{{ \App\Services\ApplyBoard::LABELS[$g->state] }}</span></p>
 <p>{{ $guides[$g->state] }}</p>
 </x-card>
+
+@if($showCheck)@include('cases._reply_check', ['cm' => $g->cm, 'hidden' => $hidden])@endif
 
 @if($g->state === 'applied' && ($g->app || $g->result || $g->outcome))
 <x-card title="進み具合">
@@ -80,10 +88,13 @@
 
 @if($g->state === 'request')
 @if($g->can_act === 'source')
-<form method="post" action="{{ url('/case-mails/'.$g->cm->id.'/provider-draft') }}" class="inline">@csrf{!! $hidden !!}<button class="btn small">提案メールを作る</button></form>
+@if($needCheckSource)<button class="btn small" disabled>提案メールを作る</button> <a href="#reply-check">先に返信内容の精査（必須・問合せ・その他条件）を済ませてください。</a>
+@else<form method="post" action="{{ url('/case-mails/'.$g->cm->id.'/provider-draft') }}" class="inline">@csrf{!! $hidden !!}<button class="btn small">提案メールを作る</button></form>@endif
 <form method="post" action="{{ url('/case-mails/'.$g->cm->id.'/provider-draft') }}" class="inline">@csrf{!! $hidden !!}<input type="hidden" name="intent" value="question"><button class="btn small ghost">PVに問い合わせる</button></form>
 @elseif($g->can_act === 'partner')
-@if($c->status === 'open')
+@if($c->status === 'open' && $needCheckPartner)
+<button class="btn small" disabled>受注 SES に提案を頼む</button> <a href="#reply-check">先に返信内容の精査（必須・問合せ・その他条件）を済ませてください。</a>
+@elseif($c->status === 'open')
 <form method="post" action="{{ url('/case-mails/'.$g->cm->id.'/handoff') }}" class="inline">@csrf{!! $hidden !!}
 <input type="text" name="note" maxlength="{{ \App\Services\PartnerTrack::MAX_NOTE }}" placeholder="ひとこと（任意）" aria-label="受注 SES へのひとこと"><button class="btn small">受注 SES に提案を頼む</button></form>
 @else

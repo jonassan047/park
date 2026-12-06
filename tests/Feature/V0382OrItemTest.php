@@ -347,7 +347,7 @@ class V0382OrItemTest extends TestCase
         $this->assertStringContainsString('### 必須・尚可の“どちらか”の項目（v0.38.2。2026-12-03）', $readme);
         $this->assertStringContainsString('CaseKeywords::OR_SEP', $readme);
         $this->assertStringContainsString('park:case-keywords --or', $readme);
-        $this->assertSame('v0.38.10', config('park.version'));
-        $this->get('/login')->assertOk()->assertSee('v0.38.10');
+        $this->assertSame('v0.39.0', config('park.version'));
+        $this->get('/login')->assertOk()->assertSee('v0.39.0');
     }
 }

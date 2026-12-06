@@ -11,6 +11,12 @@
 @include('cases._confirm_list', ['lines' => $confirm, 'code' => $m->case_code])</div>
 @endif
 <x-field label="ご返事" name="answer" type="select" :options="array_diff_key($labels, ['none' => 1])" :value="$answer" />
+{{-- v0.39.0 見送りの理由（返事が「見送り」のときだけ出す。出し入れは park.js。選ばないと記録しない） --}}
+@php $reasons = \App\Services\EgOffer::DECLINE_REASONS; $showWhy = old('answer', $answer) === 'declined'; @endphp
+<div data-reply-reason @unless($showWhy) hidden @endunless>
+<x-field label="見送りの理由（今後の案件選びに使います）" name="reason" type="select" :options="array_combine($reasons, $reasons)" blank="選んでください" />
+<p class="muted">「その他」を選んだときは、下のひとことの欄に理由を書いてください。</p>
+</div>
 @if($confirm)<x-field label="ひとこと（必須。上の項目へのお答えを書いてください）" name="note" type="textarea" rows="3" :required="true" />
 @else<x-field label="ひとこと（任意。条件で気になること、質問、見送りの理由など）" name="note" type="textarea" rows="3" />@endif
 <button class="btn">この内容で返事をする</button>

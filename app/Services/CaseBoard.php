@@ -19,6 +19,31 @@ class CaseBoard
         return isset($won[$c->id]) || in_array($c->status, ['filled', 'closed']);
     }
 
+    // v0.39.0 新規案件：募集中で終了しておらず、貴社がまだ提案メールを送っていない案件（phase が search）。
+    // 自社の案件と、紹介の依頼が届いて自社がまだ送っていない他社の案件。$c->phase と $c->ended を先に入れておく
+    public static function isNew(object $c): bool
+    {
+        return ($c->phase ?? null) === 'search' && $c->status === 'open' && empty($c->ended);
+    }
+
+    // v0.39.0 提案メールを送ったあとの行き先：ダッシュボードの案件一覧と同じ範囲・同じ並びで、最初の新規案件（$exceptId は除く）
+    public static function nextNew($u, int $exceptId): ?object
+    {
+        $sid = (int) $u->ses_id;
+        $cases = DB::table('cases')->where('id', '!=', $exceptId)->where(fn ($q) => $q->where('status', '!=', 'draft')->orWhere('source_ses_id', $sid))
+            ->where('status', 'open')->orderByDesc('id')->get(['id', 'code', 'title', 'status', 'source_ses_id']);
+        $won = DB::table('applications')->where('status', 'won')->get(['case_id', 'ses_id'])->groupBy('case_id');
+        $asked = DB::table('case_search_staff')->where('partner_ses_id', $sid)->whereNotNull('sent_at')->pluck('case_id')->flip();
+        foreach ($cases as $c) {
+            if ((int) $c->source_ses_id !== $sid && !isset($asked[$c->id])) continue;
+            $c->ended = self::ended($c, $won);
+            if ($c->ended) continue;
+            $c->phase = CaseSearch::openPhase($u, $c);
+            if (self::isNew($c)) return $c;
+        }
+        return null;
+    }
+
     // $state：'progress'（進捗）・'ended'（終了）の配列。$owner：'own'（自社が登録）・'group'（それ以外）の配列
     public static function page($u, array $state, array $owner, int $page): array
     {
@@ -118,6 +143,7 @@ class CaseBoard
         foreach ($rows as $c) {
             $mine = $apps->where('case_id', $c->id);
             $c->phase = CaseSearch::openPhase($u, $c); // v0.38.8「開く」の画面（'none' は開くを出さない）
+            $c->is_new = self::isNew($c); // v0.39.0 新規案件の印
             $done = isset($searched[$c->id]) || ((int) $c->source_ses_id === $sid && isset($offered[$c->id]));
             $c->search = $done ? 'done' : (!$c->ended && $c->status === 'open' && CaseSearch::canUse($u, $c) ? 'todo' : 'none');
 

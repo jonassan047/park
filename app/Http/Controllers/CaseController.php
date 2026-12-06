@@ -349,15 +349,9 @@ class CaseController extends Controller
         $offer = EgOffer::offer($id, $eid);
         abort_unless($offer, 404);
         $back = $r->input('from') === 'offers' ? "/eg/offers/$id/decline" : "/cases/$id";
-        if ($why = EgOffer::declineWhy($c, $offer, EgOffer::application($id, $eid))) return $this->go($back, $why, 'bad');
-        $reason = $r->input('reason');
-        if (!in_array($reason, EgOffer::DECLINE_REASONS, true)) return $this->go($back, '見送りの理由を選んでください。', 'bad');
-        // 二重に送られても、記録と返事は1回だけ
-        $done = DB::table('case_offers')->where('id', $offer->id)->where('status', '!=', 'declined')->update(['status' => 'declined', 'decline_reason' => $reason]);
-        if (!$done) return $this->go($back, EgOffer::DECLINED, 'bad');
-        N::audit($r->user()->id, 'offer-decline', "案件 {$id}：".$reason);
-        CM::reply($id, $eid, 'declined', $reason, 'app', (int) $r->user()->id);
-        return $this->go('/eg/offers', '見送りました。');
+        // v0.39.0 見送りの処理は EgOffer::decline（メールのリンクと同じ。理由・ひとこと・送った担当者へのお知らせ・履歴）
+        $res = EgOffer::decline($id, $eid, is_string($r->input('reason')) ? $r->input('reason') : null,str_in($r->input('note')), 'app', (int) $r->user()->id);
+        return $res['ok'] ? $this->go('/eg/offers', $res['msg']) : $this->go($back, $res['msg'], 'bad')->withInput($r->only('reason', 'note'));
     }
 
     public function status(Request $r, int $id)

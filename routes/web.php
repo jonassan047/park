@@ -154,6 +154,7 @@ Route::middleware('role:admin,ses')->group(function () {
     Route::get('/searches/{sid}/members/{eid}', [CSearch::class, 'member']);
     Route::post('/searches/{sid}/members/{eid}', [CSearch::class, 'saveMember']);
     Route::post('/case-mails/{id}/reply', [CMail::class, 'reply']);
+    Route::post('/case-mails/{id}/check', [CMail::class, 'check'])->middleware('throttle:60,1'); // 返信内容の精査（v0.39.0）。権限は ReplyCheck::canCheck（管理者・ほかの企業は 403）
     Route::post('/case-mails/{id}/result', [CMail::class, 'result']); // 先方の結果（v0.13.0）
     Route::get('/case-mails/{id}/doc/{kind}', [CMail::class, 'doc']);
     // プロバイダーへの返信（v0.13.0）。見られない人は 404、管理者の操作は 403（中で確かめる）

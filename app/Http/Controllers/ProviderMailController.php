@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\ApplyBoard;
 use App\Services\CaseMail as CM;
 use App\Services\CaseThread;
 use App\Services\Inbound;
 use App\Services\ProviderReply as PR;
+use App\Services\ReplyCheck;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -18,6 +20,27 @@ class ProviderMailController extends Controller
         $pm = DB::table('provider_mails')->find($id);
         abort_unless($pm, 404);
         return $pm;
+    }
+
+    // 案内の返事から決まる下書きの意向（ProviderReply::intentOf と同じ）
+    private function intentOf(object $cm): string
+    {
+        return isset(PR::INTENTS[$cm->reply]) ? $cm->reply : 'interested';
+    }
+
+    // 精査で止めたときの戻り先：パートナー経由の行は案件の画面の「提案の依頼」、返事が「応募したい」なら精査の欄、それ以外（返事なし）は案内済メール
+    private function checkUrl(object $cm): string
+    {
+        if ($cm->mode === \App\Services\CaseSearch::MODE_PARTNER) return "/cases/{$cm->case_id}#handoffs";
+        return $cm->reply === 'interested' ? ApplyBoard::detailUrl($cm->case_id, $cm->engineer_id, []).'#reply-check' : "/cases/{$cm->case_id}#mails";
+    }
+
+    // 下書き・受信メールに結び付く案内メール。case_mail_id が空でも、案件×エンジニアが分かれば、その新しい1通（精査を飛ばせないように）
+    private function mailOf(?int $mailId, ?int $caseId, ?int $engineerId): ?object
+    {
+        if ($mailId) return DB::table('case_mails')->find($mailId);
+        if (!$caseId || !$engineerId) return null;
+        return DB::table('case_mails')->where('case_id', $caseId)->where('engineer_id', $engineerId)->orderByDesc('id')->first();
     }
 
     // 見られない人には 404（あることも教えない）
@@ -74,6 +97,10 @@ class ProviderMailController extends Controller
             $s = PR::save($r->user(), $pm->id, (string) $r->input('reply', $pm->reply), (string) $r->input('subject'), (string) $r->input('body'));
             if ($s['type'] !== 'ok') return $this->go("/provider-mails/$id", $s['msg'], $s['type']);
         }
+        // v0.39.0 「応募したい」の返信は、返信内容の精査が済むまで送れない（受信メールから作った下書きも。意向は保存し直した行で見る）。問い合わせ・見送りの下書きは止めない
+        $pm = $this->load($id);
+        $cm = $this->mailOf($pm->case_mail_id, $pm->case_id, $pm->engineer_id);
+        if ($why = ReplyCheck::gate($cm, (string) $pm->reply)) return $this->go($this->checkUrl($cm), $why, 'bad');
         $res = PR::send($r->user(), $pm->id, (bool) $r->input('force'));
         return $this->go("/provider-mails/$id", $res['msg'], $res['type']);
     }
@@ -102,6 +129,11 @@ class ProviderMailController extends Controller
         $existing = DB::table('provider_mails')->where('inbound_mail_id', $id)->value('id');
         if (!$existing) {
             if (($row->sender_kind ?? 'eg') !== 'eg' || $row->status !== 'linked') return $this->go("/inbound/$id", 'エンジニアの返信だけ、下書きを作れます。', 'bad');
+            // v0.39.0 提案メール（応募したいの意向）の下書きも、精査が済んでから（案内の返事が none でも）
+            $icm = $this->mailOf($row->case_mail_id ?? null, $row->case_id ?? null, $row->engineer_id ?? null);
+            // パートナーの担当者が送った案内への返信は、下書きを作らない（draftFromInbound と同じ。精査の止めより先に断る）
+            if ($icm && $icm->mode === \App\Services\CaseSearch::MODE_PARTNER) return $this->go("/inbound/$id", '下書きを作れませんでした（担当者からの返信・自動返信・登録と違うアドレスからの返信などは作りません）。', 'bad');
+            if ($icm && ($why = ReplyCheck::gate($icm, $this->intentOf($icm)))) return $this->go($this->checkUrl($icm), $why, 'bad');
             $existing = PR::draftFromInbound($id);
         }
         if (!$existing) return $this->go("/inbound/$id", '下書きを作れませんでした（担当者からの返信・自動返信・登録と違うアドレスからの返信などは作りません）。', 'bad');
@@ -117,6 +149,10 @@ class ProviderMailController extends Controller
         abort_unless($c && CM::canSend($r->user(), $c), 403);
         // パートナー経由の分は、パートナーが提案を頼んだ人（handoff_at がある人）だけ、プロバイダーへ返せる（v0.17.0）
         abort_if($m->mode === \App\Services\CaseSearch::MODE_PARTNER && !$m->handoff_at, 403);
+        // v0.39.0 提案メール（question 以外）は、返信内容の精査が済んでから。［PVに問い合わせる］は止めない
+        // 作る下書きの意向が interested のとき（案内の返事が none でも）。すでに下書きがあるときは、それを開くだけ
+        $intent = $r->input('intent') === 'question' ? 'question' : $this->intentOf($m);
+        if (!DB::table('provider_mails')->where('case_mail_id', $id)->where('status', 'draft')->exists() && ($why = ReplyCheck::gate($m, $intent))) return $this->go($this->checkUrl($m), $why, 'bad');
         // intent は「PV に問い合わせる」の question だけを受け付ける（ほかの値は無視）
         $pid = PR::draftFromCaseMail($id, $r->user(), $r->input('intent') === 'question' ? 'question' : null);
         return $this->go("/provider-mails/$pid");

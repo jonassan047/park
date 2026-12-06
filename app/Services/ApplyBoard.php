@@ -116,7 +116,8 @@ class ApplyBoard
 
         // 案件×エンジニアごとの代表の案内：自社が送った新しい1通を先に、無ければ新しい1通
         $mails = self::mails($sid)->whereIn('m.case_id', $ids)
-            ->get(['m.id', 'm.case_id', 'm.engineer_id', 'm.ses_id', 'm.mode', 'm.reply', 'm.reply_note', 'm.reply_via', 'm.handoff_at'])
+            ->get(['m.id', 'm.case_id', 'm.engineer_id', 'm.ses_id', 'm.mode', 'm.reply', 'm.reply_note', 'm.reply_via', 'm.handoff_at',
+                'm.confirm_items', 'm.price_text', 'm.check_required_at', 'm.check_question_at', 'm.check_other_at', 'm.check_by', 'm.check_note']) // v0.39.0 精査の欄が使う列
             ->sortBy(fn ($m) => [$sid === null || (int) $m->ses_id === $sid ? 0 : 1, -$m->id])->groupBy($key)->map->first();
         $apps = DB::table('applications')->when($sid !== null, fn ($q) => $q->where('ses_id', $sid))->whereIn('case_id', $ids)
             ->get(['id', 'code', 'case_id', 'engineer_id', 'ses_id', 'status', 'reject_reason', 'reject_note'])->keyBy($key);

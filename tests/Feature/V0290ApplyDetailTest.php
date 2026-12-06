@@ -196,6 +196,7 @@ class V0290ApplyDetailTest extends TestCase
         $cid = $this->mkCase();
         $e = $this->mkEng(self::SES2, '協力 七郎', 'K.N');
         $m = $this->mail($cid, $e, 'interested', ['ses_id' => $this->b(), 'route' => 'own', 'mode' => 'partner']);
+        $this->passCheck($m); // v0.39.0 頼む前に精査が要る
         $this->as(self::SES2)->post("/case-mails/$m/handoff", ['back' => 'apply', 'case' => $cid, 'eg' => $e])->assertRedirect(self::URL."/$cid/$e");
         $this->assertNotNull(DB::table('case_mails')->where('id', $m)->value('handoff_at'));
     }

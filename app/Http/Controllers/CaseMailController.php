@@ -10,6 +10,7 @@ use App\Services\EngineerDocs;
 use App\Services\Matcher;
 use App\Services\Notifier as N;
 use App\Services\PartnerTrack;
+use App\Services\ReplyCheck;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -37,6 +38,15 @@ class CaseMailController extends Controller
         return $r->input('scope') === 'group' ? 'group' : 'own';
     }
 
+    // v0.39.0 古い案内（/cases/{id}/mail）で、ほかの企業のエンジニアへ直接送ることは、新しく作れない（既存の行は残す）。
+    // 他社のエンジニアへは「エンジニアを検索」から、その企業の担当者に紹介をお願いする（精査の対象外の行を増やさないため）
+    private function refuseGroup(Request $r, int $id)
+    {
+        return $this->scope($r) === 'group'
+            ? $this->go("/cases/$id", 'ほかの企業のエンジニアへは、直接案内できません。「エンジニアを検索」から、その企業の担当者に紹介をお願いしてください。', 'bad')
+            : null;
+    }
+
     // 2. 候補（DB の得意分野から提案。チェックで足す・外す）と、3. メールの中身
     public function form(Request $r, int $id)
     {
@@ -51,6 +61,7 @@ class CaseMailController extends Controller
     public function preview(Request $r, int $id)
     {
         $c = $this->load($r, $id);
+        if ($back = $this->refuseGroup($r, $id)) return $back;
         $u = $r->user();
         $scope = $this->scope($r);
         $allowed = collect(CM::candidates($u, $c, $scope))->keyBy(fn ($m) => $m['engineer']->id);
@@ -71,6 +82,7 @@ class CaseMailController extends Controller
     public function send(Request $r, int $id)
     {
         $c = $this->load($r, $id);
+        if ($back = $this->refuseGroup($r, $id)) return $back;
         $u = $r->user();
         $allowed = collect(CM::candidates($u, $c, $this->scope($r)))->keyBy(fn ($m) => $m['engineer']->id);
         $items = [];
@@ -109,12 +121,35 @@ class CaseMailController extends Controller
         return $case && $eg ? ApplyBoard::detailUrl($case, $eg, ApplyBoard::query($r->all())) : null;
     }
 
+    // v0.39.0 返信内容の精査の3段（step = required|question|other）と、やり直し（reset）。受注 SES の自社のエンジニアの分と、パートナーの自社から案内した分だけ。
+    // 管理者・ほかの企業の担当者は 403
+    public function check(Request $r, int $mid)
+    {
+        $m = DB::table('case_mails')->find($mid);
+        abort_unless($m, 404);
+        abort_unless(ReplyCheck::canCheck($r->user(), $m), 403);
+        $res = ReplyCheck::record($r->user(), $mid, (string) $r->input('step'), is_string($r->input('note')) ? $r->input('note') : null);
+        return $this->go($this->checkBack($r, $m), $res['msg'], $res['type']);
+    }
+
+    // 精査のあとの戻り先：応募状況一覧の詳細（back=apply）、応募の画面（back=app。同じ案件×エンジニアの応募だけ）、それ以外は詳細
+    private function checkBack(Request $r, object $m): string
+    {
+        if ($r->input('back') === 'app' && is_scalar($r->input('app')) && ctype_digit((string) $r->input('app'))) {
+            $app = DB::table('applications')->where('id', (int) $r->input('app'))->where('case_id', $m->case_id)->where('engineer_id', $m->engineer_id)->value('id');
+            if ($app) return "/applications/{$app}#reply-check";
+        }
+        return ($this->applyBack($r) ?? ApplyBoard::detailUrl($m->case_id, $m->engineer_id, [])).'#reply-check';
+    }
+
     // 受注 SES に提案を頼む（パートナーが、返事が「応募する」の人について。v0.17.0）。管理者・ほかの会社は 403
     public function handoff(Request $r, int $mid)
     {
         $m = DB::table('case_mails')->find($mid);
         abort_unless($m, 404);
         abort_unless(PartnerTrack::canTrack($r->user(), $m), 403);
+        // v0.39.0 受注 SES に頼む前に、返信内容の精査（必須・問合せ・その他条件）を済ませる
+        if (!$m->handoff_at && ($why = ReplyCheck::gateHandoff($m))) return $this->go($this->applyBack($r) ?? ApplyBoard::detailUrl($m->case_id, $m->engineer_id, []), $why, 'bad');
         $res = PartnerTrack::handoff($r->user(), $mid, is_string($r->input('note')) ? $r->input('note') : null);
         return $this->go($this->applyBack($r) ?? "/cases/{$m->case_id}#partner-mails", $res['msg'], $res['type']);
     }
@@ -150,6 +185,10 @@ class CaseMailController extends Controller
         $c = $this->load($r, $m->case_id);
         abort_unless($this->ownEngineer($r, $m), 403);
         $back = $this->applyBack($r);
+        // v0.39.0 精査が済むまで、応募の記録はできない（案内済メールの［返信を精査する］から）
+        // （プロバイダーへの返信をすでに送った組は、精査の前の古い記録なので止めない）
+        $replied = DB::table('provider_mails')->where('case_mail_id', $m->id)->where('status', 'sent')->exists();
+        if (!$replied && ($why = ReplyCheck::gate($m))) return $this->go($back ?? ApplyBoard::detailUrl($m->case_id, $m->engineer_id, []).'#reply-check', $why, 'bad');
         try {
             $appId = \App\Services\Workflow::apply($c->id, $m->engineer_id, ['start_ok' => 1, 'price_ok' => 1, 'style_ok' => 1, 'skip_confirm' => 1, 'condition_note' => $m->reply_note ?: '担当者が本人に確認のうえ応募'], $r->user());
             \App\Services\Workflow::setStatus($appId, 'submitted', $r->user(), '', '案件をくれた先へ書類を返した');

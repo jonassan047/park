@@ -25,9 +25,17 @@
 @endif
 </div></div>
 
-@if($cm)<x-card title="応募を確定させる">
+@if($cm)
+{{-- v0.39.0 応募を確定させる前に、返信内容の精査（必須・問合せ・その他条件）。受注 SES の担当者だけ（エンジニアには出さない）。済むまで下書きは作れない --}}
+@php
+    $why = \App\Services\ReplyCheck::gate($cm); $needCheck = $why !== null;
+    $showCheck = \App\Services\ReplyCheck::needed($cm) && \App\Services\ReplyCheck::applies($cm) && $u->role === 'ses' && $cm->mode !== \App\Services\CaseSearch::MODE_PARTNER && !in_array($a->status, \App\Services\CaseBoard::UPPER);
+@endphp
+@if($showCheck)@include('cases._reply_check', ['cm' => $cm, 'hidden' => '<input type="hidden" name="back" value="app"><input type="hidden" name="app" value="'.$a->id.'">'])@endif
+<x-card title="応募を確定させる">
 <p class="muted">応募をプロバイダーにメールで伝えて、確定させます。下書きを確かめてから送ります。送るまでは、面談・次の手順は出ません。</p>
-@if($pm)<a class="btn small" href="{{ url('/provider-mails/'.$pm->id) }}">{{ $pm->status === 'draft' ? '応募を確定させる' : 'プロバイダーへの返信を見る' }}</a>@else<x-post :action="'/case-mails/'.$cm->id.'/provider-draft'" label="応募を確定させる" />@endif
+@if($pm)<a class="btn small" href="{{ url('/provider-mails/'.$pm->id) }}">{{ $pm->status === 'draft' ? '応募を確定させる' : 'プロバイダーへの返信を見る' }}</a>@elseif($needCheck && $showCheck)<p class="muted">先に、上の返信内容の精査（必須・問合せ・その他条件）を済ませてください。済むと［応募を確定させる］が押せます。</p>
+@elseif($needCheck)<p class="muted">{{ $why }} <a href="{{ url('/cases/'.$a->case_id.'#mails') }}">案件の画面の「案内済メール」へ</a></p>@else<x-post :action="'/case-mails/'.$cm->id.'/provider-draft'" label="応募を確定させる" />@endif
 </x-card>
 @endif
 

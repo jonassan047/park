@@ -206,6 +206,7 @@ class CaseMail
         if (!isset(self::REPLIES[$reply])) return;
         $q = fn () => DB::table('case_mails')->where('case_id', $caseId)->where('engineer_id', $engineerId);
         $q()->update(['reply' => $reply, 'reply_note' => $note, 'reply_via' => $via, 'replied_at' => now_str()]);
+        if ($reply !== 'interested') ReplyCheck::clearFor($caseId, $engineerId); // v0.39.0 返事が変わったら、新しい答えで精査し直す
         $mailId = $q()->orderByDesc('id')->value('id');
         if (!$mailId) return;
         // 返事の履歴（v0.27.0）：上書きせずに足す。同じ企業のやり取りで、返事と要点が前と同じなら足さない。

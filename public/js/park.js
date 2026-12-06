@@ -146,6 +146,15 @@ document.querySelectorAll('details[data-remember]').forEach(function (d) {
   d.addEventListener('toggle', function () { try { localStorage.setItem(key, d.open ? 'open' : 'closed'); } catch (e) {} });
 });
 
+// 返事のリンクの画面：返事が「見送り」のときだけ、見送りの理由の欄を出す（v0.39.0。JS が無くても、サーバーで確かめる）
+document.querySelectorAll('select[name="answer"]').forEach(function (sel) {
+  var box = document.querySelector('[data-reply-reason]');
+  if (!box) return;
+  var sync = function () { box.hidden = sel.value !== 'declined'; };
+  sel.addEventListener('change', sync);
+  sync();
+});
+
 // 一覧の絞り込み欄（GET の .filters）：プルダウンを選んだら、すぐ絞り込む（案件一覧の「受注SES」と同じ動き。2026-12-02）。
 // 検索の文字は、これまでどおり「絞り込む」ボタンか Enter で送る
 document.addEventListener('change', function (ev) {

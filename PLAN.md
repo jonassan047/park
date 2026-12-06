@@ -1,195 +1,282 @@
-# PLAN v0.38.3：スキル登録に該当する項目が無い必須・尚可を「エンジニアに確認」へ（M019）
+# PLAN v0.39.0：フローの反映（新規案件の表示・送信後の行き先・見送りの理由・返信内容の精査）
 
-TEZZO の依頼（2026-12-04）：一番重要なのは**案件の条件を取りこぼさないこと**。案件の必須・尚可のうち、エンジニアのスキル登録に該当する項目が無いものは、技術マスタに載っていても合否・点数に使わず「エンジニアに確認」に入れ、決まった文で本人に判断してもらう。正本は `D:/Workspace/41_Park-Project/01_Rules/マッチングのルール.md`（M019・M011・M009・M008・M015・M004）。版は v0.38.2 → v0.38.3。計画は park-planner。「その他」の扱いと判定の時点は Leo が決定（2026-12-04）。
+TEZZO の依頼（2026-12-06）：TEZZO の Excel「261206_フロー.xlsx」（シート「フローと単語の整理」）のフローを、現行と矛盾しない範囲で反映する。反映するのは A〜D の4つだけ（TEZZO 決定）。版は v0.38.10 → **v0.39.0**。計画は park-planner。
 
-- DB の変更なし（migrate なし）。メールの送信なし。データの削除なし。公開版の既存案件の書き換え（5-9 の `--apply`）は **TEZZO の了承が要る**。
+- 正本のルール：`D:/Workspace/41_Park-Project/01_Rules/ダッシュボードの表示.md`（A・B・C の数え方）、`01_Rules/マッチングのルール.md` の M019・M020（D の必須チェックで参照するだけ。マッチングの判定・点数は変えない）。
+- 反映しないもの：S社（他社の担当者）からプロバイダーへの直接応募（現行どおり［受注 SES に提案を頼む］まで）。「受注 SES」の呼び名（「受託SES」にしない）。管理者の画面の流れ。
+- プレーヤー：管理者・PARK窓口担当者・一般担当者・エンジニア（窓口と一般担当者はどちらも `role=ses`。同じ企業なら同じ動き）。
+- DB：migrate 1件（D の列を `case_mails` に足す）。メールの送信を増やさない（お知らせ＝ベルだけ）。データの削除なし。
+- 名前を出すところは ID とセット（`<x-code>`＋名前、タイトルは `id_title()`）。他社のエンジニアはイニシャルのまま。
 - テストは架空の名前・`@example.test`。外部サービスは使わない。
+- 注：planner の席では Excel を開けなかった（シェルなし）。Excel の行の中身は Leo の依頼文（13・10・12・19・26〜28行目の引用）に拠った。食い違いがあれば Leo が直す。
 
-## 0. 今の形（現物）
+---
 
-- 取り込み・保存・AI は、どれも `CaseKeywords::split()` を通る：`CaseParser::finishSkills`（取り込みの下書き・AI の結果）→ `Workflow::saveCase` → `normalizeCaseSkills` → `keywordColumns`（`items` → `split(..., true)`）。`CaseAi::apply` も `finishSkills` → `normalizeCaseSkills`。ただし**自動で入れるとき（`$replaceAll=false`）は `confirm_items` を書かない**。
-- `split()`：1行ごとに技術マスタの語（`line()`）と業務（`CaseExp::detectLine`＝skill_form の caseWords）を拾う。何も拾えない行だけ `confirm`（M011）。**マスタの語でありさえすれば、スキル登録に項目が無くても必須・尚可に入る**（＝CA-000008 の取りこぼし）。
-- 合否・点数の突き合わせ：技術の項目は `Matcher::hasSkill($idx, $item)`。`$idx` は `SkillChecks::indexMany`（`match` が false でない節の、チェックした項目の words と「その他」の名前）＋経歴の技術。業務の項目（`required_exp`）は `SkillChecks::expMany`（caseMatch の節のチェック）。
-- `cases.confirm_items` は改行つなぎの文。表示・メールは `_card_case.blade.php`、`CaseSearch::confirmBlock`（■ご確認ください（必ずご返信ください）の節。返事が必須）、`CaseMail::render`（案件の画面の案内の一行 `■ご確認ください：…`）、`ReplyController::confirmItems`（返事の画面）。
-- 検索の条件（`case_searches.conditions`）：`CaseSearch::conditions` が案件の今の値から作り直し、手で足した項目と外した印だけ引き継ぐ（M008）。
+## A. 新規案件の表示（ダッシュボードの案件一覧）
 
-## 1. 決定
+### 今の形
+- `App\Services\CaseBoard::page()` が SES のダッシュボードの案件一覧を作る。他社の案件は、紹介の依頼が届いた分だけ（v0.38.10）。
+- `CaseBoard::fill()` が行ごとに `$c->phase = CaseSearch::openPhase($u, $c)` を入れる。`openPhase()`：自社案件は「自社の誰かが送った＝`sent`／まだ＝`search`」、他社案件は「依頼なし＝`none`／自社から案内メールを送った＝`sent`／辞退していない依頼あり＝`search`／全部辞退＝`declined`」。送ったかは**企業単位**（D003）。
+- 表示：`resources/views/ses/dashboard.blade.php` の `table.case-board`。色は `public/css/park.css`（緑地 `--blue3`、登録系ボタン `.btn.reg` は `#b0285f`、受注の色 `.res-p` など）。
 
-- **D1 「該当する項目が有る」の判定**（CA-000008 の例どおりになる方法）：
-  - 対象は**技術の項目**（`required_skills`・`preferred_skills` の1項目ずつ）だけ。業務の項目（`required_exp`・`preferred_exp`）は skill_form の項目そのものなので、いつでも「有る」。
-  - 「スキル登録の索引」を作る（`indexMany` と同じ形・`norm_skill` した鍵）。中身は次の2つ：
-    - a. `SkillForm::nodes()` のうち `checkable` かつ `other` でない、かつ `SkillForm::matchable(section)`（`match` が false でない節）の項目の `words`。
-    - b. **「その他」に登録された名前**（Leo 決定）：`engineer_skill_checks.other_text`（空でないもの）のうち、`SkillForm::matchable(section)` の節の行で、その人が**検索の対象になりうるエンジニア**（M004 の案件によらない条件：本登録済みで使える・参加中の SES の人・稼働中も入る／仮登録・停止中・退会済み・休止・参加中でない SES の人は外す）のもの。名前は重ねない。条件は `CaseSearch::pool` の、案件によらない部分と同じ書き方にする（応募済み・自社だけなど案件ごとの条件は入れない）。
-  - 判定は `Matcher::hasSkill(その索引, 項目) !== null`。合否で使う突き合わせ（完全一致・3字以上のゆるい一致・「・」「/」の断片・技術マスタの別名で正式名にそろえる）を**そのまま使う**ので、「判定では有るのに合否では誰もマッチできない」食い違いが起きない。
-  - どちらか項目（「PMO または マネジメント」）は、中のどれか1つが有れば「有る」（`hasSkill` が中を開いて見る）。
-  - **caseWords は技術の項目の判定に使わない**。理由：caseWords は業務の項目（`work`・`area` 節。どちらも `match:false`）を拾う言い方で、技術の項目の合否（`hasSkill`）では一度も使われない。「生成AIを活用した…」の行は、業務「AI 活用」（`required_exp`）と技術「生成AI」（`required_skills`）の2項目になる。業務の側はエンジニアが「AI 活用」をチェックしてマッチできるので今のまま残し、技術の側「生成AI」はどのエンジニアもマッチできない（`indexMany` は `match:false` の節を見ない）ので「エンジニアに確認」に入れる。これで CA-000008 は「AIエンジニア」「生成AI」「テックリード」の3つが「エンジニアに確認」、「AI 活用」は必須の業務のまま（TEZZO の例と一致。ただし、対象になりうる誰かが「その他」にこれらの名前を登録していれば、その項目は必須に残る）。
-  - **経歴だけのマッチは数えない**（スキル登録の項目ではないため。Leo 決定）。
-- **D1b 判定の時点**（Leo 決定）：判定は取り込み・保存（登録・編集・AI の結果を入れるとき）と、コマンド（D7）のときだけ行う。あとで誰かが「その他」に登録しても、**自動では必須・尚可に戻さない**。戻すときは、案件の編集で必須（尚可）の欄に書き直して保存するか、コマンドで読み直す。編集で保存しても、「エンジニアに確認」の `［必須］…` の行は自動では動かない（人が欄に書き直したものだけ判定し直す）。
-- **D2 保存の形（`confirm_items` の行の印）**：M019 の行は、頭に印を付けて `confirm_items` に入れる。必須は `［必須］`、尚可は `［尚可］`（全角の角括弧。例：`［必須］AIエンジニア`）。印の無い行は今までどおり M011 の行。migrate 不要で、検索の条件・`case_mails.confirm_items`（送ったときの控え）・編集画面の欄をそのまま通る。重なりは「印を外した名前」で見る（同じ名前が印の有無で2行にならない。必須と尚可の両方なら必須だけ）。
-- **D3 文の形（メール・画面で同じ。新しい `App\Support\CaseConfirm` で作る）**：
-  ```
-  ■ご確認ください（必ずご返信ください）
-  今回の案件CA-000008 では必須項目として以下が設定されていますが、スキル登録項目に該当する項目が無かったため、ご確認の上応募のご判断をお願いいたします。
-  ・AIエンジニア
-  ・生成AI
-  ・テックリード
-  今回の案件CA-000008 では尚可項目として以下が設定されていますが、スキル登録項目に該当する項目が無かったため、ご確認の上応募のご判断をお願いいたします。
-  ・（尚可の M019 の項目）
-  ※不明箇所に関してはSES・担当者へお問い合わせください。
-  次の点についても、ご確認ください。
-  ・（M011 の項目）
-  上の項目について、このメールへの返信で必ずお答えください（お答えがないと、ご提案を進められません）。
-  ```
-  - 並び：M019 の必須 → M019 の尚可 → `※` の行（M019 が1つでもあるときだけ、1回）→ M011 の項目 → 返事が必須の一文。無い段は出さない。M019 が必須だけなら、TEZZO の例の5行がそのまま続いて出る。
-  - M011 の項目だけのときは、今の形のまま（見出し・`・項目`・返事が必須の一文。「次の点についても」と `※` は出さない）。
-  - 案件 ID が空なら「今回の案件では」。ID と名前の決まり：文の中の案件は ID（`CA-`）で示す（TEZZO の決めた文のとおり）。
-  - 返事を必須にする仕組みは M011 と同じ：検索から送るとき、チェックした項目（印つきの行も）が `case_mails.confirm_items`・`case_search_extras.confirm_items` に残り、返事の画面がひとことを必須にする。
-- **D4 取り込み・保存・AI**：`split()` の最後で、必須・尚可の技術の項目を D1 で判定し、無いものを外して印つきで `confirm` に足す。`finishSkills` は本文から拾った技術（`detect`）を足したあと、最終の必須・尚可にもう一度同じ振り分けをかける（取り込みの下書きの画面から正しく出す）。`CaseAi::apply` の自動（`$replaceAll=false`）は、今の `confirm_items` を残したまま、新しい印つきの行のうち無いものだけ後ろに足す（人が直した行は消さない。必須から外したものが行方不明にならないように）。
-- **D5 新しい英数字1語（M009）**：今までどおり技術マスタに「確認待ち」で足して管理者に知らせる。項目は D1 で振り分けるので、skill_form にも、対象になりうる人の「その他」にも無ければ「エンジニアに確認」に入る。
-- **D6 検索画面（M008）**：
-  - 案件からの項目：案件の今の値から作り直すので、案件を直せば自動で「エンジニアに確認」側に移る。
-  - 検索画面の「追加」で必須・尚可に足した技術が D1 で「無い」なら、必須・尚可には足さず、印つき（`［必須］`／`［尚可］`）で「エンジニアに確認」に `src=added` で足し、知らせの文に「スキル登録に該当する項目が無いので、エンジニアに確認に入れました：…」を出す。
-  - 前に保存した検索の、手で足した必須・尚可（`src=added`）のうち D1 で「無い」ものは、`conditions()` で「エンジニアに確認」（印つき・`src=added`・前の `on` のまま）に移す。
-  - 前に保存した検索の並び（合否・点数）は、開き直すだけでは変わらない。［エンジニアを検索］をもう一度押すと新しい条件で並び直る（M008 のまま。仕組みは足さない）。
-- **D7 既存の案件の読み直し**：`park:case-keywords --unregistered`（`--apply` が無ければ出すだけ）。対象は募集中・下書き（`status` が `open`・`draft`）の案件。`--id=` でその1件（状態を問わない）。2つの向きを見る：
-  - 移す：必須・尚可の技術で D1 の「無い」もの → 印つきで「エンジニアに確認」へ。
-  - 戻す：「エンジニアに確認」の `［必須］`／`［尚可］` の行で、今は D1 の「有る」もの（あとで誰かが「その他」に登録したなど）→ 印を外して必須（尚可）の後ろに戻し、その行を消す（D1b の「コマンドで読み直す」）。
-  - `required_skills`・`preferred_skills`・`confirm_items` だけ書き換える（元の行・業務・技術マスタは変えない）。
-- **D8 送ったメール**：送り直さない。送ったときの控え（`case_mails.confirm_items`）も変えない。
+### 仕様
+- 「新規案件」＝ `phase === 'search'` かつ 案件の状態が `open` かつ 終了していない（`!$c->ended`）。自社案件（受注 SES）と、紹介の依頼が届いて自社がまだ送っていない他社の案件（S社）の両方。下書き（`draft`）・募集終了・辞退した依頼の案件は対象外。
+- `CaseBoard::fill()` で `$c->is_new`（bool）を足す。判定は `CaseBoard::isNew($c)`（静的関数。B でも使う）。
+- 表示：行に `class="is-new"`。行の地を薄い赤紫、`案件` のセルの頭に「新規案件」の印（`<span class="new-mark">新規案件</span>`）。進捗の緑地（`.on`）・受注の色のセルは、そのままの色を優先。
+- 色（案。見た目は TEZZO が確かめる）：登録系ボタン `#b0285f` と同じ系統で、緑地 `#c2e2d1` と同じくらいの明るさ。
+  - 行の地：`#f9e6ee`
+  - 印：地 `#f0c3d5`／字 `#7d1c45`（太字・角丸 6px。`.search-todo` と同じ大きさ）
+- 送ったら（自社の誰かが P・G どちらかに1通でも）、次に一覧を開いたときから印と地は消える（`phase` が `sent` になるため）。
+- 「表の見方」に1行足す：「新規案件（赤紫）：取り込んだあと、まだ貴社から提案メール（エンジニアへの案内・紹介のお願い）を送っていない案件。送ると消えます。ほかの企業の案件は、紹介の依頼が届いて貴社がまだ送っていないとき」。
+- 管理者のダッシュボード（`adminPage`）・エンジニアの画面は変えない。
 
-## 2. 受け入れ条件
+### 受け入れ条件
+- A1 受注 SES の担当者（窓口・一般とも）のダッシュボードで、取り込んだばかりの自社の募集中の案件の行が赤紫地で「新規案件」と出る。
+- A2 同じ企業の誰かが P（自社エンジニアへの案内）か G（他社担当者への紹介のお願い）、または追加の宛先へ送ったあとは、その企業の全担当者の一覧で印が消える。
+- A3 S社の担当者の一覧で、紹介の依頼が届き、まだ自社から案内を送っていない他社の案件の行が「新規案件」と出る。送ると消える。依頼を全部辞退した案件には出ない。
+- A4 募集終了・下書き・終了案件の行には出ない。管理者のダッシュボードには出ない。
+- A5 ID は今どおり `<x-code>` で出る（印を足しても ID・案件名は消えない）。
 
-| # | 条件 |
-|---|---|
-| A1 | 必須・尚可の技術の項目で、スキル登録（チェックできる項目の名前・words、検索の対象になりうるエンジニアが「その他」に登録した名前。技術マスタの別名を通した表記ゆれを含む）に該当が無いものは、必須・尚可に残らず、印つきで「エンジニアに確認」に入る。技術マスタに載っていても同じ。経歴だけのマッチは該当に数えない |
-| A2 | CA-000008 と同じ必須の行（「AI開発支援ツールの活用経験」「生成AIを活用した開発経験」「技術リーダー/案件推進経験」）から、「AIエンジニア」「生成AI」「テックリード」が「エンジニアに確認」（必須）に入る（誰も「その他」に登録していないとき）。「AI 活用」は必須の業務に残る |
-| A3 | 該当が有る項目（PHP・Postgres→PostgreSQL・PMO など、対象になりうる人が「その他」に登録した名前）、どちらか項目で中の1つでも有るもの（「PMO または マネジメント」）は、今までどおり必須・尚可に残る。仮登録・停止中・退会済み・休止・参加中でない SES の人の「その他」は数えない |
-| A4 | 「エンジニアに確認」の M019 の項目は、合否・点数に使わない（`Matcher::score`・`CaseSearch::judge` の必須・尚可の数に入らない） |
-| A5 | 案内メール（検索から送るエンジニア・他社の担当者・追加の宛先）の「エンジニアに確認」が D3 の形（必須なら「必須項目として」、尚可なら「尚可項目として」、案件 ID 入り、`※不明箇所に関してはSES・担当者へお問い合わせください。`）になる |
-| A6 | 案件の画面（エンジニア・SES・担当者・管理者）の「ご確認ください／エンジニアに確認」も同じ文・並びで出る |
-| A7 | M019 の項目も返事が必須（チェックしたものは `case_mails.confirm_items` に残り、返事の画面でひとことが必須） |
-| A8 | M011 の項目との並びは D3（M019 必須 → M019 尚可 → ※ → M011）。M011 だけのときは今の形のまま |
-| A9 | 取り込み（下書きの画面）・登録・編集・AI の読み直し（ボタン・自動）のどれでも A1 になる。AI の自動では、今の「エンジニアに確認」の行を消さない |
-| A10 | 検索画面で必須・尚可に足した、該当の無い技術は「エンジニアに確認」に入る。保存済みの検索の、手で足した該当の無い項目も「エンジニアに確認」に移る。並び直しは［エンジニアを検索］を押したとき |
-| A11 | `park:case-keywords --unregistered` が、変わる案件（ID と名前）・必須／尚可の前後・足す「エンジニアに確認」・戻す項目・必須が0項目／1項目になる警告・保存済みの検索の数を出す。`--apply` のときだけ書き換え、監査に残す。2回目は対象0件 |
-| A12 | 同じ名前は「エンジニアに確認」に重ならない（印の有無・必須と尚可の両方） |
-| A13 | あとで「その他」に登録されても、案件は自動では戻らない（D1b）。編集で欄に書き直すか、コマンドで戻る |
-| A14 | マニュアル（運営・SES・エンジニア）と README が新しい動き（D1b の戻し方を含む）に合う |
+### 境界
+- 同じ企業の担当者2人：どちらかが送れば両方とも消える（企業単位）。
+- 依頼が2件あって1件だけ辞退：辞退していない依頼があれば新規案件。
+- 0件：一覧が空なら今どおり「当てはまる案件はありません。」。
+- 他社の案件の依頼が届く前：行ごと出ない（v0.38.10 のまま）。
 
-## 3. プレーヤーごとの画面と操作
+### 影響
+- 見える範囲は増えない（今出ている行に印を付けるだけ）。**グループ単位の警告なし**。
 
-- **管理者**：案件の画面で必須の数が減り、「エンジニアに確認」に D3 の文が出る（案件は見るだけ。v0.35.0）。技術マスタの画面は変わらない。読み直しのコマンドは Leo が動かす。
-- **PARK窓口担当者・一般担当者（受注 SES）**：取り込み・登録・編集で、該当の無い技術が「エンジニアに確認」の欄に `［必須］…` の行で入る（欄で直せる。印を消すと M011 の行になる。必須の欄に書き直して保存すると判定し直す）。「尚可・エンジニア確認項目」のカードに `［必須］AIエンジニア` などが並び、はじめはチェックが入っている。チェックした項目がメールの D3 の節に入る。合格の人数が増えることがある（4 章）。
-- **担当者（他社。紹介の依頼を受けた側）**：受け取る紹介の依頼メール・自社の検索で、同じ D3 の節が出る。自社のエンジニアが「その他」に書いた名前は、ほかの企業の案件の判定にも使われる（名前だけで、誰が書いたかは出ない）。
-- **エンジニア**：案件の画面の「ご確認ください」と案内メールに D3 の文が出て、返事のひとことでその項目に答える（必須）。わからないことは SES・担当者に聞く。スキル登録の「その他」に書いた名前は、これから取り込む案件の判定に使われる。
-- 境界：権限の無い人の見え方は今のまま（案件を見られない人は見られない）／募集を終えた案件はコマンドの対象外（`--id` だけ）／二重の実行は2回目が0件／必須・尚可が0件、エンジニアに確認が0件なら節を出さない（今どおり）／「その他」を登録した人が退会・停止になっても、もう判定した案件は変わらない（コマンドで読み直すと移る）。
+### 作業手順
+1. `CaseBoard::isNew(object $c): bool` を足す（`$c->phase === 'search' && $c->status === 'open' && !$c->ended`）。`fill()` で `$c->is_new` を入れる。
+2. `ses/dashboard.blade.php`：`<tr data-case>` に `is-new` の class、案件のセルの頭に印。「表の見方」に1行。
+3. `park.css`：`.case-board tr.is-new td { background:#f9e6ee; }`（`.on`・`.res-*` は後ろで上書きされる順に置く）、`.case-board .new-mark { … }`。
+4. 画面を PC 幅で開き、緑地・受注の色と並べてスクリーンショットで確かめる。
 
-## 4. グループ単位の影響（警告。公開版の既存案件を書き換えるとき）
+### テスト（`tests/Feature/V0390FlowTest.php`）
+- 受注 SES の窓口でログイン → 自社の open 案件を作る → `GET /ses` → その行に `is-new` と「新規案件」。同じ企業の一般担当者で開いても同じ。
+- 一般担当者で `sendProper` を通す（または `case_mails` に `ses_id` 付きで1行）→ 窓口の `GET /ses` で印なし。
+- 他社案件：`case_search_staff`（`partner_ses_id`=自社、`sent_at` あり）→ S社の `GET /ses` で印あり。`declined_at` を入れる → 印なし。
+- `status=closed`・`draft` の自社案件 → 印なし。管理者 `GET /admin` → 「新規案件」が出ない。
 
-- 必須の数が減るので、**合格の線（M015：必須2つ以上。必須1項目なら1つ、0項目なら全員）で合格する人が増える**。特に、必須の技術が全部 M019 に移り、必須の業務も無い案件は、**必須0項目＝対象者全員が合格**になる。コマンドの出力でその案件を警告する（`【注意】必須が0項目になり、対象の全員が合格になります`）。
-- 影響は受注 SES だけでなく、紹介の依頼を受けた他社の検索・他社のエンジニアの点数（他社の表に並ぶ人数）にも及ぶ。他社に見える情報の範囲は変わらない（他社の人はイニシャル（企業名[担当者名]）のまま）。
-- 判定の索引に全社のエンジニアの「その他」の名前が入るので、ある企業のエンジニアの登録が、ほかの企業の案件の必須の残り方を変える（名前・人は画面に出ない）。
-- 案内メールに載る「ご確認ください」の項目が増え、返事が必須の案内が増える（エンジニアの返事の手間が増える）。
-- 前に保存した検索は、［エンジニアを検索］を押し直すまで前の並びのまま。
-- 公開版で `--apply` を流すのは TEZZO の了承のあと。先に `--unregistered`（書き換えなし）の出力を TEZZO に見せる。
+---
 
-## 5. 作業の手順（変更するファイル）
+## B. 提案メール送信後の行き先
 
-1. **`app/Support/CaseConfirm.php`（新規）**：
-   - `const REQ = '［必須］'; const PREF = '［尚可］';`
-   - `mark(string $side /* req|pref */, string $name): string`、`plain(string $line): string`（印を外す）、`side(string $line): ?string`（`req`・`pref`・null）。
-   - `parse(array|string|null $lines): array` → `['req' => [名前…], 'pref' => [名前…], 'other' => [文…]]`（trim・空行を捨てる・印を外した名前で重ならない・必須にある名前は尚可から外す）。
-   - `textLines(array $lines, ?string $code): array` → D3 の見出しの次から「※」「次の点についても」「・」までの行（返事が必須の一文は含めない）。
-   - `mergeLines(array $now, array $add): array`：印を外した名前で重ならないよう後ろに足す（`keywordColumns`・`CaseAi::apply`・コマンドで共通）。
-2. **`app/Services/SkillChecks.php`**：
-   - `otherNames(): array`：D1-b の「その他」の名前（`engineer_skill_checks` を `engineers`・`users`・`ses_companies` とつなぎ、M004 の案件によらない条件で絞る。`other_text <> ''`、`SkillForm::matchable(section)` の行だけ。`norm_skill` で重ねない）。
-   - `formIndex(): array`：D1-a の words と `otherNames()` を合わせた索引（呼ぶたびに作る。静的キャッシュは持たない）。
-   - `registrable(string $item, ?array $idx = null): bool`（`Matcher::hasSkill($idx ?? self::formIndex(), $item) !== null`）。
-3. **`app/Support/CaseKeywords.php`**：
-   - `public static function sortOut(array $req, array $pref): array` → `['req' => 残す, 'pref' => 残す, 'confirm' => [印つきの行…]]`（索引は1回だけ作る）。
-   - `split()` の最後（必須と尚可の重なりを外したあと）で `sortOut` を通し、`confirm` に印つきの行を足す（`'confirm'` の並び：今の M011 の行 → 印つきの行）。`new` は今のまま（D5）。
-4. **`app/Services/CaseParser.php` の `finishSkills()`**：`detect` を足したあとの `$reqList`・`$prefList` に `sortOut` をかけ、印つきの行を `confirm_items` に `CaseConfirm::mergeLines` で足す。
-5. **`app/Services/Workflow.php` の `keywordColumns()`**：今の `confirm_items` と `split` の `confirm` を `CaseConfirm::mergeLines` でまとめる（印の有無で重ならない）。`confirm_items` の印つきの行は動かさない（D1b）。
-6. **`app/Services/CaseAi.php` の `apply()`**：`$replaceAll=false` でも、`$v['confirm_items']` の印つきの行のうち今の `confirm_items` に無いものを `mergeLines` で足して `confirm_items` を更新する（今の行は消さない）。`$replaceAll=true` は今のまま（置き換え）。
-7. **`app/Services/CaseSearch.php`**：
-   - `confirmBlock(array $names, bool $byLink = false, ?string $code = null)`：`CaseConfirm::textLines` を使って D3 の節を作る。M011 だけなら今の文と同じ。呼び出し（`body()`・`caseLines()`）に `$c->code` を渡す。
-   - `addItems()`：`req`・`pref` に足す技術の項目（業務 `exp` 以外）が `SkillChecks::registrable` で false なら、`addConfirm` と同じ重なりの見方で `confirm` に `CaseConfirm::mark($side, 名前)`・`src=added`・`on=true` で足す。足した名前を返せるように戻り値に `'moved' => [名前…]` を足すか、呼ぶ側（コントローラ）で前後を比べて知らせの文を出す（実装者が今の呼び方に合わせて選ぶ）。
-   - `conditions()`：前の検索の `src=added` の `skill` で `registrable` が false のものは、`req`・`pref` に戻さず、`confirm` に印つき（前の `on` のまま）で入れる。
-8. **`app/Services/CaseMail.php` の `render()`**：`{確認事項}` は、M019 の行があれば `"\n".implode("\n", CaseConfirm::textLines(…, $c->code))`、M011 だけなら今どおり「、」つなぎ（印の付いた文がそのまま出ないように）。
-9. **`app/Console/Commands/CaseKeywords.php`**：`{--unregistered : スキル登録に該当する項目が無い必須・尚可を「エンジニアに確認」へ移し、該当が有るようになった項目を戻す}` を足し、`handleUnregistered()`：
-   - 対象：`--id` があればその1件、無ければ `status` が `open`・`draft`。索引（`formIndex`）は最初に1回だけ作る。
-   - 1件ごとに `skill_items(required_skills)`・`skill_items(preferred_skills)` を `sortOut` に通す（移す）。`confirm_items` の印つきの行で `registrable` が true のものを、印の側の欄の後ろに戻し、その行を外す（戻す）。変わらなければ飛ばす。
-   - 出す：`CA-xxxxxx（#id）　案件名`、`必須：前 → 後`、`尚可：前 → 後`、`エンジニアに確認に足す：…`、`必須・尚可に戻す：…`、`required_exp` も空で必須が0項目なら `【注意】必須が0項目になり、対象の全員が合格になります`、必須が1項目なら `【注意】必須が1項目になり、1つのマッチで合格になります`、その案件の `case_searches` の数（`保存済みの検索 N 件：［エンジニアを検索］をもう一度押すと並び直ります`）。最後に `対象 N 件：CA-…`。
-   - `--apply`：`required_skills`・`preferred_skills`（空は null）・`confirm_items`・`updated_at` を更新し、`N::audit(null, 'case-keywords-unregistered', code)`。技術マスタには足さない。
-10. **画面**：
-    - `resources/views/cases/_card_case.blade.php`：`confirm_items` を `CaseConfirm::parse` し、M019 の段（文・`<ul>`・※）→ M011（「次の点についても、ご確認ください。」＋`<ul>`。M011 だけなら今の `<ul>` だけ）で出す。案件 ID は `$c->code`。
-    - `resources/views/public/reply.blade.php`（`ReplyController::confirmItems` はそのまま）：一覧を同じ段組みで出す（ID は `$m->case_code`）。
-    - `resources/views/cases/form.blade.php`：「エンジニアに確認」の hint に「［必須］・［尚可］の付いた行は、スキル登録に該当する項目が無い必須・尚可です。点数には使わず、案内では決まった文でまとめて出ます。あとでエンジニアが登録しても自動では戻りません。戻すときは、必須（尚可）の欄に書き直して保存してください。」。必須スキルの hint に「スキル登録に該当する項目が無い技術は『エンジニアに確認』に移します」。
-    - `resources/views/cases/_card_keywords.blade.php`：「エンジニアに確認」の hint に同じ趣旨を1文（名前はそのまま印つきで並ぶ）。
-    - `CaseController::import` の知らせの文：印つきの行の数を「スキル登録に該当する項目が無い必須・尚可 N 件」として別に出す。
-11. **版**：`config/park.php` を `v0.38.3`。版を確かめているテスト（`grep -l "v0.38.2" tests`）を全部 `v0.38.3` に。
-12. **マニュアル**（`resources/manuals/`）：
-    - `admin.md`（187・262・263 行あたり）：必須・尚可は「スキル登録に該当する項目が有る技術」だけ（項目の名前と、エンジニアが「その他」に登録した名前。経歴だけは数えない）。無いものは `［必須］`／`［尚可］` の行で「エンジニアに確認」に入り、点数に使わない。判定は取り込み・保存のときだけで、あとで「その他」に登録されても自動では戻らない（戻すときは案件の編集で欄に書き直す、またはコマンドで読み直す）。新しい英数字1語はマスタに足すが、該当が無ければ「エンジニアに確認」。
-    - `ses.md`（153・173・174）・`ses-steps.md`（85・97）：取り込み・検索の「追加」で同じ振り分け。自動では戻らないことと戻し方（欄に書き直して保存）。メールの節の文（D3）。合格の人数が増えること。
-    - `engineer.md`（115）・`engineer-steps.md`（97・103）：「今回の案件CA-… では必須項目として…」の項目は、スキル登録に無い条件なので、自分で確かめて応募を判断し、返事のひとことで答える。不明点は SES・担当者へ。スキル登録の「その他」に書いた名前は、これから取り込む案件の判定に使われる。
-    - `README.md`：「エンジニアに確認とメール」の段落と版の履歴に v0.38.3。
-    - 写し（`41_Park-Project/04_Manuals` の各 `マニュアル.md`・`操作手順書.md`）と `マッチングのルール.md` の M019 の書き直し（「その他」を含めること・判定の時点・「システムは未対応」の削除）は Leo。
-13. **テスト**：`tests/Feature/V0383UnregisteredConfirmTest.php`（6 章）を足し、全体（`php artisan test`）を流す。今のテストで、skill_form に無い技術（例：Hotwire・架空の技術名）が保存のあと必須・尚可に残ることを前提にしたものは、「対象になりうるエンジニアが『その他』にその名前を登録していれば必須に残り、いなければ『エンジニアに確認』に移る」形に直す（テストの中でどちらかの用意をはっきり作る）。判定を緩める直し方はしない。
+### 今の形
+- 送る流れ：`CaseSearchController::startCompose` → `compose`（プロパー → 担当者の束の順。束は `CaseSearch::batch()`）。
+- 送信：`sendProper`（エンジニアへ＝P）、`sendStaff`（担当者へ＝G。束の一番上＋チェックした同じ条件の担当者）、`skipStaff`（今回は送らない）。
+- 戻り先：`private nextPath($s, $c)`＝「束に未送信の担当者がいれば `/searches/{sid}/compose`（＝次の担当者）、いなければ `/cases/{id}#mails`」。送信後の案件の画面は `openPhase` が `sent` なので「この案件の提案メールは送信済です」。
+- S社（パートナー側）は `buildBatch` が何もしないので、`sendProper` のあとすぐ案件の画面。
+- 古い `CaseMailController::send`（`/cases/{id}/mail/send`）は画面からのリンクが無い（views に参照なし）。今回は触らない。
 
-## 6. テストの手順（tests/Feature）
+### 仕様
+- 送った案件の束が残っている間は、今までどおり次の担当者の作成画面へ（「担当者へ」「次の担当者」の段はそのまま）。
+- 束が空になり、かつ この案件が自社にとって送信済（`openPhase === 'sent'`）になったら：
+  1. **次の未送信の案件**＝その人のダッシュボードの案件一覧と同じ範囲・同じ並び（`id` の降順）で、A の「新規案件」の最初の1件（今の案件は除く）があれば `/cases/{次の id}` へ（`openPhase` が `search` なので「エンジニア情報絞込み」が開く）。メッセージ：「（送った内容）。次の新規案件 CA-xxxxxx（案件名）を開きました。」
+  2. 無ければ `/ses#cases`（ダッシュボードの案件一覧）へ。メッセージ：「（送った内容）。新規案件は残っていません。案件一覧を開きました。」
+- 束が空でも、自社がまだ1通も送っていない（全員を飛ばした・全部失敗）ときは、今までどおり `/cases/{id}#mails`。
+- 送れなかった（`'bad'`）の戻り先は今までどおり（`nextPath`）。
+- 対象：受注 SES の担当者（P・G）と S社の担当者（自社のエンジニアへの案内）。Excel の「（受注 SES の）案件一覧」は、どちらの立場でもその人のダッシュボードの案件一覧（`/ses#cases`）とする。
 
-技術マスタ・skill_form は本物（今のテストと同じ用意）。名前・メールは架空。
+### 受け入れ条件
+- B1 受注 SES の担当者がプロパーへ送り、束が残っていれば次の担当者の作成画面が開く（今どおり）。
+- B2 最後の担当者へ送る（または最後を飛ばす）と、別の新規案件があればその案件の「エンジニア情報絞込み」が開き、メッセージに次の案件の ID と名前が出る。
+- B3 新規案件が残っていなければ `/ses#cases` が開く。
+- B4 S社の担当者が自社のエンジニアへ送ると、同じく次の新規案件（S社から見て）か一覧へ。
+- B5 何も送れずに束が空になったときは、今どおり案件の画面。
 
-- **T1（A1・A3）** `SkillChecks::registrable`：誰も「その他」に登録していない状態で、`AIエンジニア`・`生成AI`・`テックリード`・`AI`・`Hotwire` は false。`PHP`・`Postgres`・`PMO`・`PMO または マネジメント` は true。
-- **T1b（A1・A3）** 使えるエンジニア（参加中の SES・本登録済み）の `engineer_skill_checks` に、`match` の節の「その他」で `other_text`＝`Hotwire` → `registrable('Hotwire')` が true。同じ行が仮登録・停止中・退会済み・休止・参加中でない SES の人だけのとき、`match:false` の節の行のときは false。経歴（`engineer_projects.tech`）にだけ `Hotwire` があるときも false。
-- **T2（A2）** `CaseKeywords::split(['AI開発支援ツールの活用経験', '生成AIを活用した開発経験', '技術リーダー/案件推進経験', 'PHPでの開発経験'], ['Hotwire'])` → `required_skills` は `['PHP']`、`required_exp` に `AI 活用`、`confirm` に `［必須］AIエンジニア`・`［必須］生成AI`・`［必須］テックリード`・`［尚可］Hotwire`。T1b の用意（Hotwire を「その他」に登録した人）があれば、`preferred_skills` に `Hotwire` が残り、`confirm` に無い。
-- **T3（A9・A12・A13）** 受注 SES の担当者で `POST /cases`（`required_skills`＝`PHP、AIエンジニア、生成AI`、`confirm_items`＝`生成AI`）→ DB の `required_skills`＝`PHP`、`confirm_items` は `生成AI` と `［必須］AIエンジニア` の2行（生成AI は重ならない）。そのあと「その他」に `AIエンジニア` を登録した人を作り、ほかの欄だけ直して編集の保存 → `［必須］AIエンジニア` は残り、必須は `PHP` のまま（自動では戻らない）。必須の欄を `PHP、AIエンジニア` にして保存 → 必須に `AIエンジニア` が入る。
-- **T4（A9）** 取り込み `POST /cases/import`（本文の必須に「生成AIを活用した開発経験」、本文に `生成AI`）→ 下書きの画面の「エンジニアに確認」の欄に `［必須］生成AI`、必須スキルの欄に生成AI が無い。
-- **T5（A9）** `CaseAi::apply($case, $cmp, false)`：今の `confirm_items`＝`社員相当としての活躍`、AI の必須の行に「AI開発支援ツールの活用経験」→ `confirm_items` は `社員相当としての活躍` と `［必須］AIエンジニア`。`true` なら AI の結果で置き換え（今どおり）。
-- **T6（A4）** 必須 `PHP`・`confirm_items` に `［必須］生成AI` の案件と、`PHP` だけ持つエンジニア → `Matcher::score` の必須は満点で、`missing` に生成AI が無い。検索 `POST /cases/{id}/search` で合格に入る。
-- **T7（A5・A8）** `CaseSearch::confirmBlock(['［必須］AIエンジニア', '［必須］生成AI', '［必須］テックリード'], false, 'CA-000008')` の文が、TEZZO の5行（「今回の案件CA-000008 では必須項目として…」～「※不明箇所に関してはSES・担当者へお問い合わせください。」）を続けて含み、最後が返事が必須の一文。`['技術的知見を有している人材', '［尚可］Hotwire', '［必須］生成AI']` → 必須の段 → 尚可の段（「尚可項目として」）→ ※ → 「次の点についても、ご確認ください。」→ `・技術的知見を有している人材` の順。M011 だけ → 今の文と同じ（※ が無い）。
-- **T8（A5・A6・A7）** 受注 SES の担当者で検索 → `POST /searches/{sid}/send`（自社のエンジニア1人）→ `mail_outbox` の本文に T7 の段、`case_mails.confirm_items` に印つきの行。返事のリンク `/r/{token}/interested` に「今回の案件CA-… では必須項目として」が出て、ひとこと空の POST は記録されない。エンジニアでログインして `/cases/{id}` に同じ文と ※ が出る。管理者・他社の担当者（紹介の依頼）の画面・メールにも出る。
-- **T9（A10）** `POST /cases/{id}/keywords`（`kw=1`、`add_req`＝`生成AI`）→ 条件の `req` に生成AI が無く、`confirm` に `［必須］生成AI`（`src=added`、`on=true`）。保存済みの検索の条件 JSON に `req` の `src=added` の `テックリード` を入れておき、`/cases/{id}` を開く → `confirm` に `［必須］テックリード`、`req` に無い。`case_search_members` の並びは開いただけでは変わらない。
-- **T10（A11・A13）** `cases` に直接（open）`required_skills`＝`PHP、AIエンジニア`、もう1件（open）`AIエンジニア、生成AI`・`required_exp` 空、1件（closed）`生成AI`：`park:case-keywords --unregistered` → 2件を出し、2件目に「必須が0項目」の注意、DB は変わらない。`--apply` → 書き換わり、監査 `case-keywords-unregistered` が2件、closed は変わらない。もう一度 → 対象0件。`--id=`（closed の id）→ その1件が対象。続けて「その他」に `生成AI` を登録した人を作り、もう一度 `--unregistered --apply` → 2件目の `［必須］生成AI` が必須に戻り、行が消える（出力に「必須・尚可に戻す：生成AI」）。
-- **T11（A5）** `CaseMail::render` に印つきの行の案件 → `■ご確認ください：` の後に D3 の文、本文に `［必須］` の文字が出ない。
+### 境界
+- 次の新規案件は「その人から見える」ものだけ（他社の案件は依頼が届いた分。下書きは自社だけ）。
+- 同時に同じ企業の別の担当者が次の案件を送っていた：開いた時点で `sent` なら「送信済」の画面になるだけ（壊れない）。
+- 1案件で P だけ送り、G の束は無い：`sendProper` のあと直接 1 か 2。
 
-## 7. 実装者への注意
+### 影響
+- 画面の移り先だけ。**グループ単位の警告なし**。
 
-- 判定は必ず `Matcher::hasSkill` を通す（独自の比べ方を作らない。合否との食い違いを防ぐ）。
-- 「その他」の名前の索引は、M004 の案件によらない条件で絞る（`CaseSearch::pool` と食い違わないよう、同じ条件の書き方を使う）。経歴は入れない。
-- 判定するのは取り込み・保存・AI の結果を入れるとき・コマンドのときだけ。画面を開くたびに案件を書き換えない。
-- 印の文字は `CaseConfirm` の定数だけで扱う（ほかで文字を直書きしない）。
-- 返事が必須になるのは今までどおり検索から送る案内だけ。案件の画面の案内（`/cases/{id}/mail`）は文の形だけ D3 にそろえる。
-- 公開版での `--unregistered --apply` は実行しない（Leo が TEZZO の了承を取ってから）。
+### 作業手順
+1. `CaseBoard::nextNew($u, int $exceptId): ?object` を足す。`page()` と同じ絞り（下書きは自社だけ、他社は依頼の届いた分、進捗だけ）で `id` の降順に回し、`openPhase` を1件ずつ見て最初の `isNew` を返す（全件の `openPhase` を先に取らない）。
+2. `CaseSearchController` に `private afterSent(Request $r, object $s, object $c, string $msg)` を足す：束あり → compose、`openPhase($u,$c) !== 'sent'` → `/cases/{id}#mails`、`nextNew` あり → `/cases/{next}`、無し → `/ses#cases`。メッセージをつなげて `go()`。
+3. `sendProper`・`sendStaff`・`skipStaff` の**成功時の return** を `afterSent` にする（`'bad'` の return は `nextPath` のまま）。
+4. 送ったあとのお知らせ（`notifySender`）は今どおり。
 
-## 8. M020（v0.38.3 に追加。TEZZO 2026-12-04）：案内メールにマッチしなかった必須を示す
+### テスト
+- 受注 SES：案件 X・Y（どちらも open・未送信、Y が新しい＝一覧で上）。X で検索 → プロパー1名＋担当者1名を選ぶ → `sendProper` → compose へ（束あり）→ `sendStaff` → `/cases/{Y}` へリダイレクト、flash に Y の ID。
+- 続けて Y で送る → 新規案件なし → `/ses#cases`。
+- 全員を `skipStaff` で飛ばし、プロパーも無し → `/cases/{X}#mails`。
+- S社：依頼の届いた案件で自社のエンジニアへ `sendProper` → 次の新規案件か `/ses#cases`。
 
-正本は `マッチングのルール.md` の M020。EG にスキルがあっても、スキル表のチェックを忘れていることは十分あるので、案内メールでその人がマッチしなかった必須の項目を示し、チェック漏れなら足してもらう。DB の変更なし。
+---
 
-- **文**（`CaseConfirm::requiredCheck`。返事は必須にしない。「エンジニアに確認」とは別の節）：
-  ```
-  以下の項目も必須になっています。
-  ご確認の上、項目にチェックが抜けていた場合は追加をお願いします。
-  ・（項目）
-  スキル登録の画面：（/engineers/{id}/skills のリンク）
-  ```
-- **出す項目**：その人の必須（技術＋業務）で、マッチしなかったもの。検索の案内は `judge` の `req` で hit が false のもの、案件の画面の案内（`CaseMail::render`）は `score['missing']` の「必須 …」。M019 の印つきの行は必須の列に無いので入らない（同じ名前は重ねない）。全部マッチした人には、この節ごと出さない（行ごと消す）。
-- **差し込み `{必須の確認}`**：`CaseSearch::defaultBody`（`body()`＝プレビュー）、`properTemplate`（作成画面。1人ずつ入れ替わる）、`renderProper`、`CaseMail::defaultBody`／`render`。追加の宛先（スキル表が無い）は行ごと消す（`extraBody`）。
-- **他社の担当者あて**（`staffTemplate`・`renderStaff`）：エンジニアごと（イニシャル）に `【K.A】` の見出しで分けて出す。リンクはそのエンジニアのスキル登録の画面。`sendStaff` が1回だけ `evaluate` して渡す。
-- **受け入れ条件**：B1 マッチしなかった必須があれば節が出る／B2 全部マッチなら出ない（行も残らない）／B3 M019 の項目は重ねない／B4 返事は必須にならない（`case_mails.confirm_items` に入らない）／B5 プレビュー・案件の画面の案内にも出る／B6 他社あてはエンジニアごとに分かれ、全部マッチした人は出ない／B7 マニュアルと README が合う。
-- **テスト**：`tests/Feature/V0383UnregisteredConfirmTest.php` の M020 の節。
+## C. 見送りの理由（エンジニア）
 
-## 9. レビューの指摘への対応（Leo の決定。2026-12-04）
+### 今の形
+- メールのリンク：`CaseMail::send()` が本文に `/r/{token}/interested|question|declined` を入れる。`ReplyController::form` → `resources/views/public/reply.blade.php`（返事の選択＋ひとこと。ひとことは任意。「ご確認ください」の項目があると必須）→ `ReplyController::save`。
+  - `save` は `CM::reply()`（`case_mails` の返事を上書き、`case_mail_replies` に履歴を足す）、`declined` なら `case_offers` を `status=declined`・`decline_reason = ひとこと ?: '見送り'`。送った担当者（`case_mails.sent_by`）とエンジニア本人にお知らせ。
+  - 応募済み・見送り済み・募集終了でも、リンクからは見送りが記録できる（`EgOffer::declineWhy` を見ていない）。二重に押すとお知らせも2回出る。
+- 画面の見送り：`/eg/offers/{case}/decline`（`eg/offer-decline.blade.php`）と案件の画面 → 共用の `cases/_eg_decline_form.blade.php`（理由 `EgOffer::DECLINE_REASONS` の選択だけ）→ `CaseController::decline`。`declineWhy` で断り、`case_offers` を条件付きで更新（二重防止）、`CM::reply(..., 'declined', 理由, 'app')`。**送った担当者へのお知らせが無い**（ダッシュボードの表示.md の「見送」のベルと食い違い）。
+- 数え方：ダッシュボードの「見送」は `case_mails.reply === 'declined'` と `case_offers.status === 'declined'`（`CaseBoard::fill`）。応募状況一覧の「見送り」は `ApplyBoard::row` が `cm.reply` で決め、理由は `reply_note`。分析（管理者）は `case_offers.decline_reason` で集計。
 
-- **H1**：`CaseParser::finishSkills` の「必須が空なら本文から拾った技術を必須にする」は、「エンジニアに確認」へ移す前の必須（`CaseKeywords::split` の `required_before`）で判定する。拾ったが全部移った案件では、本文の技術を必須にしない。
-- **H2a**：本文に `{必須の確認}` が無くても、節が空でなければ自動で足す（`CaseConfirm::withSlot`。本人あては「■あなたに合う点」の前、無ければ本文の最後＝返事のリンクの前／他社の担当者あては末尾。`CaseMail::render` も同じ）。`extraBody` は今どおり外す。
-- **H2b**：配信（`Workflow::distribute`。`CaseController::distribute` から呼ぶ）の案内にも、M019 の「エンジニアに確認」の節と M020 の節を入れる。
-- **H2c**：経歴だけでマッチした必須も M020 に出す（`Matcher::score` の `noCheck`、`CaseSearch::judge` の `fromProject`）。合否・点数は今のまま。
-- **M1**：他社の担当者あて（`staffTemplate`）にも、M019 の「エンジニアに確認」の節を入れる（返事が必須の一文は付けない）。
-- **M2**：どちらか項目の中に登録できない技術があれば、項目は必須（尚可）に残しつつ、その技術を `［必須］AIエンジニア（「PHP または AIエンジニア」のうち、スキル登録に項目が無いもの）` の形で「エンジニアに確認」に添える（`CaseKeywords::sortOut`、`CaseConfirm::altName`）。中が全部登録できなければ、項目ごと移す。
-- **L1**：同じ名前の印なしの行があれば、印つきの行に置き換える（`CaseConfirm::mergeLines`）。
-- **L2**：コマンド（`--unregistered`）の出力は実際に足す行だけにし、区切りの違いだけの案件は「変わる」に数えない（項目の配列で比べる）。
-- **L3**：取り込み・編集の保存・AI の結果の差し替えで必須が0項目になったら、知らせを出す（画面のメッセージ。AI は登録した人へのお知らせ）。
-- **L4**：印の判定は、半角の `[必須]`・前の空白にも寛容（`CaseConfirm::MARK_RE`）。
-- **L5**：`SkillChecks::otherNames` は「その他」の節点の行だけに絞る。
-- **L6**：直さない。
+### 仕様
+- 見送りの処理を1か所にまとめる：`EgOffer::decline(int $caseId, int $eid, string $reason, ?string $note, string $via, ?int $by): array`（戻り `['ok'=>bool,'msg'=>string]`）。
+  1. `declineWhy`（応募済み・見送り済み・募集終了）で断る。
+  2. 理由は `DECLINE_REASONS` のどれか（必須）。「その他」のときはひとことが必須。ひとことは 500 字まで。
+  3. `case_offers` を `status != declined` の条件付きで `declined`・`decline_reason = 理由`（集計がぶれないよう、選んだ言葉だけ）。0件更新なら「見送り済みです。」で終わる（お知らせを出さない）。`case_offers` が無い（古いデータ）ときは、`case_mails` があれば続ける。
+  4. `CM::reply($caseId, $eid, 'declined', 理由.(ひとこと ? '：'.ひとこと : ''), $via, $by)` → 履歴（`case_mail_replies`）と `reply_note` に残る。応募状況一覧の「見送り理由」にもこれが出る。
+  5. 送った担当者（`case_mails.sent_by`）にお知らせ（今の `ReplyController` と同じ題・同じリンク先。兼任の立場の扱いも同じ）。エンジニア本人の受付のお知らせはリンクのときだけ（画面のときは flash で足りる）。
+  6. audit：`offer-decline`（画面）／`case-mail-reply`（リンク）は今どおりの action 名。
+- 「案件を終える」＝**そのエンジニアにとってのこの案件**を終える（`case_offers` が見送り済み → ［応募］［見送］が押せない、応募状況一覧で「見送り」）。案件そのもの（`cases.status`）は閉じない。
+- リンクの画面（`public/reply.blade.php`）：返事が「見送り」のとき、理由の選択（必須）とひとこと（「その他」は必須）を出す。返事の選択を変えたら、理由の欄の出し入れは `park.js` で（JS が無くてもサーバーで確かめる）。題は今どおり「案件見送り」。応募済み・見送り済み・募集終了なら、見送りの画面を開いた時点で理由（`declineWhy` の文）を出し、フォームを出さない（応募したい・質問の返事は今どおり受け付ける）。
+- `ReplyController::save` の `declined` は `EgOffer::decline(..., 'link', null)` を使う。「ご確認ください」があるときのひとこと必須は今どおり（見送りでも）。
+- 画面の見送り（`_eg_decline_form`）にも「ひとこと（任意。その他のときは必須）」の欄を足し、`CaseController::decline` も `EgOffer::decline(..., 'app', user id)` を使う。
+- 担当者が代わりに記録する見送り（案内済メール・応募状況一覧の［記録］）は今どおり（理由は「要点」に書く。今回は必須にしない）。
+
+### 受け入れ条件
+- C1 メールの「見送る」リンクの画面に、理由の選択（必須）とひとことが出る。理由を選ばずに送ると記録されず、画面に戻ってエラーが出る。「その他」でひとことが空も同じ。
+- C2 理由を選んで送ると、`case_offers.status=declined`・`decline_reason=選んだ理由`、`case_mails.reply=declined`・`reply_note=理由（：ひとこと）`、`case_mail_replies` に1行。送った担当者にお知らせ1件、エンジニアに受付のお知らせ1件。
+- C3 見送ったあと、エンジニアの「案件」で［応募］［見送］が薄くなる（見送り済み）。応募状況一覧で「見送り」、理由と「本人」が出る。
+- C4 応募済み・見送り済み・募集終了の案件でリンクの「見送る」を開くと、理由が出てフォームが出ない。POST しても記録されない。
+- C5 画面の［見送］でも、同じ理由の欄＋ひとこと、送った担当者にお知らせ、履歴が残る（リンクと同じ結果）。
+- C6 ダッシュボードの「見送」の数え方は変わらない（1人1件。同じ人の二重の見送りで増えない）。
+
+### 境界
+- 二重の送信（ボタン2回・リンクと画面の両方）：2回目は「見送り済みです。」、お知らせ・履歴は増えない。
+- 停止中・退会済みのエンジニアのリンク：今どおり「ご返事を受け付けられません」。
+- 他社のエンジニア（G）のリンク：お知らせの宛先は、案内を送った S社の担当者（今どおり）。名前は今どおり「グループのエンジニア」。
+- 見送りのあと応募したくなった：今どおり［問合］で担当者へ（担当者が返事の記録で戻せる）。
+
+### 影響
+- 送った担当者（受注 SES か S社）へのお知らせが、画面の見送りでも出るようになる。宛先は案内を送った本人だけで、他社に見える情報は増えない。**グループ単位の警告なし**。
+- `decline_reason` に入るのは選んだ言葉だけになる（リンクからの自由文が入らなくなる）。管理者の分析の集計がそろう。前に入った自由文は書き換えない。
+
+### 作業手順
+1. `EgOffer::decline()` と `EgOffer::MAX_NOTE = 500` を足す（上の 1〜6）。送った担当者へのお知らせは `ReplyController` の処理を移す。
+2. `ReplyController::form`：`answer=declined` で `declineWhy` を見て、ダメなら `public.message` でその文。`save`：`declined` は `EgOffer::decline`、失敗は `redirect("/r/{token}/declined")->withInput()->withErrors()`。
+3. `public/reply.blade.php`：理由の選択とひとことの欄（`declined` のとき）。`park.js` で返事の選択に合わせて出し入れ。
+4. `_eg_decline_form.blade.php`：ひとことの欄。`CaseController::decline` を `EgOffer::decline` に。
+5. マニュアル：`engineer.md`（4章の返事・「案件」の［見送］）、`engineer-steps.md`（リンクの返事・［見送］）。
+
+### テスト
+- `GET /r/{token}/declined` → 理由の select が出る。`POST /r/{token}`（answer=declined、reason なし）→ 302 で戻る、`case_offers.status` は変わらない。
+- reason=金額が合わない → DB（C2 の各列）、`notifications` に送った担当者あて1件・本人あて1件、`case_mail_replies` 1行。もう一度 POST → 増えない。
+- reason=その他・note 空 → エラー。note あり → `reply_note` が「その他：…」。
+- 応募（`applications`）がある組で `POST declined` → 記録されない。案件を `closed` にして同じ。
+- エンジニアでログイン → `POST /cases/{id}/decline`（reason・note）→ 送った担当者にお知らせ1件、`reply_note` に note。`GET /ses` の「見送」が1のまま（二重で増えない）。
+
+---
+
+## D. 返信内容の精査（応募したい → 提案メールの前に3段階）
+
+### 今の形
+- 「応募したい」の入り方は3つ：メールのリンク（`ReplyController`、`case_mails.reply=interested`。応募は作らない）／担当者の記録（`CaseMailController::reply`）／エンジニアの画面の応募（`CaseController::apply` → `Workflow::apply` で `applications.status=applied` を作る）。
+- 担当者の画面：
+  - 応募状況一覧の詳細 `ses/application.blade.php`（`ApplyBoard::pair`／`row`）。状態 `request`（応募依頼）で、受注 SES（`can_act=source`）は［提案メールを作る］［PVに問い合わせる］、S社（`can_act=partner`）は［受注 SES に提案を頼む］（`CaseMailController::handoff` → `PartnerTrack::handoff`）。状態 `drafting`（応募・下書き・提案の依頼あり）は［応募を開く］［下書きを開く］。
+  - 応募の画面 `pipeline/application.blade.php` の「応募を確定させる」（下書きが無ければ `/case-mails/{id}/provider-draft`）。
+  - 案件の画面 `cases/_card_mails.blade.php`：自社の人で返事が「応募する」なら［応募する］（`/case-mails/{id}/submitted` → `Workflow::apply`＋`submitted`。PARK の下書きを通さずに出した記録）。提案の依頼の表で［プロバイダーへの返信を作る］。
+- 下書き：`ProviderMailController::fromCaseMail` → `ProviderReply::draftFromCaseMail`（意向は `intentOf($cm)`＝返事から）。受信メールからの下書き `fromInbound` もある。送信は `ProviderMailController::send`。
+- 「エンジニアに確認」（M019）は `cases.confirm_items`、送ったときの項目は `case_mails.confirm_items`（返事のひとことが必須）。必須のチェック漏れ（M020）は `CaseMail::render` の `{必須の確認}`（`score['noCheck']`／`missing`）。マッチしなかった点は `case_offers.missing`。
+- `CaseMail::send` は案件×エンジニアで `case_mails` を1行しか作らない（2通目は送らない）→ 精査の記録は `case_mails` の行に持てる。
+
+### 仕様
+- 新しい状態は作らない（応募状況一覧の状態は今の5つのまま）。`case_mails` に精査の記録の列を足す（migrate）：
+  - `check_required_at`・`check_question_at`・`check_other_at`（datetime、null 可）
+  - `check_by`（users.id、null 可。最後に確かめた人）
+  - `check_note`（text、null 可。担当者のメモ。その企業の中だけで見せる）
+- 3段階（この順。前の段が済まないと次は押せない）。どの段も、担当者が中身を見て［確かめた］を押す（自動では済にしない）：
+  1. **必須チェック**：案件の必須項目、その人がマッチしなかった必須（`case_offers.missing` の「必須 …」）、「エンジニアに確認」の項目（`case_mails.confirm_items`）と本人のひとこと（`reply_note`）を並べる。「本人の答えとスキル表で、必須を満たすことを確かめた」。
+  2. **問合せチェック**：問合せ履歴（`case_mail_replies` の question、PV への問い合わせ、やり取りの件数。今の「問合せ履歴」と同じ材料）を並べる。PV への問い合わせの下書きが残っていれば注意の1行。「エンジニア・プロバイダーへの問い合わせが片付いた（無ければ無し）ことを確かめた」。
+  3. **その他条件チェック**：開始（案件の開始日・本人の動ける日）、金額（受注 SES は案件の金額と本人の下限、S社は伝えた単価の文 `price_text`）、場所・働き方、応募の画面からの応募なら `start_ok`・`price_ok`・`style_ok`・「気になること」。「開始・金額・働き方などの条件が合うことを確かめた」。
+- 3段とも済んだら、精査済みの印「精査済（日時・確かめた人の名前）」を出し、次のボタンを押せるようにする。
+- 止めるところ（サーバーでも確かめる。文：「先に返信内容の精査（必須・問合せ・その他条件）を済ませてください。」と精査の欄へのリンク）：
+  - 受注 SES：`fromCaseMail`（`intent` が `question` でないとき＝提案メール）、`/case-mails/{id}/submitted`（案内済メールの［応募する］）、プロバイダーへの返信の送信 `ProviderMailController::send`（意向が `interested` で `case_mail_id` があるとき。受信メールから作った下書きの抜け道をふさぐ）。
+  - S社：［受注 SES に提案を頼む］（`handoff`）。→ 受注 SES がその人の［プロバイダーへの返信を作る］を押すときは、S社の精査が済んでいる（推奨。確認事項 1）。
+  - ［PVに問い合わせる］・返事の記録・やり取りは止めない。
+- 精査の欄を出す画面：
+  - 応募状況一覧の詳細（`ses/application.blade.php`）：状態 `request`・`drafting`（まだプロバイダーへ出していない）で、`can_act` が `source` か `partner` の人に操作つき。管理者は読むだけ（済の段と日時）。
+  - 応募の画面（`pipeline/application.blade.php`）の「応募を確定させる」の上：自社の担当者（受注 SES）に操作つき。エンジニアには出さない。
+  - 案件の画面の案内済メール：精査が済んでいない「応募する」の行は、［応募する］の代わりに［返信を精査する］（応募状況一覧の詳細へのリンク `ApplyBoard::detailUrl`）。提案の依頼の表には「精査済（S社）」だけ出す（メモは出さない）。
+- やり直し：精査の欄に［精査をやり直す］（3段とメモを空に）。本人の返事が「応募したい」以外に変わったら（`CM::reply` で `reply !== 'interested'`）、3段を空に戻す（新しい答えで確かめ直す）。
+- 記録：段ごとに audit（action `reply-check`、`#case_mail_id 段`）。精査の操作で、ほかの人へのお知らせ・メールは出さない。
+- 新しい route：`POST /case-mails/{id}/check`（`step` = required|question|other|reset、`note`）。`role:admin,ses` の組に置き、中で権限を見る（管理者は 403）。
+- 新しい service：`App\Services\ReplyCheck`（`STEPS`、`done($cm)`、`next($cm)`、`canCheck($u, $cm)`＝受注 SES の自社のエンジニアの分（`CM::canSend` かつ所属が自社。パートナー経由の行は除く）か、`PartnerTrack::canTrack`、`record($u, $cm, $step, $note)`、`reset(...)`）。
+- 部分ビュー：`resources/views/cases/_reply_check.blade.php`（3つの画面で共用）。
+
+### 受け入れ条件
+- D1 エンジニアが「応募したい」と返した組で、受注 SES の担当者が応募状況一覧の詳細を開くと、精査の3段（必須・問合せ・その他条件）が出る。1段目だけが押せる。
+- D2 3段を順に押すと「精査済」が出て、［提案メールを作る］が押せる。それまでは押せず、POST してもエラーで下書きが作られない（`provider_mails` が増えない）。
+- D3 エンジニアが画面から応募した組（`applications.status=applied`）でも、応募の画面の「応募を確定させる」の前に同じ3段が出て、済むまで下書きが作れない。
+- D4 案内済メールの［応募する］は、精査が済むまで［返信を精査する］になり、`/case-mails/{id}/submitted` を POST してもエラー。
+- D5 精査が済んでいない組の「応募したい」の下書き（受信メールから作ったものを含む）は、送信がエラーになる。［PVに問い合わせる］の下書きは作れて送れる。
+- D6 S社の担当者は、自社のエンジニアの組で3段を済ませるまで［受注 SES に提案を頼む］が押せない。受注 SES の提案の依頼の表に「精査済（S社）」が出る（メモは出ない）。
+- D7 本人の返事が「質問あり」「見送り」に変わると、精査は空に戻る。
+- D8 管理者は精査の状態を見られるが押せない（POST は 403）。エンジニアの画面には精査の欄が出ない。ほかの企業の担当者は POST が 403。
+- D9 自動では進まない：精査を済ませても、下書き・応募は担当者が押すまで作られない。
+
+### 境界
+- 返事が `interested` でない組（質問・見送り・返事なし）：精査の欄は出ない。POST は「応募したいの返事が来てから精査できます。」。
+- 段を飛ばして POST（2段目から）：「前の段を先に確かめてください。」。済の段をもう一度：何もしない（日時を変えない）。
+- 募集を終えた案件：精査はできる（記録として）が、下書き・応募は今どおり止まる。
+- 公開版にすでにある「応募したい」の下書き（未送信）：v0.39.0 から、送る前に精査が要る（送信がエラーになる）。送信済みのものには影響なし。
+- 同時に2人が押す：条件付き更新（`whereNull(列)`）で1回だけ記録。
+
+### 影響
+- S社の［受注 SES に提案を頼む］の前に精査が要るようになる＝**他社（S社）の担当者の操作が変わる**。**グループ単位の警告**：参加中の全企業の担当者に効く。受注 SES 側の提案の依頼の表に「精査済（S社）」の印が出る（S社のメモ・名前以外の中身は出ない）。完了報告でも TEZZO に伝える。
+- 公開版の未送信の「応募したい」の下書きが、精査が済むまで送れなくなる（件数は反映前に Leo が数える）。
+
+### 作業手順
+1. migrate：`database/migrations/2026_12_06_000001_add_reply_checks_to_case_mails.php`（5列。down で消す）。
+2. `App\Services\ReplyCheck` を作る（上の関数）。`CM::reply()` の中で、`reply !== 'interested'` なら3段・メモ・`check_by` を空にする。
+3. `CaseMailController::check`（route 追加）。戻り先は `applyBack` と同じ考え（`back=apply` なら詳細、`back=app` なら `/applications/{id}`）。
+4. 止める：`ProviderMailController::fromCaseMail`（intent≠question）・`send`（interested かつ case_mail_id あり）、`CaseMailController::submitted`・`handoff`（`PartnerTrack::handoff` の前）。
+5. 画面：`_reply_check.blade.php`、`ses/application.blade.php`（request・drafting）、`pipeline/application.blade.php`（「応募を確定させる」の上。ボタンは精査済みまで出さず、代わりに案内の1行）、`_card_mails.blade.php`（［返信を精査する］と「精査済（S社）」）。`ApplyBoard::row` で `cm` に精査の列を読み込む（`fill()` の get の列に足す）。
+6. マニュアル：`ses.md`（6. 選考の状況に「返信内容の精査」、5. 案件の案内済メール・提案の依頼）、`ses-steps.md`（応募依頼の人の手順）、`admin.md`（読むだけで見られること）。
+
+### テスト
+- 受注 SES の自社エンジニアの組（`reply=interested`）：`POST /case-mails/{id}/provider-draft` → エラー、`provider_mails` 0件。`POST check step=question` → エラー（順番）。required → question → other の順に POST → 3列に日時。`provider-draft` → 下書き1件。
+- `POST /case-mails/{id}/submitted`：精査前はエラー・`applications` 0件、後は1件。
+- エンジニアの画面の応募 → `GET /applications/{id}` に精査の欄、精査前の `provider-draft` はエラー。
+- 受信メールから作った interested の下書き（`provider_mails` に直接1行）→ `POST /provider-mails/{id}/send` がエラー（精査後は通る。送信は `N::canSend` が false の環境でも判定まで確かめる）。
+- `intent=question` の下書きは精査なしで作れる。
+- S社：自社エンジニアの partner の組で `POST /case-mails/{id}/handoff` → エラー、精査後は `handoff_at` が入る。受注 SES の `GET /cases/{id}` に「精査済（S社）」、`check_note` の文は出ない。
+- `CM::reply(..., 'question')` → 3列が null。
+- 管理者 `POST check` → 403。ほかの企業の担当者 → 403。エンジニアの `GET /applications/{id}` に「精査」が出ない。
+
+---
+
+## 全体の作業手順（実装の順）
+
+1. 版：`config/park.php` を 0.39.0。版の文字を見ているテスト（`0.38.10` を含む `tests/Feature` のファイル）を 0.39.0 に。
+2. A → B（B は A の `isNew` を使う）→ C → D の順に実装し、それぞれのテストを `tests/Feature/V0390FlowTest.php`（大きければ `V0390ReplyCheckTest.php` を分ける）に足す。
+3. `php artisan test`（GENESIS は `.env` が無いので、使い捨ての `APP_KEY` で `vendor/bin/phpunit tests/Feature`）。前からの V0190IntroEdgeTest 1件の失敗は無関係。
+4. マニュアル（`resources/manuals/` の ses・ses-steps・engineer・engineer-steps・admin）を直す。README の版と変更点。
+5. 画面の確認：架空データで PC 幅（1366）。A の色（緑地・受注の色と並べる）、C のリンクの画面、D の3段の欄。スクリーンショット。
+
+## Leo がやること（実装のあと）
+
+- `01_Rules/ダッシュボードの表示.md` に A（新規案件の地と印の色、出す条件）と B（送信後の行き先）を書き、ルールの記録に D005 を足す。
+- マニュアルの写し（`04_Manuals`）と README の写し。
+- commit・push・公開版への反映（常時了承の範囲。migrate 1件あり）。反映の前に、公開版の未送信の「応募したい」の下書きの件数を読むだけで数え、完了報告に書く。
+- 完了報告に、D のグループ単位の警告（S社の［受注 SES に提案を頼む］の前に精査が要る）を書く。
+
+## 戻し方
+
+- コードを戻すだけ（`git revert <commit>` して反映）。精査の5列は残す（null 可で害なし）。列も消すなら、`php artisan migrate:rollback --step=1` を先に流してすぐコードを戻す（その間は 500 になる。記録した精査は消える）。
+
+---
+
+## 確認事項（TEZZO に聞く点）
+
+**1** G（他社のエンジニア）の精査は誰がするか
+- 背景：Excel は「担当者が3段階で確かめる」。G の人は、本人とやり取りしているのは S社の担当者で、受注 SES にはイニシャルしか見えない。S社は［受注 SES に提案を頼む］までで、プロバイダーへ出すのは受注 SES（現行どおり）。
+- a.（推奨）S社の担当者が、提案を頼む前に3段を済ませる。受注 SES には「精査済（S社）」だけ出る。理由：本人の答え・条件を知っているのは S社で、受注 SES は中身を見られないため。
+- b. S社の精査に加え、受注 SES ももう一度3段を確かめる（二重。手間が増える）。
+- c. 受注 SES だけが確かめる（S社は今どおり）。
+
+**2** 見送りの理由の書かせ方
+- 背景：Excel は「見送り画面で理由を書かせる」。今の画面の見送りは6つの理由から選ぶだけで、管理者の分析はこの言葉で集計している。
+- a.（推奨）理由を選ぶ（必須）＋ひとこと（任意。「その他」のときは必須）。リンク・画面とも同じ。
+- b. ひとこと（自由に書く文）も必須にする。
+
+**3** 「新規案件」の出し方（見た目は TEZZO が確かめるもの）
+- a.（推奨）行全体を薄い赤紫（`#f9e6ee`）にし、案件名の頭に「新規案件」の印（地 `#f0c3d5`／字 `#7d1c45`）。
+- b. 行の地は変えず、印だけ。
+- c. EG検索の列の「検索可」を、赤紫地の「新規案件」に置き換える。

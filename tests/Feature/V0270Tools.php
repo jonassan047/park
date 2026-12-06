@@ -18,6 +18,13 @@ trait V0270Tools
         return $this->actingAs($u->fresh())->withSession([TwoFactor::SESSION_KEY => $u->id]);
     }
 
+    // v0.39.0 返信内容の精査（3段）を済ませた状態にする（精査より先の流れを確かめるテスト用）
+    private function passCheck(int $caseMailId): void
+    {
+        $now = now_str();
+        DB::table('case_mails')->where('id', $caseMailId)->update(['check_required_at' => $now, 'check_question_at' => $now, 'check_other_at' => $now]);
+    }
+
     private function a(): int { return $this->sesId(self::SES1); }
     private function b(): int { return $this->sesId(self::SES2); }
 

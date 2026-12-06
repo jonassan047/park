@@ -29,6 +29,7 @@ class V0170PartnerTrackTest extends TestCase
         $w = $this->world();
         $cm = $this->partnerMail($w);
         $this->as(self::BY)->post("/case-mails/{$cm->id}/reply", ['reply' => 'interested', 'note' => '架空の要点'])->assertRedirect();
+        $this->passReplyCheck($cm->id); // v0.39.0 提案を頼む前に、精査を済ませる
         $this->as(self::BX)->post("/case-mails/{$cm->id}/handoff", ['note' => 'お願いします（架空）'])->assertRedirect();
         return $w + ['cm' => $cm];
     }
@@ -63,6 +64,7 @@ class V0170PartnerTrackTest extends TestCase
         $w = $this->world();
         $cm = $this->partnerMail($w);
         $this->as(self::BX)->post("/case-mails/{$cm->id}/reply", ['reply' => 'interested'])->assertRedirect();
+        $this->passReplyCheck($cm->id); // v0.39.0
         $this->as(self::BX)->post("/case-mails/{$cm->id}/handoff", ['note' => 'お願いします（架空）'])->assertRedirect("/cases/{$w['cid']}#partner-mails");
         $row = DB::table('case_mails')->find($cm->id);
         $this->assertNotNull($row->handoff_at);

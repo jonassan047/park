@@ -23,8 +23,8 @@
 <tbody>
 @forelse($board['rows'] as $c)
 @php $skills = implode('、', skill_items($c->required_skills)); @endphp
-<tr data-case="{{ $c->id }}"><td class="nw"><x-code :v="$c->code" /></td>
-<td class="cut title" title="{{ $c->title }}">{{ $c->title }}</td>
+<tr data-case="{{ $c->id }}"@if($c->is_new) class="is-new"@endif><td class="nw"><x-code :v="$c->code" /></td>
+<td class="cut title" title="{{ $c->title }}">@if($c->is_new)<span class="new-mark">新規案件</span> @endif{{ $c->title }}</td>
 <td class="cut skills" title="{{ $skills }}">{{ $skills }}</td>
 <td class="date">{{ $c->created_at ? fmt_date($c->created_at) : '' }}</td>
 <td class="date">{{ $c->deadline ? fmt_date($c->deadline) : '' }}</td>
@@ -49,6 +49,7 @@
 <p class="muted">全{{ $board['total'] }}件（10件ずつ）</p>
 <details class="board-help"><summary>表の見方</summary>
 <ul>
+<li>新規案件（赤紫）：取り込んだあと、まだ貴社から提案メール（エンジニアへの案内・紹介のお願い）を送っていない案件。送ると消えます。ほかの企業の案件は、紹介の依頼が届いて貴社がまだ送っていないとき。</li>
 <li>EG検索：「検索可」はまだ検索していない案件（押すと検索の欄へ）。「検索済」は案内を送った案件（押せません）。「ー」は貴社が検索しない案件。</li>
 <li>P提：貴社のエンジニアへの提案の数。G提：グループのほかの企業（エンジニア・担当者）への提案の数。案件の案内メール・配信・紹介のお願いを送った時点で数えます。同じエンジニアは応募になっても1件のまま、紹介のお願いは、その企業のエンジニアがまだ数に入っていないときだけ1社1件です。</li>
 <li>見送：プロバイダーへ出す前に見送り・辞退になった数（エンジニアが案内を見送った・担当者が紹介を辞退した も含む）。提案：プロバイダーへ出す応募の数（見送り・辞退を除く）。上位：書類通過より先に進んだ数。</li>

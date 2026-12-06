@@ -366,7 +366,7 @@ class V081AffiliationTest extends TestCase
     // T19：版
     public function test_t19_version(): void
     {
-        $this->assertSame('v0.38.10', config('park.version'));
-        $this->get('/login')->assertOk()->assertSee('v0.38.10');
+        $this->assertSame('v0.39.0', config('park.version'));
+        $this->get('/login')->assertOk()->assertSee('v0.39.0');
     }
 }

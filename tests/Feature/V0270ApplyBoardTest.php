@@ -45,7 +45,7 @@ class V0270ApplyBoardTest extends TestCase
             $this->assertStringContainsString('進捗案件', $h);
             $this->assertStringContainsString('終了案件', $h);
             $this->assertSame(2, preg_match_all('/name="state\[\]" value="(progress|ended)" +checked/', $h));
-            $this->assertStringContainsString('v0.38.10', $h); // E1
+            $this->assertStringContainsString('v0.39.0', $h); // E1
         }
     }
 
@@ -337,6 +337,7 @@ class V0270ApplyBoardTest extends TestCase
         $cid = $this->mkCase();
         [$r, $q, $d] = [$this->mkEng(self::SES1, '操作 依頼', 'S.I'), $this->mkEng(self::SES1, '操作 問合', 'S.T'), $this->mkEng(self::SES1, '操作 見送', 'S.M')];
         $mr = $this->mail($cid, $r);
+        $this->passCheck($mr); // v0.39.0 精査が済んだ組で、操作のボタンを確かめる
         $mq = $this->mail($cid, $q, 'question');
         $md = $this->mail($cid, $d, 'declined');
         foreach ([self::SES1, self::AS2] as $who) {
@@ -362,6 +363,7 @@ class V0270ApplyBoardTest extends TestCase
         $cid = $this->mkCase(['title' => 'パートナー案件']);
         $e = $this->mkEng(self::SES2, '協力 六郎', 'K.R');
         $m = $this->mail($cid, $e, 'interested', ['ses_id' => $this->b(), 'route' => 'own', 'mode' => 'partner']);
+        $this->passCheck($m); // v0.39.0 S社の精査が済んだ組（頼む前に精査が要る）
         $row = $this->ops($cid, $e, self::SES2);
         foreach (["/case-mails/$m/handoff", '受注 SES に提案を頼む', 'プロバイダーへの問い合わせは受注 SES が行います。', 'name="back" value="apply"'] as $s) $this->assertStringContainsString($s, $row);
         foreach (['provider-draft', 'PVに問い合わせる</button>', '提案メールを作る'] as $s) $this->assertStringNotContainsString($s, $row);
@@ -449,6 +451,7 @@ class V0270ApplyBoardTest extends TestCase
         $cid = $this->mkCase();
         $e = $this->mkEng(self::SES1, '問合 入口', 'T.I');
         $m = $this->mail($cid, $e);
+        $this->passCheck($m); // v0.39.0
         $res = $this->as(self::AS2)->post("/case-mails/$m/provider-draft", ['intent' => 'question']);
         $pm = DB::table('provider_mails')->where('case_mail_id', $m)->first();
         $this->assertSame(['question', 'draft'], [$pm->reply, $pm->status]);
@@ -467,6 +470,7 @@ class V0270ApplyBoardTest extends TestCase
         // question 以外の intent は無視（返事から決める）
         $e2 = $this->mkEng(self::SES1, '無視 意向', 'M.I');
         $m2 = $this->mail($cid, $e2);
+        $this->passCheck($m2); // v0.39.0
         $this->as(self::SES1)->post("/case-mails/$m2/provider-draft", ['intent' => 'declined'])->assertRedirect();
         $this->assertSame('interested', DB::table('provider_mails')->where('case_mail_id', $m2)->value('reply'));
     }
@@ -522,6 +526,7 @@ class V0270ApplyBoardTest extends TestCase
         $rows = DB::table('case_mail_replies')->orderBy('id')->get();
         $this->assertSame(['question', 'interested'], $rows->pluck('reply')->all());
         $this->assertSame([(int) $this->user(self::SES1)->id, $m, 'ses'], [(int) $rows[0]->user_id, (int) $rows[0]->case_mail_id, $rows[0]->via]);
+        $this->passCheck($m); // v0.39.0 精査が済んだあとの応募の記録
         $this->as(self::SES1)->post("/case-mails/$m/submitted")->assertRedirect();
         $this->assertSame(2, DB::table('case_mail_replies')->count());
         // 不正な返事は足さない。案内の無い人にも足さない

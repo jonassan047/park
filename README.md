@@ -87,6 +87,18 @@ git pull --ff-only
 
 緑系・丸いフォント（M PLUS Rounded 1c、Google Fonts）の公園風。見本は 41_Park-Project の `99_Data/index.html`（2026-10-16 に適用）。トップの写真（`public/img/`）は Unsplash のフリー画像を取り込んだもの（外部からは読み込まない）。
 
+### フローの反映：新規案件・送ったあとの行き先・見送りの理由・返信内容の精査（v0.39.0。2026-12-06）
+
+TEZZO の「261206_フロー.xlsx」のうち、A〜D の4つだけを反映した（計画は `PLAN.md`）。migrate は1件（`2026_12_06_000001_add_reply_checks_to_case_mails`）。
+
+- **A 新規案件**：SES のダッシュボードの案件一覧で、`CaseBoard::isNew()`（`phase` が `search`・募集中・終了でない）の行に `class="is-new"`（薄い赤紫 `#f9e6ee`）と、案件名の頭に印（`.new-mark`）。緑地・受注の色のセルはそのまま。管理者のダッシュボードは変えない。
+- **B 送ったあとの行き先**：`CaseSearchController::afterSent()`。担当者の束が残っていれば次の担当者、空で貴社が送り終えていれば `CaseBoard::nextNew()`（一覧と同じ範囲・並びの最初の新規案件）の案件へ、無ければ `/ses#cases`。1通も送っていないときは今までどおり案件の画面。
+- **C 見送りの理由**：見送りの処理を `EgOffer::decline()` に集めた（メールのリンクも画面の［見送］も同じ）。理由は6つから選ぶ（必須）＋ひとこと（任意、「その他」は必須、500字）。`case_offers.decline_reason` は選んだ言葉だけ、`case_mails.reply_note` は「理由：ひとこと」。送った担当者にお知らせ（画面の見送りでも）。応募済み・見送り済み・募集終了はリンクからも断る。
+- **D 返信内容の精査**：`App\Services\ReplyCheck`。返事が「応募したい」の案内メールに、3段（必須・問合せ・その他条件。この順）の記録を持つ（`case_mails.check_*`）。済むまで、［提案メールを作る］（`fromCaseMail`。問い合わせ `intent=question` は止めない）・案内済メールの［応募する］（`submitted`）・「応募したい」の返信の送信（`ProviderMailController::send`）・S社の［受注 SES に提案を頼む］（`handoff`）を止める。`POST /case-mails/{id}/check`（`step`＝required|question|other|reset）。押せるのは受注 SES の自社のエンジニアの分とパートナーの自社から案内した分。管理者は読むだけ、エンジニアには出さない。返事が「応募したい」以外に変わると空に戻る（`CaseMail::reply`）。S社の行（mode=partner）は、受注 SES の側では止めない（S社が頼む前に済ませているため）。プロバイダーへの返信をすでに送った組の［選考の記録を始める］は、精査の前の古い記録として止めない。
+- **グループ単位の注意**：S社（他社の担当者）の［受注 SES に提案を頼む］の前に、精査が要るようになった。受注 SES の提案の依頼の表には「精査済（S社）」だけが出る（メモ・名前は出ない）。公開版の未送信の「応募したい」の下書きは、精査が済むまで送れなくなる。
+- 戻し方：コードを戻すだけ（列は残す。null 可で害なし）。列も消すなら `php artisan migrate:rollback --step=1` を先に流してすぐコードを戻す（間は 500）。
+- 精査で止める条件：下書きの意向が interested のとき（案内の返事が none でも。返事を「応募したい」と記録してから精査）。対象は、受注 SES の自社のエンジニアの行と mode=partner の行だけ（route=group の古い行は止めない・材料も出さない）。partner の行は、受注 SES の側でも S社の精査済みが条件。
+
 ### ダッシュボードの表示：ベルの題・EG検索・受注の色（v0.38.6。2026-12-05）
 
 - 正本は 41_Park-Project の `01_Rules/ダッシュボードの表示.md`（TEZZO の指示で作った）。

@@ -60,7 +60,7 @@ class V0340SesEngineerNoticeTest extends TestCase
         }
 
         $h = $this->page(self::SES1, '/ses');
-        $this->assertSame(1, preg_match('#<tr data-case="'.$cid.'">.*?</tr>#s', $h, $m));
+        $this->assertSame(1, preg_match('#<tr data-case="'.$cid.'"[^>]*>.*?</tr>#s', $h, $m));
         preg_match_all('#<td class="(num[^"]*)">([^<]*)</td>#', $m[0], $c);
         // v0.38.6：P提1・G提1・提案2 だけ数字と緑。見送・上位はまだなので空欄（2026-12-05 TEZZO）
         $this->assertSame(['num on', 'num on', 'num', 'num on', 'num'], $c[1]);
@@ -76,7 +76,7 @@ class V0340SesEngineerNoticeTest extends TestCase
                 'subject' => 's', 'body' => 'b', 'sent_at' => now_str()]);
         }
         $h = $this->page(self::SES1, '/ses');
-        $this->assertSame(1, preg_match('#<tr data-case="'.$cid.'">.*?</tr>#s', $h, $m));
+        $this->assertSame(1, preg_match('#<tr data-case="'.$cid.'"[^>]*>.*?</tr>#s', $h, $m));
         preg_match_all('#<td class="(num[^"]*)">([^<]*)</td>#', $m[0], $c);
         $this->assertSame(['num on', 'num on', 'num', 'num', 'num'], $c[1]);
         $this->assertSame(['1', '1', '', '', ''], $c[2]);

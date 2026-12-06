@@ -87,7 +87,7 @@ class V0388OpenPhaseTest extends TestCase
     private function hasOpen(string $as, int $cid): bool
     {
         $html = $this->as($as)->get('/ses')->assertOk()->getContent();
-        preg_match('/<tr data-case="'.$cid.'">.*?<\/tr>/s', $html, $m);
+        preg_match('/<tr data-case="'.$cid.'"[^>]*>.*?<\/tr>/s', $html, $m); // v0.39.0 新規案件の行には class が付く
         $this->assertNotEmpty($m, 'ダッシュボードに案件の行がある');
         return str_contains($m[0], '>開く</a>');
     }
@@ -128,7 +128,7 @@ class V0388OpenPhaseTest extends TestCase
         $this->assertSame('none', $this->phase(self::SES2, $cid));
         foreach ([self::SES2, self::BY] as $who) { // 同じ企業の一般担当者も同じ
             $html = $this->as($who)->get('/ses')->assertOk()->getContent();
-            $this->assertStringNotContainsString('<tr data-case="'.$cid.'">', $html);
+            $this->assertStringNotContainsString('<tr data-case="'.$cid.'"', $html);
         }
         $this->assertTrue($this->hasOpen(self::SES1, $cid), '受注 SES には出る');
         // 依頼が届いたら行が出る（4）

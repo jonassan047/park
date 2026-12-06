@@ -22,6 +22,13 @@ trait V030Helpers
         return $this->actingAs($u->fresh())->withSession($s);
     }
 
+    // v0.39.0 返信内容の精査（3段）を、画面を通さずに済ませた状態にする（精査より先の流れを確かめるテスト用）
+    protected function passReplyCheck(int $caseMailId): void
+    {
+        $now = now_str();
+        DB::table('case_mails')->where('id', $caseMailId)->update(['check_required_at' => $now, 'check_question_at' => $now, 'check_other_at' => $now]);
+    }
+
     // 見本の EG のログインメールから、エンジニアの id を返す
     protected function engId(string $email): int
     {

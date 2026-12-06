@@ -615,6 +615,14 @@ table.case-board { min-width: 1180px; background: #fff; font-size: 13px; }
 .case-board .search-todo { box-shadow: inset 0 0 0 1px var(--blue); }
 .case-board .search-todo:hover { background: var(--blue); color: #fff; }
 .case-board .search-done { cursor: default; opacity: .75; }
+/* v0.39.0 新規案件：行全体を薄い赤紫に、案件名の頭に印。緑地（.on）と受注の色のセルは、そのままの色を優先 */
+.case-board tr.is-new td:not(.on):not(.res-p):not(.res-g):not(.res-lost) { background: #f9e6ee; }
+.case-board .new-mark { display: inline-block; padding: 1px 8px; border-radius: 6px; background: #f0c3d5; color: #7d1c45; font-size: 12px; font-weight: 800; }
+/* v0.39.0 返信内容の精査（3段） */
+ol.reply-check { padding-left: 1.4em; }
+ol.reply-check > li { margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px dashed var(--blue3); }
+ol.reply-check > li.done { opacity: .85; }
+ol.reply-check ul { margin: 4px 0 6px; }
 .notice-kw { display: inline-block; margin-right: 6px; padding: 0 7px; border-radius: 6px; background: var(--blue3); color: rgb(var(--darkest-rgb)); font-size: 12px; }
 .pager { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; margin: 12px 0 0; }
 .board-help summary { cursor: pointer; color: var(--sub); }

@@ -276,8 +276,16 @@ class ParkTest extends TestCase
             ->assertSee('<option value="interested" selected>応募する</option>', false); // 担当者の画面では「応募する」。記録の欄も今の返事を選んでおく
 
         // グループのほかの人（プラスα）：PARK から送り、名前を伏せた書類は「応募したい」のあとだけ
-        $this->post("/cases/$cid/mail/send", ['scope' => 'group', 'mode' => 'each', 'to' => [2 => ['send' => 1, 'subject' => '件名', 'body' => '本文']]])->assertRedirect();
-        $g = DB::table('case_mails')->where('case_id', $cid)->where('engineer_id', 2)->first();
+        // v0.39.0 古い案内からは、他社のエンジニアへ新しく送れない。断られて、行は作られない
+        $this->post("/cases/$cid/mail/send", ['scope' => 'group', 'mode' => 'each', 'to' => [2 => ['send' => 1, 'subject' => '件名', 'body' => '本文']]])
+            ->assertRedirect("/cases/$cid")->assertSessionHas('flash.type', 'bad');
+        $this->assertSame(0, DB::table('case_mails')->where('case_id', $cid)->where('engineer_id', 2)->count());
+        // 既存の行（以前に送ったもの）は残るので、同じ形の行を直接入れて、そのあとの扱いを確かめる
+        $sender = DB::table('users')->where('email', 'ses1@park.example')->first();
+        DB::table('case_mails')->insert(['case_id' => $cid, 'engineer_id' => 2, 'ses_id' => $sender->ses_id, 'sent_by' => $sender->id, 'route' => 'group', 'mode' => 'each',
+            'subject' => '件名', 'body' => '本文', 'sent_at' => now_str(), 'token' => bin2hex(random_bytes(16))]);
+        DB::table('case_offers')->insertOrIgnore(['case_id' => $cid, 'engineer_id' => 2, 'score' => 0, 'reasons' => '', 'missing' => '', 'sent_by' => $sender->id, 'sent_at' => now_str()]);
+        $g =DB::table('case_mails')->where('case_id', $cid)->where('engineer_id', 2)->first();
         $this->assertSame('group', $g->route);
         $this->assertNull(DB::table('mail_outbox')->where('id', $g->outbox_id)->value('reply_to'));
         $this->get("/case-mails/{$g->id}/doc/careersheet-anon")->assertForbidden();
@@ -310,6 +318,7 @@ class ParkTest extends TestCase
 
         // 書類を返した（応募した）→ 面談依頼が来た → 面談スクリプト → 結果 → 成約（SES だけで進められる）
         DB::table('engineers')->where('id', 1)->update(['self_confirmed_at' => null]); // 本人が登録の内容を確認していなくても、「応募したい」の返事があれば応募を記録できる
+        DB::table('case_mails')->where('id', $m->id)->update(['check_required_at' => now(), 'check_question_at' => now(), 'check_other_at' => now()]); // v0.39.0 返信内容の精査（3段）を済ませる
         $this->as('ses1@park.example')->post("/case-mails/{$m->id}/submitted")->assertRedirect();
         $this->assertSame(1, DB::table('applications')->where('case_id', $cid)->where('engineer_id', 1)->count());
         $appId = DB::table('applications')->where('case_id', $cid)->where('engineer_id', 1)->value('id');
