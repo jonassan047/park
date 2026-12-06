@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Services\AiJobs;
+use App\Services\ApplyAnswers;
+use App\Services\ReplyCheck;
 use App\Services\CaseMail as CM;
 use App\Services\CaseAi;
 use App\Services\CaseParser;
@@ -86,10 +88,29 @@ class CaseController extends Controller
 
     private function load(int $id) { $c = DB::table('cases')->find($id); abort_unless($c, 404); return $c; }
 
+    // v0.40.0 提案メールを送った案件は、内容を直せない（募集の状態は［確認］の画面で変えられる）。直せるなら null
+    private function sentLock(Request $r, object $c)
+    {
+        if (CaseSearch::openPhase($r->user(), $c) !== 'sent') return null;
+        return $this->go("/cases/{$c->id}/sheet", '提案メールを送った案件は、内容を直せません。募集の状態は［確認］の画面で変えられます。', 'bad');
+    }
+
+    // 案件票の［確認］（v0.40.0）：全項目を読むだけの画面。受注 SES の担当者には、元の案件メールと「募集の状態」の変更も出す
+    public function sheet(Request $r, int $id)
+    {
+        $u = $r->user();
+        $c = DB::table('cases as c')->leftJoin('ses_companies as s', 's.id', '=', 'c.source_ses_id')->leftJoin('users as ru', 'ru.id', '=', 'c.registered_by')->where('c.id', $id)
+            ->select('c.*', 's.name as ses_name', 's.code as ses_code', 'ru.name as reg_name', 'ru.staff_code as reg_code')->first();
+        abort_unless($c, 404);
+        abort_unless(Perms::caseView($u, $c), 403);
+        return view('cases.sheet', ['c' => $c, 'canMail' => CM::canSend($u, $c), 'canEdit' => Perms::caseEdit($u, $c), 'sent' => CaseSearch::openPhase($u, $c) === 'sent']);
+    }
+
     public function edit(Request $r, int $id)
     {
         $c = $this->load($id);
         abort_unless(Perms::caseEdit($r->user(), $c), 403);
+        if ($back = $this->sentLock($r, $c)) return $back;
         return view('cases.form', ['c' => $c, 'action' => "/cases/$id", 'submit' => '保存する', 'providers' => $this->providerList(), 'import' => false]);
     }
 
@@ -97,6 +118,7 @@ class CaseController extends Controller
     {
         $c = $this->load($id);
         abort_unless(Perms::caseEdit($r->user(), $c), 403);
+        if ($back = $this->sentLock($r, $c)) return $back;
         if ($e = $this->providerError($r)) return back()->withInput()->with('flash', ['msg' => $e, 'type' => 'bad']);
         W::saveCase($r->all(), $r->user(), $id);
         $new = (string) DB::table('cases')->where('id', $id)->value('raw_text');
@@ -120,6 +142,7 @@ class CaseController extends Controller
     {
         $c = $this->load($id);
         abort_unless(Perms::caseEdit($r->user(), $c), 403);
+        if ($back = $this->sentLock($r, $c)) return $back; // v0.40.0 送った案件は、AI の読み直しでも内容を変えない
         if ($why = CaseAi::blocked($c)) return $this->go("/cases/$id#ai", $why, 'bad');
         if (!CaseAi::queue($id, $r->user())) return $this->go("/cases/$id#ai", 'すでに AI が読み直しています。結果が出るまでお待ちください。', 'bad');
         return $this->go("/cases/$id#ai", 'AI に読み直しを頼みました。手元の PC の AI が順に作業し、終わると必須・尚可がそのまま入れ替わります（1件 1〜4分ほどかかります）。');
@@ -147,7 +170,8 @@ class CaseController extends Controller
                 ->where('m.case_id', $id)->select('m.*', 'e.name', 'e.initials', 'e.code as eg_code', 's.name as ses_name')->orderByDesc('m.id');
             // 管理者には partner の行も見せる（全部を読める立場）
             if ($u->role === 'ses') $q->where('m.mode', '!=', CaseSearch::MODE_PARTNER);
-            $q->addSelect('e.ses_id as eg_ses_id');
+            $q->addSelect('e.ses_id as eg_ses_id', 'e.email as eg_email', 'e.status as eg_status', 'e.suspended_at as eg_suspended_at'); // v0.40.0 送信済の画面の「案内済みメール」（プロパー）に出す
+            $q->selectSub(DB::table('users as eu')->whereColumn('eu.engineer_id', 'e.id')->select('eu.email')->limit(1), 'eg_user_email');
             $data['mails'] = $q->get()->map(function ($m) use ($u, $c) {
                 // 管理者が送った他社の人は、受注 SES には名前・書類を出さない（グループの人と同じ扱い）
                 if ($u->role === 'ses' && (int) $m->eg_ses_id !== (int) $u->ses_id) {
@@ -180,7 +204,7 @@ class CaseController extends Controller
                 ->selectRaw('search_extra_id, count(*) as n')->groupBy('search_extra_id')->pluck('n', 'search_extra_id')->all();
             // 担当者への依頼（他社の担当者に紹介をお願いしたもの。v0.16.0）：受注 SES の担当者は自社が送ったもの、管理者はすべて（読むだけ）。返信の本文は出さない
             $sq = DB::table('case_search_staff as t')->join('ses_companies as p', 'p.id', '=', 't.partner_ses_id')->join('users as su', 'su.id', '=', 't.staff_user_id')
-                ->where('t.case_id', $id)->whereNotNull('t.sent_at')->select('t.*', 'p.name as partner_name', 'su.name as staff_name')->orderByDesc('t.sent_at')->orderByDesc('t.id');
+                ->where('t.case_id', $id)->whereNotNull('t.sent_at')->select('t.*', 'p.name as partner_name', 'p.code as partner_code', 'su.name as staff_name', 'su.staff_code', 'su.email as staff_email')->orderByDesc('t.sent_at')->orderByDesc('t.id');
             if ($u->role === 'ses') $sq->where('t.ses_id', (int) $u->ses_id);
             $data['staffReq'] = $sq->get()->map(function ($t) use ($id) {
                 // その会社が案内した人数（案内メールの記録だけ数える。中身は見せない）。提案の依頼・成約の数（v0.17.0）
@@ -328,13 +352,20 @@ class CaseController extends Controller
         if ($u->role === 'eg' && ($why = EgOffer::applyWhy($c, DB::table('engineers')->find($eid), EgOffer::offer($id, (int) $eid), EgOffer::application($id, (int) $eid)))) {
             return $this->go($back, $why, 'bad');
         }
-        if ($u->role === 'eg' && !($r->boolean('start_ok') && $r->boolean('price_ok') && $r->boolean('style_ok')) && !str_in($r->input('condition_note'))) {
-            return $this->go($back, '条件で合わない点がある場合は、「気になること」に書いてから応募してください。', 'bad')->withInput();
+        // v0.40.0 エンジニア本人の応募は、メールのリンクと同じフォーム（必須の理由・確認事項の回答・尚可・その他）の答えが要る
+        $mat = $answers = null;
+        if ($u->role === 'eg') {
+            $e = DB::table('engineers')->find($eid);
+            $mat = ApplyAnswers::material($c, $e);
+            if ($err = ApplyAnswers::validate($r->all(), $mat)) return $this->go($back, '入力を確かめてください。', 'bad')->withInput()->withErrors($err);
+            $answers = ApplyAnswers::build($r->all(), $mat);
         }
         try {
-            // エンジニアからは確認の項目だけを受け取る（本人確認の省略 skip_confirm・提示の金額 proposed_price は指定させない）
-            $appId = W::apply($id, $eid, $u->role === 'eg' ? $r->only(['start_ok', 'price_ok', 'style_ok', 'condition_note']) : $r->all(), $u);
-            CM::reply($id, $eid, 'interested', str_in($r->input('condition_note')), $u->role === 'eg' ? 'app' : 'ses', (int) $u->id);
+            // エンジニアからは確認の項目だけを受け取る（本人確認の省略 skip_confirm・提示の金額 proposed_price は指定させない）。その他のメッセージが condition_note
+            $appId = W::apply($id, $eid, $u->role === 'eg' ? ['start_ok' => $answers['cond']['start_ok'], 'price_ok' => $answers['cond']['price_ok'], 'style_ok' => $answers['cond']['style_ok'], 'condition_note' => $answers['message']] : $r->all(), $u);
+            $note = $answers ? ApplyAnswers::save($c, $e, $mat['cm'], $answers, 'app', $appId) : str_in($r->input('condition_note'));
+            CM::reply($id, $eid, 'interested', $note, $u->role === 'eg' ? 'app' : 'ses', (int) $u->id);
+            if ($answers) ReplyCheck::clearFor($id, (int) $eid); // 新しい答えで、精査をやり直す
             return $this->go("/applications/$appId", '応募しました。管理者がスキルシートを案件に合わせて整え、提出します。');
         } catch (\RuntimeException $e) {
             return $this->go($back, $e->getMessage(), 'bad')->withInput();

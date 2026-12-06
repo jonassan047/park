@@ -119,6 +119,7 @@ class AiController extends Controller
         $j = $this->job($r, $id);
         abort_unless($j->status === 'done' && $j->kind === 'case_skills', 400);
         $c = DB::table('cases')->find($j->ref_id);
+        if ($r->user()->role !== 'admin' && CaseAi::sent($c)) return $this->go("/cases/{$c->id}/sheet", '提案メールを送った案件は、内容を直せません。', 'bad');
         $cmp = CaseAi::compare($j, $c);
         if ($cmp['stale']) return $this->go("/cases/{$c->id}#ai", '本文が変わったので使えません。もう一度頼んでください。', 'bad');
         // 二重押しの守り：まだ done のときだけ applied にする（0件なら、もう片付いている）

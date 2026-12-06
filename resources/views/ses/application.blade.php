@@ -43,6 +43,11 @@
 @if($asAdmin)<p>SES企業：<x-code :v="$g->ses_code" />　{{ $g->ses_name }}</p>@endif
 </x-card>
 
+{{-- v0.40.0 「応募したい」のフォームの答えの全文（同じ企業の中だけ。管理者は読むだけ） --}}
+@if($g->answers)
+<x-card title="応募内容">@include('cases._apply_answers_view', ['a' => $g->answers, 'part' => 'all'])</x-card>
+@endif
+
 <x-card title="状態">
 <p><span class="badge {{ \App\Services\ApplyBoard::TONES[$g->state] }}">{{ \App\Services\ApplyBoard::LABELS[$g->state] }}</span></p>
 <p>{{ $guides[$g->state] }}</p>

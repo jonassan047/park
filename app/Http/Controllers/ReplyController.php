@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\ApplyAnswers;
 use App\Services\CaseMail as CM;
+use App\Services\ReplyCheck;
 use App\Services\EgOffer;
 use App\Services\Notifier as N;
 use Illuminate\Http\Request;
@@ -48,7 +50,19 @@ class ReplyController extends Controller
         if ($v = $this->refused($m)) return $v;
         // v0.39.0 見送りは、応募済み・見送り済み・募集終了なら、理由を出してフォームを出さない
         if ($answer === 'declined' && ($v = $this->declineRefused($m))) return $v;
-        return view('public.reply', ['m' => $m, 'answer' => $answer, 'token' => $token, 'confirm' => $this->confirmItems($m)]);
+        // v0.40.0 「応募したい」は、応募済みなら文だけ。それ以外は、フォーム（案件の要約・必須の確認・確認事項・尚可・その他）の材料を渡す
+        if ($answer === 'interested' && ($v = $this->appliedMessage($m))) return $v;
+        $c = DB::table('cases')->find($m->case_id);
+        $e = DB::table('engineers')->find($m->engineer_id);
+        $mat = ApplyAnswers::material($c, $e, $m);
+        return view('public.reply', ['m' => $m, 'answer' => $answer, 'token' => $token, 'confirm' => $this->confirmItems($m), 'c' => $c, 'e' => $e, 'mat' => $mat]);
+    }
+
+    // v0.40.0 応募済み（applications あり）のとき、「応募したい」のフォームを出さない
+    private function appliedMessage(object $m)
+    {
+        if (!EgOffer::application($m->case_id, $m->engineer_id)) return null;
+        return view('public.message', ['title' => '応募済みです', 'text' => '「'.$m->title.'」には、すでに応募しています。選考の状況は、PARK にログインしてご確認ください。']);
     }
 
     public function save(Request $r, string $token)
@@ -58,8 +72,20 @@ class ReplyController extends Controller
         abort_unless(isset(CM::REPLIES[$answer]) && $answer !== 'none', 404);
         if ($v = $this->refused($m)) return $v;
         $note = str_in($r->input('note'));
-        // 「ご確認ください」の項目がある案内は、ひとことでのお答えが必須（返事の種類によらない）。空なら記録せず、画面に戻す
-        if ($this->confirmItems($m) && $note === null) {
+        // v0.40.0 「応募したい」は、フォームの答え（理由・回答・条件）を確かめて記録する。まとめが reply_note になる
+        if ($answer === 'interested') {
+            if ($v = $this->appliedMessage($m)) return $v;
+            $c = DB::table('cases')->find($m->case_id);
+            $e = DB::table('engineers')->find($m->engineer_id);
+            $mat = ApplyAnswers::material($c, $e, $m);
+            $err = ApplyAnswers::validate($r->all(), $mat);
+            if ($err) return redirect("/r/{$token}/interested")->withInput()->withErrors($err);
+            $answers = ApplyAnswers::build($r->all(), $mat);
+            $note = ApplyAnswers::save($c, $e, $m, $answers, 'link');
+            ReplyCheck::clearFor((int) $m->case_id, (int) $m->engineer_id); // 新しい答えで、精査をやり直す
+        }
+        // 「ご確認ください」の項目がある案内は、ひとことでのお答えが必須（返事の種類によらない。「応募したい」はフォームの回答欄で答える）
+        elseif ($this->confirmItems($m) && $note === null) {
             return redirect("/r/{$token}/{$answer}")->withInput()->withErrors(['note' => '上の項目へのお答えを、ひとことの欄に書いてください。']);
         }
         // v0.39.0 見送りは、理由の選択（必須）つきで EgOffer::decline が記録する。記録できなければ、画面に戻してエラーを出す

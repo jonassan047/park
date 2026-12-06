@@ -236,6 +236,12 @@ TXT;
         }
     }
 
+    // 受注 SES が提案メールを送った案件か（v0.40.0。送った案件は内容を直せない）
+    public static function sent(object $c): bool
+    {
+        return !empty($c->source_ses_id) && CaseSearch::openPhase((object) ['role' => 'ses', 'ses_id' => (int) $c->source_ses_id], $c) === 'sent';
+    }
+
     // 結果が届いたとき（AiJobs::finish が done にしたあとに呼ぶ）
     public static function settle(int $jobId): void
     {
@@ -247,6 +253,8 @@ TXT;
         if (!$c) { $set('dropped'); N::audit($by, 'ai-case-stale', "#$jobId"); return; }
         $cmp = self::compare($j, $c);
         if ($cmp['stale']) { $set('dropped'); N::audit($by, 'ai-case-stale', "#$jobId {$c->title}"); return; }
+        // v0.40.0 提案メールを送った案件は、内容を直せない：AI の結果も自動では入れない
+        if (self::sent($c)) { $set('dropped'); N::audit($by, 'ai-case-sent-skip', "#$jobId {$c->title}"); return; }
         if ($cmp['auto']) { self::apply($c, $cmp); $set('applied'); N::audit($by, 'ai-case-auto', "#$jobId {$c->title}"); return; }
         // ボタンで頼んだ読み直しは、比べずにそのまま入れる（2026-12-02 TEZZO「比較は不要」）。
         // 入れないのは、AI が何も読めなかったとき・募集を終えた案件だけ。本文に無い言い方（AI の作文）の行は外して入れる

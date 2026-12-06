@@ -33,6 +33,23 @@ class CaseMailController extends Controller
         return $u->role === 'ses' && (int) DB::table('engineers')->where('id', $m->engineer_id)->value('ses_id') === (int) $u->ses_id;
     }
 
+    // 送ったメールを読む（v0.40.0。送信済の画面の［開く］）。見られるのは、送った企業の担当者（受注 SES は自社の行、パートナーは自社から案内した行）と管理者。ほかは 404
+    public function sentView(Request $r, int $id)
+    {
+        $u = $r->user();
+        $m = DB::table('case_mails')->find($id);
+        abort_unless($m, 404);
+        $c = DB::table('cases')->find($m->case_id);
+        abort_unless($c, 404);
+        $isAdmin = $u->role === 'admin';
+        abort_unless($isAdmin || PartnerTrack::canTrack($u, $m) || (CM::canSend($u, $c) && $m->mode !== CaseSearch::MODE_PARTNER), 404);
+        $e = DB::table('engineers')->find($m->engineer_id);
+        // 自社でないエンジニアの行（古い行・移った人）は開けない（氏名・メールアドレスを出さないため）
+        abort_unless($e && ($isAdmin || (int) $e->ses_id === (int) $u->ses_id), 404);
+        $to = [['label' => '宛先', 'code' => $e->code, 'text' => $e->name], ['label' => 'メールアドレス', 'code' => null, 'text' => $e->email ?: (string) DB::table('users')->where('engineer_id', $e->id)->value('email')]];
+        return view('cases.sent-mail', ['c' => $c, 'to' => $to, 'sentAt' => $m->sent_at, 'subject' => $m->subject, 'body' => CM::hideReplyLinks((string) $m->body)]);
+    }
+
     private function scope(Request $r): string
     {
         return $r->input('scope') === 'group' ? 'group' : 'own';

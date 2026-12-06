@@ -142,7 +142,9 @@ class ReplyCheck
         // 1. 必須：案件の必須、マッチしなかった必須、エンジニアに確認の項目と本人のひとこと
         $missing = [];
         foreach (explode(' / ', (string) ($offer->missing ?? '')) as $m) if (str_starts_with($m, '必須 ')) $missing[] = mb_substr($m, 3);
-        $required = ['skills' => skill_items($c->required_skills), 'missing' => $missing, 'confirm' => $lines($cm->confirm_items ?? ''), 'note' => $cm->reply_note];
+        // v0.40.0 「応募したい」のフォームの答え（見ている企業の分だけ。管理者は全部）。無ければ今までどおり reply_note
+        $answers = ApplyAnswers::latest((int) $cm->case_id, (int) $cm->engineer_id, $u->role === 'ses' ? (int) ($u->ses_id ?? 0) : null);
+        $required = ['skills' => skill_items($c->required_skills), 'missing' => $missing, 'confirm' => $lines($cm->confirm_items ?? ''), 'note' => $cm->reply_note, 'answers' => $answers];
 
         // 2. 問合せ：本人からの質問（履歴）、プロバイダーへの問い合わせ（受注 SES だけ）、やり取りの件数
         $sesId = (int) ($u->ses_id ?? 0);
@@ -164,6 +166,7 @@ class ReplyCheck
             'price' => $isPartnerRow || !($u->role === 'admin' || CaseMail::canSend($u, $c)) ? (string) ($cm->price_text ?? '') : ($c->price ? man($c->price) : ($c->price_note ?: '')),
             'min_price' => $e->min_price ?? null,
             'place' => trim((string) $c->location), 'case_style' => $style[$c->work_style] ?? $c->work_style, 'eg_style' => $style[$e->work_style ?? 'any'] ?? ($e->work_style ?? ''),
+            'answers' => $answers,
             'app' => $app ? ['start_ok' => (bool) $app->start_ok, 'price_ok' => (bool) $app->price_ok, 'style_ok' => (bool) $app->style_ok, 'note' => $app->condition_note] : null,
         ];
         return ['required' => $required, 'question' => $question, 'other' => $other];

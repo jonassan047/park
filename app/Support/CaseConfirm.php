@@ -80,11 +80,14 @@ class CaseConfirm
         return preg_match(self::ALT_SUFFIX_RE, $name) === 1;
     }
 
-    // 案内の本文に {必須の確認}（M020 の節）の差し込みが無いとき、足す：「■あなたに合う点」の前。無ければ本文の最後（返事のリンクは、送るときに後ろに付く）
+    // 案内の本文に {必須の確認}（M020 の節）の差し込みが無いとき、足す：「■ご確認ください」「■尚可」「■あなたに合う点」のうち、あるいちばん前の節の前。無ければ本文の最後（返事のリンクは、送るときに後ろに付く）
     public static function withSlot(string $text): string
     {
         if (str_contains($text, '{必須の確認}')) return $text;
-        if (preg_match('/^■あなたに合う点/mu', $text)) return preg_replace('/^(■あなたに合う点)/mu', "{必須の確認}\n\n\$1", $text, 1) ?? $text;
+        // v0.40.0 並びは 必須 → 必須の確認 → ご確認ください → 尚可 → あなたに合う点。ご確認ください・尚可の節があれば、その前に入れる
+        foreach (['■ご確認ください', '■尚可', '■あなたに合う点'] as $head) {
+            if (preg_match('/^'.preg_quote($head, '/').'/mu', $text)) return preg_replace('/^('.preg_quote($head, '/').')/mu', "{必須の確認}\n\n\$1", $text, 1) ?? $text;
+        }
         return rtrim($text)."\n\n{必須の確認}";
     }
 

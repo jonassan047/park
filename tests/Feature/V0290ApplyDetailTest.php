@@ -56,9 +56,11 @@ class V0290ApplyDetailTest extends TestCase
             $row = $this->egRow($h, $c, $e);
             // 261201 の見本：ID の列の空き（案件の1人目の行にだけ縦に結合）＋ ID・氏名・状態 ＋「必須項目」から右の 1 欄
             $cells = preg_replace('/<td class="blank" rowspan="\d+"><\/td>/', '', $row);
-            $this->assertSame(4, substr_count($cells, '<td'), $row);
-            $this->assertSame($history ? 0 : 1, substr_count($cells, '<td colspan="8" class="blank">'), $row);
-            foreach (['badge', '<form', '<input', '<select', '<button', 'class="btn', '<details', 'apply-progress', '理由：', 'AP-', '先方の結果', '最後の結果', 'muted'] as $x) {
+            // v0.40.0：ID・氏名・応募内容（状態と要点）・［開く］・［応募書類作成］の 5 マス（旧：ID・氏名・状態・右の 1 欄の 4 マス）
+            $this->assertSame(5, substr_count($cells, '<td'), $row);
+            // 赤紫の［応募書類作成］は、応募依頼・応募作成の行だけ（問合せ・見送り・応募・提案を頼まれる側のパートナー行には出ない）
+            $this->assertSame(preg_match('#apply-link"[^>]*>(応募依頼|応募作成)<#u', $row) ? 1 : 0, substr_count($row, 'class="btn reg small"'), $row);
+            foreach (['badge', '<form', '<input', '<select', '<button', '<details', 'apply-progress', '理由：', 'AP-', '先方の結果', '最後の結果'] as $x) {
                 $this->assertStringNotContainsString($x, $row, $x);
             }
             $detail = url(self::URL."/$c/$e");

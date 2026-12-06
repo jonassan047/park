@@ -57,23 +57,25 @@ $partnerSearch = $newLayout && !$canMail;
 @elseif($sentView)
 {{-- この案件の提案メールは送信済です（v0.38.8）：自社の誰かが送った後。検索の欄は出さず、案件の内容とそのあとの仕事の記録 --}}
 <div class="role-hero slim" style="background-image:url('{{ asset('img/hero.jpg') }}')"><p>この案件の提案メールは送信済です</p></div>
+{{-- 1段目：左＝案件票（要約と［確認］）、右＝案内済みメール（プロパー・グループ）。その下に、そのあとの仕事の記録 --}}
 <div class="cols"><div>
 <x-card title="案件票">
 <x-slot:actions>
-@if(\App\Support\Perms::caseEdit($u, $c))<a class="btn small" href="{{ url('/cases/'.$c->id.'/edit') }}">編集</a>@endif
+<a class="btn small" href="{{ url('/cases/'.$c->id.'/sheet') }}">確認</a>
 </x-slot:actions>
-@include('cases._card_case')
-@if($canMail && trim((string) $c->raw_text) !== '')<details><summary>元の案件メール</summary><pre class="mailbody">{{ $c->raw_text }}</pre></details>@endif
+@include('cases._card_case', ['summary' => true])
 </x-card>
 </div><div>
-@if(!$canMail && isset($referrals) && $referrals->count())@include('cases._card_referral')@endif
-@include('cases._card_threads')
-@if(!$canMail)@include('cases._card_partner_mails')@endif
+@include('cases._card_sent_mails')
 </div></div>
 @if($canMail)
-@include('cases._card_mails')
+@include('cases._card_mails', ['mailsTitle' => '返事・結果の記録'])
 @include('cases._card_provider')
+@else
+@if(isset($referrals) && $referrals->count())@include('cases._card_referral')@endif
+@include('cases._card_partner_mails')
 @endif
+@include('cases._card_threads')
 @include('cases._card_apps')
 @else
 <div class="cols"><div>

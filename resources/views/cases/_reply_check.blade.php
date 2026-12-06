@@ -26,8 +26,9 @@
 <li>案件の必須項目：{{ $mat['required']['skills'] ? implode('、', $mat['required']['skills']) : '—' }}</li>
 <li>マッチしなかった必須：{{ $mat['required']['missing'] ? implode('、', $mat['required']['missing']) : 'なし' }}</li>
 @if($mat['required']['confirm'])<li>エンジニアに確認した項目：{{ implode(' ／ ', $mat['required']['confirm']) }}</li>@endif
-<li>本人のひとこと：{{ $mat['required']['note'] ?: '—' }}</li>
+@unless($mat['required']['answers'])<li>本人のひとこと：{{ $mat['required']['note'] ?: '—' }}</li>@endunless
 </ul>
+@if($mat['required']['answers'])@include('cases._apply_answers_view', ['a' => $mat['required']['answers'], 'part' => 'required'])@endif
 @elseif($step === 'question')
 <div class="muted">エンジニア・プロバイダーへの問い合わせが片付いた（無ければ無し）ことを確かめます。</div>
 <ul>
@@ -47,6 +48,7 @@
 <li>気になること：{{ $mat['other']['app']['note'] ?: '—' }}</li>
 @endif
 </ul>
+@if($mat['other']['answers'])@include('cases._apply_answers_view', ['a' => $mat['other']['answers'], 'part' => 'other'])@endif
 @endif
 @if($act && !$isDone && $next === $step)
 <form method="post" action="{{ url('/case-mails/'.$cm->id.'/check') }}" class="inline">@csrf{!! $hidden !!}<input type="hidden" name="step" value="{{ $step }}">

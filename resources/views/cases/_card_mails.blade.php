@@ -1,6 +1,6 @@
 @if($mails->count() || (isset($extras) && $extras->count()) || (isset($staffReq) && $staffReq->count()))
 {{-- 案内メールの記録：受注 SES の担当者は操作もできる。管理者は読むだけ（v0.11.0）。追加の宛先は v0.15.0 --}}
-<x-card title="案内済メール">
+<x-card :title="$mailsTitle ?? '案内済メール'">
 <div id="mails"></div>
 <x-table :head="$canMail ? ['エンジニア', '送った日', '返事', 'プロバイダーからの結果報告', '記録する', '案件をくれた先へ返す書類'] : ['エンジニア', '送った日', '返事', 'プロバイダーからの結果報告']" :count="$mails->count()" :empty="$canMail ? 'まだ送っていません。右の「エンジニアを検索」から、候補を絞ってメールを送れます。' : 'まだ送っていません。案内は、受注 SES の担当者が行います。'">
 @php $replyLabels = array_merge(\App\Services\CaseMail::REPLIES, ['interested' => '応募する']); @endphp

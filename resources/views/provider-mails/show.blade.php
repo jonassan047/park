@@ -23,6 +23,13 @@ $mailState = ['saved' => '保存のみ（送信の設定が無い）', 'queued' 
 <p class="muted">プロバイダーには、エンジニアはイニシャル「{{ $initials }}」で伝わります。企業名・氏名・連絡先は伝わりません。</p>
 </x-card>
 
+@if($pm->status === 'draft' && $canEdit && $answers)
+<x-card title="エンジニアの応募内容（参考）">
+<p class="muted">本文には自動で入れていません。必要なところだけ、イニシャルで書き写してください（氏名・連絡先は書かない）。</p>
+@include('cases._apply_answers_view', ['a' => $answers, 'part' => 'all'])
+</x-card>
+@endif
+
 @if($pm->status === 'draft' && $canEdit)
 <x-card title="下書き（まだ送っていません）">
 @if($leaks)<div class="flash bad"><p>本文に、エンジニアの{{ implode('・', $leaks) }}が残っています。直すか、「このまま送る」に印を付けてください。</p></div>@endif

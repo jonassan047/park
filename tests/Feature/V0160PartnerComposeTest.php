@@ -525,7 +525,10 @@ class V0160PartnerComposeTest extends TestCase
     {
         $w = $this->world();
         $cm = $this->partnerMail($w);
-        $this->post('/r/'.$cm->token, ['answer' => 'interested'])->assertOk();
+        // v0.40.0 「応募したい」は、フォームの答え（理由・回答・条件のチェック）つきで送る
+        $mat = \App\Services\ApplyAnswers::material(DB::table('cases')->find($cm->case_id), DB::table('engineers')->find($cm->engineer_id), $cm);
+        $this->post('/r/'.$cm->token, ['answer' => 'interested', 'req_name' => $mat['missing'], 'req_reason' => array_fill(0, count($mat['missing']), '架空の理由'),
+            'confirm_ans' => array_fill(0, count($mat['confirm']), '架空の回答'), 'start_ok' => '1', 'price_ok' => '1', 'style_ok' => '1'])->assertOk();
         $this->assertTrue(DB::table('app_notifications')->where('user_id', $this->user(self::BX)->id)->where('link', "/cases/{$w['cid']}#referral")->where('title', 'like', '%さんから返事%')->exists());
     }
 
@@ -601,7 +604,7 @@ class V0160PartnerComposeTest extends TestCase
 
     public function test_version(): void
     {
-        $this->assertSame('v0.39.0', config('park.version'));
-        $this->get('/login')->assertOk()->assertSee('v0.39.0');
+        $this->assertSame('v0.40.0', config('park.version'));
+        $this->get('/login')->assertOk()->assertSee('v0.40.0');
     }
 }

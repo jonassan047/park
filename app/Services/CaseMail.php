@@ -122,6 +122,13 @@ class CaseMail
         return $out;
     }
 
+    // 送ったメールの本文を、担当者が読むために出すとき（v0.40.0）：本人の返事のリンク（/r/{token}/…）は「（返事のリンク）」に置き換える。
+    // 担当者が開いて、本人の返事として記録されてしまわないように
+    public static function hideReplyLinks(string $body): string
+    {
+        return preg_replace('#https?://\S+/r/[0-9a-f]{32}/\S+#', '（返事のリンク）', $body) ?? $body;
+    }
+
     // 送る前の提案（送り過ぎ・条件のずれ・ほかの候補）
     public static function suggestions(object $c, object $e, array $score): array
     {
@@ -180,6 +187,10 @@ class CaseMail
                 'subject' => $subject, 'body' => $body, 'score' => $score['score'], 'suggest' => implode(' / ', self::suggestions($c, $e, $score)), 'outbox_id' => $outbox, 'sent_at' => now_str(), 'token' => $token,
                 // 検索から送ったとき、メールの「ご確認ください」に入れた項目（返事の画面で、お答えを必須にするのに使う）
                 'confirm_items' => !empty($it['confirm']) ? implode("\n", $it['confirm']) : null,
+                // v0.40.0 その人の「必須の確認」に出した名前と、尚可の項目名（「応募したい」のフォームが、メールと同じ項目を出すのに使う）
+                // 渡されたとき（検索から送ったとき）は、空でも空の文字で残す（空＝全部マッチ・尚可なし。null は「前の版で送った」）
+                'missing_items' => array_key_exists('missing', $it) ? implode("\n", (array) $it['missing']) : null,
+                'pref_items' => array_key_exists('pref', $it) ? implode("\n", (array) $it['pref']) : null,
                 // 送った単価の文（EG の画面に出す金額。本文の「■単価：」の行。v0.16.0）。画面の渡し方が無いときは本文から読む
                 'price_text' => array_key_exists('price_text', $it) ? $it['price_text'] : CaseSearch::priceTextOf($body)]);
             ReplyTokens::attach($tokenId, ['case_mail_id' => $mailId, 'outbox_id' => $outbox, 'message_id' => $outbox ? DB::table('mail_outbox')->where('id', $outbox)->value('message_id') : null]);

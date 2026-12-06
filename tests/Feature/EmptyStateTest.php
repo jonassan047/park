@@ -251,7 +251,8 @@ class EmptyStateTest extends TestCase
         $this->get("/engineers/{$e->id}/sheet")->assertOk();
         $this->get("/engineers/{$e->id}/messages")->assertOk();
         $this->get('/account/profile')->assertOk()->assertSee('eg-real@example.com')->assertSee('プロフィール・経験票を見る');
-        $this->post("/cases/$caseId/apply", ['engineer_id' => $e->id, 'start_ok' => 1, 'price_ok' => 1, 'style_ok' => 1])->assertRedirect();
+        // v0.40.0 応募は「応募したい」のフォーム（スキルが空なので必須の PHP は理由が要る）
+        $this->post("/cases/$caseId/apply", ['engineer_id' => $e->id, 'req_name' => ['PHP'], 'req_reason' => ['経験が浅い（半年ほど）'], 'start_ok' => 1, 'price_ok' => 1, 'style_ok' => 1])->assertRedirect();
         $this->assertSame(1, DB::table('applications')->where('case_id', $caseId)->where('engineer_id', $e->id)->count());
 
         // 応募のあと、管理者のダッシュボードに数が出る

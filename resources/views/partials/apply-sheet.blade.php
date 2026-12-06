@@ -22,10 +22,20 @@
 <td class="apply-ses" title="{{ id_title($g->ses_code, $g->ses_name) }}"><x-code :v="$g->ses_code" />　{{ $g->ses_name }}</td>
 <td colspan="7"><a class="apply-link" href="{{ $detail }}">{{ \App\Services\ApplyBoard::LABELS[$g->state] }}</a>@if($g->show_history)　<a class="apply-link" href="{{ $detail }}#history">問合せ履歴</a>@endif</td>
 @else
+{{-- v0.40.0 ID／氏名／応募内容（4列）／［開く］／［応募書類作成］（4列）。応募内容は、フォームの答え（無ければ返事の言葉と要点） --}}
 <td><x-code :v="$g->eg_code" /></td>
-<td title="{{ $g->eg_name }}">@if($g->own)<a href="{{ url('/engineers/'.$g->engineer_id) }}">{{ $g->eg_name }}</a>@else{{ $g->eg_name }}@endif</td>
-<td><a class="apply-link" href="{{ $detail }}">{{ \App\Services\ApplyBoard::LABELS[$g->state] }}</a></td>
-@if($g->show_history)<td colspan="8"><a class="apply-link" href="{{ $detail }}#history">問合せ履歴</a></td>@else<td colspan="8" class="blank"></td>@endif
+<td title="{{ $g->eg_name }}">{{ $g->eg_name }}</td>
+@php
+$lines = $g->answers ? \App\Services\ApplyAnswers::short($g->answers) : [];
+$fallback = $g->cm && $g->cm->reply !== 'none' ? \App\Services\ApplyBoard::REPLY_LABELS[$g->cm->reply].($g->cm->reply_note ? '：'.$g->cm->reply_note : '') : '';
+@endphp
+<td colspan="4" class="apply-content" title="{{ $lines ? implode("\n", array_column($lines, 'full')) : $fallback }}">
+<a class="apply-link" href="{{ $detail }}">{{ \App\Services\ApplyBoard::LABELS[$g->state] }}</a>@if($g->show_history)　<a class="apply-link" href="{{ $detail }}#history">問合せ履歴</a>@endif
+@foreach($lines as $ln)<div class="apply-line">{{ $ln['text'] }}</div>@endforeach
+@if(!$lines && $fallback !== '')<div class="apply-line">{{ mb_strimwidth($fallback, 0, \App\Services\ApplyAnswers::SHORT * 2, '…') }}</div>@endif
+</td>
+<td>@if($g->own)<a class="btn ghost small" href="{{ url('/engineers/'.$g->engineer_id) }}">開く</a>@else<span class="muted">—</span>@endif</td>
+<td colspan="4">@if(in_array($g->state, ['request', 'drafting'], true) && in_array($g->can_act, ['source', 'partner'], true))<a class="btn reg small" href="{{ $detail }}#reply-check">応募書類作成</a>@endif</td>
 @endif
 </tr>
 @endforeach

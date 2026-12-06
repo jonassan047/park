@@ -125,6 +125,10 @@ Route::middleware('role:admin,ses')->group(function () {
     Route::post('/cases', [Cas::class, 'store']);
     Route::get('/cases/{id}/edit', [Cas::class, 'edit']);
     Route::post('/cases/{id}', [Cas::class, 'update']);
+    // v0.40.0 送信済の画面：案件票の［確認］（読むだけ）と、案内済みメールの［開く］（送ったメールの本文。読むだけ）
+    Route::get('/cases/{id}/sheet', [Cas::class, 'sheet']);
+    Route::get('/case-mails/{id}/sent', [CMail::class, 'sentView']);
+    Route::get('/case-referrals/{stid}/sent', [CSearch::class, 'referralView']);
     Route::post('/cases/{id}/distribute', [Cas::class, 'distribute']);
     Route::post('/cases/{id}/recommend', [Cas::class, 'recommend']);
     Route::get('/cases/{id}/mail', [CMail::class, 'form']);

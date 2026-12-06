@@ -19,6 +19,10 @@ $formUrl = $mode === 'proper' ? url('/searches/'.$s->id.'/compose/proper') : url
 <x-field label="本文" name="body" type="textarea" rows="24" :value="$body" :hint="$help" />
 <p class="muted">本文の「■単価：」の行は、はじめは{{ $priceLabel }}（{{ $price }}）です。{{ $who }}に伝える金額に直してから送ってください。送るときに、返事のリンクなどが後ろに付きます。</p>
 <p><button class="btn ghost small" formaction="{{ url('/searches/'.$s->id.'/compose/draft') }}">下書きを保存</button></p>
+@if($mode === 'proper' && !empty($hasDraft))
+<p class="muted">保存した下書きは前の並びのままです。新しい並びにするには［雛形に戻す］を押してください（直した文は消えます）。</p>
+<p><button class="btn ghost small" name="reset" value="1" formaction="{{ url('/searches/'.$s->id.'/compose/draft') }}" onclick="return confirm('保存した下書きを捨てて、新しい雛形に戻します。直した文は消えます。よろしいですか？')">雛形に戻す</button></p>
+@endif
 </x-card>
 </div><div>
 @if($mode === 'proper')

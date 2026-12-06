@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\ApplyAnswers;
 use App\Services\ApplyBoard;
 use App\Services\CaseMail as CM;
 use App\Services\CaseThread;
@@ -78,6 +79,8 @@ class ProviderMailController extends Controller
             'leaks' => $canEdit && $pm->status === 'draft' && $e ? PR::leaks($e, $pm->subject."\n".$pm->body) : [],
             'inboundLink' => $pm->inbound_mail_id && DB::table('inbound_mails')->where('id', $pm->inbound_mail_id)->where('status', 'linked')->exists(),
             'sentBy' => $pm->sent_by ? DB::table('users')->where('id', $pm->sent_by)->value('name') : null,
+            // v0.40.0 エンジニアの応募内容（参考。下書きには自動で入れない）。受注 SES の担当者に、自社のエンジニアの分だけ
+            'answers' => $e && $u->role === 'ses' && (int) $e->ses_id === (int) $u->ses_id ? ApplyAnswers::latest((int) $pm->case_id, (int) $e->id, (int) $u->ses_id) : null,
             'outbox' => $outbox, 'inboundN' => $inboundN, 'intents' => collect(CM::REPLIES)->only(array_keys(PR::INTENTS))->all(),
         ]);
     }

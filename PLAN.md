@@ -1,282 +1,291 @@
-# PLAN v0.39.0：フローの反映（新規案件の表示・送信後の行き先・見送りの理由・返信内容の精査）
+# PLAN v0.40.0：送信済の画面・募集メールの並び・応募のフォーム・選考の行
 
-TEZZO の依頼（2026-12-06）：TEZZO の Excel「261206_フロー.xlsx」（シート「フローと単語の整理」）のフローを、現行と矛盾しない範囲で反映する。反映するのは A〜D の4つだけ（TEZZO 決定）。版は v0.38.10 → **v0.39.0**。計画は park-planner。
+TEZZO の依頼（2026-12-07）を、仕様と作業手順にしたもの。版は v0.39.0 → **v0.40.0**。前の計画は `PLAN-v0390.md`。計画は park-planner。
 
-- 正本のルール：`D:/Workspace/41_Park-Project/01_Rules/ダッシュボードの表示.md`（A・B・C の数え方）、`01_Rules/マッチングのルール.md` の M019・M020（D の必須チェックで参照するだけ。マッチングの判定・点数は変えない）。
-- 反映しないもの：S社（他社の担当者）からプロバイダーへの直接応募（現行どおり［受注 SES に提案を頼む］まで）。「受注 SES」の呼び名（「受託SES」にしない）。管理者の画面の流れ。
-- プレーヤー：管理者・PARK窓口担当者・一般担当者・エンジニア（窓口と一般担当者はどちらも `role=ses`。同じ企業なら同じ動き）。
-- DB：migrate 1件（D の列を `case_mails` に足す）。メールの送信を増やさない（お知らせ＝ベルだけ）。データの削除なし。
-- 名前を出すところは ID とセット（`<x-code>`＋名前、タイトルは `id_title()`）。他社のエンジニアはイニシャルのまま。
+- 正本のルール：`D:/Workspace/41_Park-Project/01_Rules/マッチングのルール.md`（M011・M019・M020。判定・点数・合格の線は変えない。変えるのはメールの並びと見せ方、応募のときの答えの受け方だけ）、`01_Rules/ダッシュボードの表示.md`（3章「送信済」の画面。数え方・ベルは変えない）。
+- プレーヤー：管理者・PARK窓口担当者・一般担当者（どちらも `role=ses`。同じ企業なら同じ動き）・エンジニア。
+- 名前は ID とセット（`<x-code>`＋名前、タイトルは `id_title()`）。他社のエンジニアはイニシャル（ID は出さない）。
+- DB：migrate 1件（新しい表 `apply_answers` と、`case_mails` に2列）。データの削除なし。既存の行は書き換えない。メールの送信は増やさない。
 - テストは架空の名前・`@example.test`。外部サービスは使わない。
-- 注：planner の席では Excel を開けなかった（シェルなし）。Excel の行の中身は Leo の依頼文（13・10・12・19・26〜28行目の引用）に拠った。食い違いがあれば Leo が直す。
+- 「仮置き」は planner が推奨で決めた点。違えば Leo／TEZZO が直す（一覧は最後）。
 
 ---
 
-## A. 新規案件の表示（ダッシュボードの案件一覧）
+## A. 送信済の画面（「この案件の提案メールは送信済です」）
 
 ### 今の形
-- `App\Services\CaseBoard::page()` が SES のダッシュボードの案件一覧を作る。他社の案件は、紹介の依頼が届いた分だけ（v0.38.10）。
-- `CaseBoard::fill()` が行ごとに `$c->phase = CaseSearch::openPhase($u, $c)` を入れる。`openPhase()`：自社案件は「自社の誰かが送った＝`sent`／まだ＝`search`」、他社案件は「依頼なし＝`none`／自社から案内メールを送った＝`sent`／辞退していない依頼あり＝`search`／全部辞退＝`declined`」。送ったかは**企業単位**（D003）。
-- 表示：`resources/views/ses/dashboard.blade.php` の `table.case-board`。色は `public/css/park.css`（緑地 `--blue3`、登録系ボタン `.btn.reg` は `#b0285f`、受注の色 `.res-p` など）。
+- `cases/show.blade.php` の `$sentView`（`openPhase === 'sent'`）。帯の下が2列：左＝「案件票」（［編集］つき）、右＝紹介の依頼・やり取り・（S社なら）「自社から案内したエンジニア」。その下に全幅で `_card_mails`（案内済メール。返事・結果・記録・書類の6列）、`_card_provider`、`_card_apps`。
 
 ### 仕様
-- 「新規案件」＝ `phase === 'search'` かつ 案件の状態が `open` かつ 終了していない（`!$c->ended`）。自社案件（受注 SES）と、紹介の依頼が届いて自社がまだ送っていない他社の案件（S社）の両方。下書き（`draft`）・募集終了・辞退した依頼の案件は対象外。
-- `CaseBoard::fill()` で `$c->is_new`（bool）を足す。判定は `CaseBoard::isNew($c)`（静的関数。B でも使う）。
-- 表示：行に `class="is-new"`。行の地を薄い赤紫、`案件` のセルの頭に「新規案件」の印（`<span class="new-mark">新規案件</span>`）。進捗の緑地（`.on`）・受注の色のセルは、そのままの色を優先。
-- 色（案。見た目は TEZZO が確かめる）：登録系ボタン `#b0285f` と同じ系統で、緑地 `#c2e2d1` と同じくらいの明るさ。
-  - 行の地：`#f9e6ee`
-  - 印：地 `#f0c3d5`／字 `#7d1c45`（太字・角丸 6px。`.search-todo` と同じ大きさ）
-- 送ったら（自社の誰かが P・G どちらかに1通でも）、次に一覧を開いたときから印と地は消える（`phase` が `sent` になるため）。
-- 「表の見方」に1行足す：「新規案件（赤紫）：取り込んだあと、まだ貴社から提案メール（エンジニアへの案内・紹介のお願い）を送っていない案件。送ると消えます。ほかの企業の案件は、紹介の依頼が届いて貴社がまだ送っていないとき」。
-- 管理者のダッシュボード（`adminPage`）・エンジニアの画面は変えない。
+- 帯（「この案件の提案メールは送信済です」）はそのまま。
+- その下の1段目を左右2列にする：**左＝案件票、右＝案内済みメール**（`.cols`）。
+- **案件票**（左）：
+  - ［編集］をやめ、［確認］にする。［確認］は新しい読むだけの画面 `GET /cases/{id}/sheet`（案件票の全項目 `_card_case`、受注 SES には元の案件メール、`Perms::caseEdit` の人には「募集の状態」の変更＝今ある `POST /cases/{id}/status`）。タイトルは `id_title($c->code, $c->title)`。
+  - カードの中は要約だけ：ID・状態・金額（立場ごとの今の出し方のまま）・開始・場所／働き方・必須・尚可。
+  - 送信済の案件は直せないようにする（仮置き）：受注 SES の企業から見て `openPhase === 'sent'` なら、`GET /cases/{id}/edit`・`POST /cases/{id}` は「提案メールを送った案件は、内容を直せません。募集の状態は［確認］の画面で変えられます。」で `/cases/{id}/sheet` へ戻す。状態の変更（`/cases/{id}/status`）は今どおりできる。
+- **案内済みメール**（右）：2つに分ける。
+  - **プロパー**（上）：列＝ID／氏名／メールアドレス／送信日／［開く］。
+    - 受注 SES：`$mails` のうち、エンジニアの今の所属が自社の行。ID は `<x-code :v="eg_code">`、メールアドレスは `engineers.email`（無ければ `users.email`）。
+    - 自社でない古い行（管理者が送った `route=group` など）は同じ表に、イニシャル（企業名）で出す。ID・メールアドレスは「—」。
+    - S社（パートナー側）：`$partnerMails`（自社のエンジニアへ送った分）を同じ列で出す。
+    - 追加の宛先（PARK に登録していない人）は、プロパーの表の下に「追加の宛先」として 名前／メールアドレス／送信日 を出す（ID は無いので出さない）。
+  - **グループ**（下）：列＝SES の ID／企業名［担当者名］／メールアドレス／送信日／［開く］。
+    - 受注 SES：`$staffReq`（自社が送った紹介のお願い）。ID は企業の `SE-`、担当者名には担当者の `CH-` を添える（`<x-code SE-> 企業名［<x-code CH-> 担当者名］`）。メールアドレスは担当者の `users.email`。辞退した行は送信日の下に「辞退」。
+    - S社：グループへは送らないので「グループへのメールはありません。」の1行。
+  - 0件の段は「まだ送っていません。」。
+- **［開く］**（新しい画面。どちらも読むだけ）：
+  - プロパー：`GET /case-mails/{id}/sent`。宛先（ID＋氏名、他社はイニシャル）・メールアドレス・送信日・件名・本文。本文の返事のリンク（`/r/{token}/…`）は「（返事のリンク）」に置き換えて出す（担当者が押して本人の返事として記録されないように）。見られる人：その行を送った企業の担当者（受注 SES は `CaseMail::canSend`、S社は `PartnerTrack::canTrack`）と管理者。ほかは 404。
+  - グループ：`GET /case-referrals/{stid}/sent`。宛先（SE-＋企業名［CH-＋担当者名］）・メールアドレス・送信日・件名・本文（`case_search_staff.body`）。見られる人：送った企業（`t.ses_id`）の担当者と管理者。ほかは 404。
+- 1段目の下（全幅）は今の仕事を続けられるよう残す：受注 SES は `_card_mails`（見出しを「返事・結果の記録」に変える。表の中身・操作は今どおり）→ `_card_provider` → `_card_threads` → `_card_apps`。S社は 紹介の依頼 → `_card_partner_mails` → `_card_threads` → `_card_apps`。
+- 管理者・エンジニアの画面、絞込みの画面（`$newLayout`）は変えない。
 
 ### 受け入れ条件
-- A1 受注 SES の担当者（窓口・一般とも）のダッシュボードで、取り込んだばかりの自社の募集中の案件の行が赤紫地で「新規案件」と出る。
-- A2 同じ企業の誰かが P（自社エンジニアへの案内）か G（他社担当者への紹介のお願い）、または追加の宛先へ送ったあとは、その企業の全担当者の一覧で印が消える。
-- A3 S社の担当者の一覧で、紹介の依頼が届き、まだ自社から案内を送っていない他社の案件の行が「新規案件」と出る。送ると消える。依頼を全部辞退した案件には出ない。
-- A4 募集終了・下書き・終了案件の行には出ない。管理者のダッシュボードには出ない。
-- A5 ID は今どおり `<x-code>` で出る（印を足しても ID・案件名は消えない）。
+- A1 受注 SES の担当者（窓口・一般とも）が送信済の案件を開くと、帯の下に「案件票」と「案内済みメール」が左右に並ぶ。
+- A2 案件票のボタンは［確認］で、［編集］は出ない。［確認］で `/cases/{id}/sheet` が開き、案件票の全項目が読める。送信済の案件で `GET /cases/{id}/edit` を開くと直せず、`POST /cases/{id}` も保存されない。
+- A3 案内済みメールのプロパーに、ID・氏名・メールアドレス・送信日・［開く］が出る。他社のエンジニアの行は ID・氏名・アドレスが出ず、イニシャルになる。
+- A4 グループに、SE- の ID・企業名［CH- の ID と担当者名］・メールアドレス・送信日・［開く］が出る。
+- A5 ［開く］で送ったメールの本文が読め、返事のリンクは出ない。ほかの企業の担当者が URL を開くと 404。
+- A6 S社の送信済の画面でも左右に並び、プロパーに自社のエンジニア、グループは「ありません」。
+- A7 返事の記録・結果・書類・提案の依頼の表は、1段目の下で今どおり使える。
 
 ### 境界
-- 同じ企業の担当者2人：どちらかが送れば両方とも消える（企業単位）。
-- 依頼が2件あって1件だけ辞退：辞退していない依頼があれば新規案件。
-- 0件：一覧が空なら今どおり「当てはまる案件はありません。」。
-- 他社の案件の依頼が届く前：行ごと出ない（v0.38.10 のまま）。
+- 送った相手が0件のまま `sent`（追加の宛先だけ送った）：プロパーの表は空で、追加の宛先だけ出る。
+- エンジニアが退会・停止：行は残す（名前の横に状態）。メールアドレスは送ったときの宛先を出せないので今のアドレス（無ければ「—」）。
+- 紹介の依頼を全部辞退した他社の案件は、今どおり送信済の画面にならない（ダッシュボードの表示.md 3章）。
 
 ### 影響
-- 見える範囲は増えない（今出ている行に印を付けるだけ）。**グループ単位の警告なし**。
+- **グループ単位の警告**：受注 SES の画面に、紹介をお願いした**他社の担当者のメールアドレス**が出るようになる（今は名前だけ）。TEZZO の指示どおりだが、他社の情報が見える範囲が増えるので、完了報告で必ず伝える。
+- 送信済の案件を直せなくなる（仮置き）。今まで送ったあとで直していた担当者は、状態の変更だけになる。
 
 ### 作業手順
-1. `CaseBoard::isNew(object $c): bool` を足す（`$c->phase === 'search' && $c->status === 'open' && !$c->ended`）。`fill()` で `$c->is_new` を入れる。
-2. `ses/dashboard.blade.php`：`<tr data-case>` に `is-new` の class、案件のセルの頭に印。「表の見方」に1行。
-3. `park.css`：`.case-board tr.is-new td { background:#f9e6ee; }`（`.on`・`.res-*` は後ろで上書きされる順に置く）、`.case-board .new-mark { … }`。
-4. 画面を PC 幅で開き、緑地・受注の色と並べてスクリーンショットで確かめる。
-
-### テスト（`tests/Feature/V0390FlowTest.php`）
-- 受注 SES の窓口でログイン → 自社の open 案件を作る → `GET /ses` → その行に `is-new` と「新規案件」。同じ企業の一般担当者で開いても同じ。
-- 一般担当者で `sendProper` を通す（または `case_mails` に `ses_id` 付きで1行）→ 窓口の `GET /ses` で印なし。
-- 他社案件：`case_search_staff`（`partner_ses_id`=自社、`sent_at` あり）→ S社の `GET /ses` で印あり。`declined_at` を入れる → 印なし。
-- `status=closed`・`draft` の自社案件 → 印なし。管理者 `GET /admin` → 「新規案件」が出ない。
-
----
-
-## B. 提案メール送信後の行き先
-
-### 今の形
-- 送る流れ：`CaseSearchController::startCompose` → `compose`（プロパー → 担当者の束の順。束は `CaseSearch::batch()`）。
-- 送信：`sendProper`（エンジニアへ＝P）、`sendStaff`（担当者へ＝G。束の一番上＋チェックした同じ条件の担当者）、`skipStaff`（今回は送らない）。
-- 戻り先：`private nextPath($s, $c)`＝「束に未送信の担当者がいれば `/searches/{sid}/compose`（＝次の担当者）、いなければ `/cases/{id}#mails`」。送信後の案件の画面は `openPhase` が `sent` なので「この案件の提案メールは送信済です」。
-- S社（パートナー側）は `buildBatch` が何もしないので、`sendProper` のあとすぐ案件の画面。
-- 古い `CaseMailController::send`（`/cases/{id}/mail/send`）は画面からのリンクが無い（views に参照なし）。今回は触らない。
-
-### 仕様
-- 送った案件の束が残っている間は、今までどおり次の担当者の作成画面へ（「担当者へ」「次の担当者」の段はそのまま）。
-- 束が空になり、かつ この案件が自社にとって送信済（`openPhase === 'sent'`）になったら：
-  1. **次の未送信の案件**＝その人のダッシュボードの案件一覧と同じ範囲・同じ並び（`id` の降順）で、A の「新規案件」の最初の1件（今の案件は除く）があれば `/cases/{次の id}` へ（`openPhase` が `search` なので「エンジニア情報絞込み」が開く）。メッセージ：「（送った内容）。次の新規案件 CA-xxxxxx（案件名）を開きました。」
-  2. 無ければ `/ses#cases`（ダッシュボードの案件一覧）へ。メッセージ：「（送った内容）。新規案件は残っていません。案件一覧を開きました。」
-- 束が空でも、自社がまだ1通も送っていない（全員を飛ばした・全部失敗）ときは、今までどおり `/cases/{id}#mails`。
-- 送れなかった（`'bad'`）の戻り先は今までどおり（`nextPath`）。
-- 対象：受注 SES の担当者（P・G）と S社の担当者（自社のエンジニアへの案内）。Excel の「（受注 SES の）案件一覧」は、どちらの立場でもその人のダッシュボードの案件一覧（`/ses#cases`）とする。
-
-### 受け入れ条件
-- B1 受注 SES の担当者がプロパーへ送り、束が残っていれば次の担当者の作成画面が開く（今どおり）。
-- B2 最後の担当者へ送る（または最後を飛ばす）と、別の新規案件があればその案件の「エンジニア情報絞込み」が開き、メッセージに次の案件の ID と名前が出る。
-- B3 新規案件が残っていなければ `/ses#cases` が開く。
-- B4 S社の担当者が自社のエンジニアへ送ると、同じく次の新規案件（S社から見て）か一覧へ。
-- B5 何も送れずに束が空になったときは、今どおり案件の画面。
-
-### 境界
-- 次の新規案件は「その人から見える」ものだけ（他社の案件は依頼が届いた分。下書きは自社だけ）。
-- 同時に同じ企業の別の担当者が次の案件を送っていた：開いた時点で `sent` なら「送信済」の画面になるだけ（壊れない）。
-- 1案件で P だけ送り、G の束は無い：`sendProper` のあと直接 1 か 2。
-
-### 影響
-- 画面の移り先だけ。**グループ単位の警告なし**。
-
-### 作業手順
-1. `CaseBoard::nextNew($u, int $exceptId): ?object` を足す。`page()` と同じ絞り（下書きは自社だけ、他社は依頼の届いた分、進捗だけ）で `id` の降順に回し、`openPhase` を1件ずつ見て最初の `isNew` を返す（全件の `openPhase` を先に取らない）。
-2. `CaseSearchController` に `private afterSent(Request $r, object $s, object $c, string $msg)` を足す：束あり → compose、`openPhase($u,$c) !== 'sent'` → `/cases/{id}#mails`、`nextNew` あり → `/cases/{next}`、無し → `/ses#cases`。メッセージをつなげて `go()`。
-3. `sendProper`・`sendStaff`・`skipStaff` の**成功時の return** を `afterSent` にする（`'bad'` の return は `nextPath` のまま）。
-4. 送ったあとのお知らせ（`notifySender`）は今どおり。
+1. `CaseController::show`：`$mails` に `e.email`（無ければ users の email）、`$staffReq` に `p.code as partner_code`・`su.staff_code`・`su.email as staff_email` を足す。`$partnerMails`（`PartnerTrack::rows`）にもアドレスを足す。
+2. 部分ビュー `cases/_card_sent_mails.blade.php`（案内済みメール：プロパー・追加の宛先・グループ）。`show.blade.php` の `$sentView` を「左 案件票（要約＋［確認］）／右 `_card_sent_mails`」に組み替え、下に残りのカード。`_card_mails` に見出しを渡せるようにする（`$mailsTitle ?? '案内済メール'`）。
+3. `GET /cases/{id}/sheet`（`CaseController::sheet`、view `cases/sheet.blade.php`）。`role` の組（`Perms::caseView`）。
+4. 編集の止め：`CaseController::edit`・`update` の頭で `CaseSearch::openPhase($u, $c) === 'sent'` を見る。
+5. `GET /case-mails/{id}/sent`（`CaseMailController::sentView`）と `GET /case-referrals/{stid}/sent`（`CaseSearchController::referralView`）。`role:admin,ses` の組。view `cases/sent-mail.blade.php`（共用）。本文の返事のリンクは `preg_replace('#https?://\S+/r/[0-9a-f]{32}/\S+#', '（返事のリンク）', $body)`。
+6. 画面を PC 幅（1366）で開き、左右の並びと表の幅をスクリーンショットで確かめる（受注 SES・S社）。
 
 ### テスト
-- 受注 SES：案件 X・Y（どちらも open・未送信、Y が新しい＝一覧で上）。X で検索 → プロパー1名＋担当者1名を選ぶ → `sendProper` → compose へ（束あり）→ `sendStaff` → `/cases/{Y}` へリダイレクト、flash に Y の ID。
-- 続けて Y で送る → 新規案件なし → `/ses#cases`。
-- 全員を `skipStaff` で飛ばし、プロパーも無し → `/cases/{X}#mails`。
-- S社：依頼の届いた案件で自社のエンジニアへ `sendProper` → 次の新規案件か `/ses#cases`。
+- 受注 SES の窓口：案件に自社エンジニア1名・他社担当者1名へ送った記録（`case_mails`・`case_search_staff`）→ `GET /cases/{id}` に「案件票」「案内済みメール」「プロパー」「グループ」、エンジニアの EG- の ID とアドレス、企業の SE-・担当者の CH- とアドレス、［確認］があり［編集］が無い。一般担当者でも同じ。
+- `GET /cases/{id}/edit` → リダイレクト（`/cases/{id}/sheet`）。`POST /cases/{id}`（title 変更）→ DB の title が変わらない。`POST /cases/{id}/status`（closed）→ 変わる。
+- `GET /case-mails/{id}/sent` → 本文が出て、`/r/` の URL が無い。ほかの企業の担当者 → 404。管理者 → 200。
+- `GET /case-referrals/{stid}/sent` → 本文。送っていない企業 → 404。
+- S社（partner 側の送信済）：`GET /cases/{id}` にプロパー（自社エンジニア）と「グループへのメールはありません。」。
+- 他社のエンジニアの古い `route=group` の行：氏名・EG- の ID が出ず、イニシャル。
 
 ---
 
-## C. 見送りの理由（エンジニア）
+## B. プロパーへの募集メール（案内メールの本文）
 
 ### 今の形
-- メールのリンク：`CaseMail::send()` が本文に `/r/{token}/interested|question|declined` を入れる。`ReplyController::form` → `resources/views/public/reply.blade.php`（返事の選択＋ひとこと。ひとことは任意。「ご確認ください」の項目があると必須）→ `ReplyController::save`。
-  - `save` は `CM::reply()`（`case_mails` の返事を上書き、`case_mail_replies` に履歴を足す）、`declined` なら `case_offers` を `status=declined`・`decline_reason = ひとこと ?: '見送り'`。送った担当者（`case_mails.sent_by`）とエンジニア本人にお知らせ。
-  - 応募済み・見送り済み・募集終了でも、リンクからは見送りが記録できる（`EgOffer::declineWhy` を見ていない）。二重に押すとお知らせも2回出る。
-- 画面の見送り：`/eg/offers/{case}/decline`（`eg/offer-decline.blade.php`）と案件の画面 → 共用の `cases/_eg_decline_form.blade.php`（理由 `EgOffer::DECLINE_REASONS` の選択だけ）→ `CaseController::decline`。`declineWhy` で断り、`case_offers` を条件付きで更新（二重防止）、`CM::reply(..., 'declined', 理由, 'app')`。**送った担当者へのお知らせが無い**（ダッシュボードの表示.md の「見送」のベルと食い違い）。
-- 数え方：ダッシュボードの「見送」は `case_mails.reply === 'declined'` と `case_offers.status === 'declined'`（`CaseBoard::fill`）。応募状況一覧の「見送り」は `ApplyBoard::row` が `cm.reply` で決め、理由は `reply_note`。分析（管理者）は `case_offers.decline_reason` で集計。
+- 雛形：`CaseSearch::properTemplate()`（作成画面のはじめの本文）と `CaseSearch::defaultBody()`（詳細画面の見本）。並び：案件の項目 → ■必須 → ■尚可 → 「■ご確認ください」の節（M019・M011）→ `{必須の確認}`（M020）→ ■あなたに合う点 → `{個別メッセージ}` → 結び。
+- `{合う点}` は `CaseSearch::judge()` の `label`＝`yearsLabel()`：「約 5 年」、経歴だけなら「経歴から（約 5 年）」。
+- 下書き：作成画面で保存した本文は `case_searches.proper_body`（雛形を文字にしたもの）。`renderProper()` は `{必須の確認}` が無ければ `CaseConfirm::withSlot()` で足す。
 
 ### 仕様
-- 見送りの処理を1か所にまとめる：`EgOffer::decline(int $caseId, int $eid, string $reason, ?string $note, string $via, ?int $by): array`（戻り `['ok'=>bool,'msg'=>string]`）。
-  1. `declineWhy`（応募済み・見送り済み・募集終了）で断る。
-  2. 理由は `DECLINE_REASONS` のどれか（必須）。「その他」のときはひとことが必須。ひとことは 500 字まで。
-  3. `case_offers` を `status != declined` の条件付きで `declined`・`decline_reason = 理由`（集計がぶれないよう、選んだ言葉だけ）。0件更新なら「見送り済みです。」で終わる（お知らせを出さない）。`case_offers` が無い（古いデータ）ときは、`case_mails` があれば続ける。
-  4. `CM::reply($caseId, $eid, 'declined', 理由.(ひとこと ? '：'.ひとこと : ''), $via, $by)` → 履歴（`case_mail_replies`）と `reply_note` に残る。応募状況一覧の「見送り理由」にもこれが出る。
-  5. 送った担当者（`case_mails.sent_by`）にお知らせ（今の `ReplyController` と同じ題・同じリンク先。兼任の立場の扱いも同じ）。エンジニア本人の受付のお知らせはリンクのときだけ（画面のときは flash で足りる）。
-  6. audit：`offer-decline`（画面）／`case-mail-reply`（リンク）は今どおりの action 名。
-- 「案件を終える」＝**そのエンジニアにとってのこの案件**を終える（`case_offers` が見送り済み → ［応募］［見送］が押せない、応募状況一覧で「見送り」）。案件そのもの（`cases.status`）は閉じない。
-- リンクの画面（`public/reply.blade.php`）：返事が「見送り」のとき、理由の選択（必須）とひとこと（「その他」は必須）を出す。返事の選択を変えたら、理由の欄の出し入れは `park.js` で（JS が無くてもサーバーで確かめる）。題は今どおり「案件見送り」。応募済み・見送り済み・募集終了なら、見送りの画面を開いた時点で理由（`declineWhy` の文）を出し、フォームを出さない（応募したい・質問の返事は今どおり受け付ける）。
-- `ReplyController::save` の `declined` は `EgOffer::decline(..., 'link', null)` を使う。「ご確認ください」があるときのひとこと必須は今どおり（見送りでも）。
-- 画面の見送り（`_eg_decline_form`）にも「ひとこと（任意。その他のときは必須）」の欄を足し、`CaseController::decline` も `EgOffer::decline(..., 'app', user id)` を使う。
-- 担当者が代わりに記録する見送り（案内済メール・応募状況一覧の［記録］）は今どおり（理由は「要点」に書く。今回は必須にしない）。
+- 本文の並びを変える（案件の項目 ■案件〜■必須 は今どおり）。■必須 の次から：
+  1. `{必須の確認}`（M020：その人がマッチしなかった必須。全部マッチなら行ごと消える）
+  2. 「■ご確認ください（必ずご返信ください）」の節（M019・M011。無ければ消える）
+  3. ■尚可：（尚可の項目）＋次の行に「※今後のために、プロフィールのスキル登録にチェック漏れがないか、確認をお願いします。」（仮置き：エンジニアへの文として入れる。尚可が無い案件は2行とも出さない）
+  4. ■あなたに合う点 → `{個別メッセージ}` → 結び（今どおり）
+- 「あなたに合う点」の年数の書き方：`PHP（約 5 年）` → **`PHP（経歴 5 年以上）`**。
+  - 年数＝今の `months`（スキル表の年数の段 `rank×12` と経歴の月数の大きいほう）を、スキル表の段にそろえて切り下げる：60か月以上→「経歴 5 年以上」、36〜→「経歴 3 年以上」、12〜→「経歴 1 年以上」、1〜11→「経歴 1 年未満」。
+  - 年数が無い（スキル表でチェックだけ）：今どおり年数を付けない（スキル表の文があればそれ）。
+  - 経歴だけでマッチ（`fromProject`）：「経歴 3 年以上・業務経歴から」、月数が無ければ「業務経歴から」（仮置き。スキル表に未チェックとわかるように）。
+  - `yearsLabel()` 1か所を直すので、エンジニア検索の詳細（`search-member.blade.php`）の年数の欄も同じ書き方になる。
+- 同じ並びにするもの：`properTemplate()`、`defaultBody()`、S社が自社のエンジニアへ送る本文（同じ `properTemplate`）。
+- 追加の宛先（`extraBody()`）：今どおり `{合う点}`・`{必須の確認}`・`{個別メッセージ}` を消し、さらに「※今後のために…」の行も消す（スキル表が無いため）。
+- 担当者への紹介のお願い（`staffTemplate()`）は変えない。古い `CaseMail::defaultBody()`／`render()`（画面からのリンクが無い道）も変えない。
+- 送ったときの項目を `case_mails` に残す（C のフォームで、メールと同じ項目を出すため）：
+  - `missing_items`（text、改行つなぎ）：その人の `{必須の確認}` に出した名前（`missingReq($row)` から「エンジニアに確認」と同じ名前を除いたもの）。全部マッチなら空。
+  - `pref_items`（text、改行つなぎ）：その検索の尚可の項目名。
+  - `CaseSearch::sendProper()` が `$items[$eid]` に入れ、`CaseMail::send()` が保存する（無ければ null）。
+- **保存済みの下書き**：`case_searches.proper_body` に保存した本文は文字になっているので、並びは前のまま（年数の書き方は `{合う点}` の差し込みなので新しくなる）。作成画面の本文の下に［雛形に戻す］（`POST /searches/{sid}/compose/draft`、`kind=proper`、`reset=1` で `proper_body`・`proper_subject` を null）を足し、保存済みの下書きがあるときだけ「保存した下書きは前の並びのままです。新しい並びにするには［雛形に戻す］を押してください（直した文は消えます）。」を出す。送ったメール（`case_mails.body`）は変えない。
 
 ### 受け入れ条件
-- C1 メールの「見送る」リンクの画面に、理由の選択（必須）とひとことが出る。理由を選ばずに送ると記録されず、画面に戻ってエラーが出る。「その他」でひとことが空も同じ。
-- C2 理由を選んで送ると、`case_offers.status=declined`・`decline_reason=選んだ理由`、`case_mails.reply=declined`・`reply_note=理由（：ひとこと）`、`case_mail_replies` に1行。送った担当者にお知らせ1件、エンジニアに受付のお知らせ1件。
-- C3 見送ったあと、エンジニアの「案件」で［応募］［見送］が薄くなる（見送り済み）。応募状況一覧で「見送り」、理由と「本人」が出る。
-- C4 応募済み・見送り済み・募集終了の案件でリンクの「見送る」を開くと、理由が出てフォームが出ない。POST しても記録されない。
-- C5 画面の［見送］でも、同じ理由の欄＋ひとこと、送った担当者にお知らせ、履歴が残る（リンクと同じ結果）。
-- C6 ダッシュボードの「見送」の数え方は変わらない（1人1件。同じ人の二重の見送りで増えない）。
+- B1 プロパーの作成画面のはじめの本文が、■必須 → 必須の確認 → ご確認ください → ■尚可（＋※の行）→ ■あなたに合う点 の順。
+- B2 送ったメール（`case_mails.body`）で、マッチしなかった必須がある人は「以下の項目も必須になっています。」の節が「■ご確認ください」より前、■尚可 より前。
+- B3 あなたに合う点が「PHP（経歴 5 年以上）」の形。「約」が出ない。
+- B4 必須が全部マッチした人には必須の確認の節が出ない。確認項目の無い案件には「■ご確認ください」が出ない。尚可の無い案件には ■尚可 と※の行が出ない（空行が3行以上続かない）。
+- B5 追加の宛先あての本文に、合う点・必須の確認・※の行が無い。
+- B6 `case_mails.missing_items`・`pref_items` に、送ったときの項目が入る。
+- B7 保存済みの下書きがある作成画面に案内と［雛形に戻す］が出て、押すと新しい並びの雛形になる。
 
 ### 境界
-- 二重の送信（ボタン2回・リンクと画面の両方）：2回目は「見送り済みです。」、お知らせ・履歴は増えない。
-- 停止中・退会済みのエンジニアのリンク：今どおり「ご返事を受け付けられません」。
-- 他社のエンジニア（G）のリンク：お知らせの宛先は、案内を送った S社の担当者（今どおり）。名前は今どおり「グループのエンジニア」。
-- 見送りのあと応募したくなった：今どおり［問合］で担当者へ（担当者が返事の記録で戻せる）。
-
-### 影響
-- 送った担当者（受注 SES か S社）へのお知らせが、画面の見送りでも出るようになる。宛先は案内を送った本人だけで、他社に見える情報は増えない。**グループ単位の警告なし**。
-- `decline_reason` に入るのは選んだ言葉だけになる（リンクからの自由文が入らなくなる）。管理者の分析の集計がそろう。前に入った自由文は書き換えない。
+- 「MySQL または PostgreSQL」（M017）の項目：年数はマッチした中で長いほう（今どおり）を切り下げる。
+- 他社のエンジニアあて（受信が使えないとき）の「下の返事のリンクの『ひとこと』で」の文は、C のフォームに合わせて「下の返事のリンクから」に直す。
 
 ### 作業手順
-1. `EgOffer::decline()` と `EgOffer::MAX_NOTE = 500` を足す（上の 1〜6）。送った担当者へのお知らせは `ReplyController` の処理を移す。
-2. `ReplyController::form`：`answer=declined` で `declineWhy` を見て、ダメなら `public.message` でその文。`save`：`declined` は `EgOffer::decline`、失敗は `redirect("/r/{token}/declined")->withInput()->withErrors()`。
-3. `public/reply.blade.php`：理由の選択とひとことの欄（`declined` のとき）。`park.js` で返事の選択に合わせて出し入れ。
-4. `_eg_decline_form.blade.php`：ひとことの欄。`CaseController::decline` を `EgOffer::decline` に。
-5. マニュアル：`engineer.md`（4章の返事・「案件」の［見送］）、`engineer-steps.md`（リンクの返事・［見送］）。
+1. `CaseSearch::yearsLabel()` を上の書き方に。
+2. `properTemplate()`・`defaultBody()` の並び替えと※の行。`extraBody()` で※の行を消す。`confirmBlock()` の `$byLink` の文。
+3. `sendProper()` と `CaseMail::send()`：`missing_items`・`pref_items`。
+4. `CaseSearchController::saveDraft` の `reset`、`search-compose.blade.php` の案内とボタン。
+5. 既存テストで本文の並び・「約 N 年」を見ているものを直す（`grep '約 '` `tests/Feature`）。
 
 ### テスト
-- `GET /r/{token}/declined` → 理由の select が出る。`POST /r/{token}`（answer=declined、reason なし）→ 302 で戻る、`case_offers.status` は変わらない。
-- reason=金額が合わない → DB（C2 の各列）、`notifications` に送った担当者あて1件・本人あて1件、`case_mail_replies` 1行。もう一度 POST → 増えない。
-- reason=その他・note 空 → エラー。note あり → `reply_note` が「その他：…」。
-- 応募（`applications`）がある組で `POST declined` → 記録されない。案件を `closed` にして同じ。
-- エンジニアでログイン → `POST /cases/{id}/decline`（reason・note）→ 送った担当者にお知らせ1件、`reply_note` に note。`GET /ses` の「見送」が1のまま（二重で増えない）。
+- エンジニア A（必須2つのうち PHP をスキル表で「5年以上」、Spring Boot なし）・案件（必須 PHP・Spring Boot、尚可 Docker、確認項目1つ）：`sendProper` → `case_mails.body` の中の位置で「以下の項目も必須」<「■ご確認ください」<「■尚可」<「※今後のために」<「■あなたに合う点」。「PHP（経歴 5 年以上）」があり「約」が無い。`missing_items` に Spring Boot、`pref_items` に Docker。
+- 全部マッチの人・確認項目なし・尚可なしの案件 → それぞれの節が無い。
+- 追加の宛先あての本文に「※今後のために」が無い。
+- `proper_body` を入れた検索 → `GET /searches/{sid}/compose` に案内、`POST compose/draft reset=1` → `proper_body` が null。
 
 ---
 
-## D. 返信内容の精査（応募したい → 提案メールの前に3段階）
+## C. 「応募したい」のフォーム（全面作り直し）
 
 ### 今の形
-- 「応募したい」の入り方は3つ：メールのリンク（`ReplyController`、`case_mails.reply=interested`。応募は作らない）／担当者の記録（`CaseMailController::reply`）／エンジニアの画面の応募（`CaseController::apply` → `Workflow::apply` で `applications.status=applied` を作る）。
-- 担当者の画面：
-  - 応募状況一覧の詳細 `ses/application.blade.php`（`ApplyBoard::pair`／`row`）。状態 `request`（応募依頼）で、受注 SES（`can_act=source`）は［提案メールを作る］［PVに問い合わせる］、S社（`can_act=partner`）は［受注 SES に提案を頼む］（`CaseMailController::handoff` → `PartnerTrack::handoff`）。状態 `drafting`（応募・下書き・提案の依頼あり）は［応募を開く］［下書きを開く］。
-  - 応募の画面 `pipeline/application.blade.php` の「応募を確定させる」（下書きが無ければ `/case-mails/{id}/provider-draft`）。
-  - 案件の画面 `cases/_card_mails.blade.php`：自社の人で返事が「応募する」なら［応募する］（`/case-mails/{id}/submitted` → `Workflow::apply`＋`submitted`。PARK の下書きを通さずに出した記録）。提案の依頼の表で［プロバイダーへの返信を作る］。
-- 下書き：`ProviderMailController::fromCaseMail` → `ProviderReply::draftFromCaseMail`（意向は `intentOf($cm)`＝返事から）。受信メールからの下書き `fromInbound` もある。送信は `ProviderMailController::send`。
-- 「エンジニアに確認」（M019）は `cases.confirm_items`、送ったときの項目は `case_mails.confirm_items`（返事のひとことが必須）。必須のチェック漏れ（M020）は `CaseMail::render` の `{必須の確認}`（`score['noCheck']`／`missing`）。マッチしなかった点は `case_offers.missing`。
-- `CaseMail::send` は案件×エンジニアで `case_mails` を1行しか作らない（2通目は送らない）→ 精査の記録は `case_mails` の行に持てる。
+- メールのリンク `GET /r/{token}/interested` → `public/reply.blade.php`：返事の選択とひとことだけ（確認項目があればひとこと必須）。`ReplyController::save` → `CM::reply()`（`reply=interested`・`reply_note`）。応募（`applications`）は作らない。
+- エンジニアの画面の応募（`cases/_eg_apply_form.blade.php`：開始・金額・働き方の3つのチェックと「気になること」）→ `CaseController::apply` → `Workflow::apply`＋`CM::reply('interested')`。
 
 ### 仕様
-- 新しい状態は作らない（応募状況一覧の状態は今の5つのまま）。`case_mails` に精査の記録の列を足す（migrate）：
-  - `check_required_at`・`check_question_at`・`check_other_at`（datetime、null 可）
-  - `check_by`（users.id、null 可。最後に確かめた人）
-  - `check_note`（text、null 可。担当者のメモ。その企業の中だけで見せる）
-- 3段階（この順。前の段が済まないと次は押せない）。どの段も、担当者が中身を見て［確かめた］を押す（自動では済にしない）：
-  1. **必須チェック**：案件の必須項目、その人がマッチしなかった必須（`case_offers.missing` の「必須 …」）、「エンジニアに確認」の項目（`case_mails.confirm_items`）と本人のひとこと（`reply_note`）を並べる。「本人の答えとスキル表で、必須を満たすことを確かめた」。
-  2. **問合せチェック**：問合せ履歴（`case_mail_replies` の question、PV への問い合わせ、やり取りの件数。今の「問合せ履歴」と同じ材料）を並べる。PV への問い合わせの下書きが残っていれば注意の1行。「エンジニア・プロバイダーへの問い合わせが片付いた（無ければ無し）ことを確かめた」。
-  3. **その他条件チェック**：開始（案件の開始日・本人の動ける日）、金額（受注 SES は案件の金額と本人の下限、S社は伝えた単価の文 `price_text`）、場所・働き方、応募の画面からの応募なら `start_ok`・`price_ok`・`style_ok`・「気になること」。「開始・金額・働き方などの条件が合うことを確かめた」。
-- 3段とも済んだら、精査済みの印「精査済（日時・確かめた人の名前）」を出し、次のボタンを押せるようにする。
-- 止めるところ（サーバーでも確かめる。文：「先に返信内容の精査（必須・問合せ・その他条件）を済ませてください。」と精査の欄へのリンク）：
-  - 受注 SES：`fromCaseMail`（`intent` が `question` でないとき＝提案メール）、`/case-mails/{id}/submitted`（案内済メールの［応募する］）、プロバイダーへの返信の送信 `ProviderMailController::send`（意向が `interested` で `case_mail_id` があるとき。受信メールから作った下書きの抜け道をふさぐ）。
-  - S社：［受注 SES に提案を頼む］（`handoff`）。→ 受注 SES がその人の［プロバイダーへの返信を作る］を押すときは、S社の精査が済んでいる（推奨。確認事項 1）。
-  - ［PVに問い合わせる］・返事の記録・やり取りは止めない。
-- 精査の欄を出す画面：
-  - 応募状況一覧の詳細（`ses/application.blade.php`）：状態 `request`・`drafting`（まだプロバイダーへ出していない）で、`can_act` が `source` か `partner` の人に操作つき。管理者は読むだけ（済の段と日時）。
-  - 応募の画面（`pipeline/application.blade.php`）の「応募を確定させる」の上：自社の担当者（受注 SES）に操作つき。エンジニアには出さない。
-  - 案件の画面の案内済メール：精査が済んでいない「応募する」の行は、［応募する］の代わりに［返信を精査する］（応募状況一覧の詳細へのリンク `ApplyBoard::detailUrl`）。提案の依頼の表には「精査済（S社）」だけ出す（メモは出さない）。
-- やり直し：精査の欄に［精査をやり直す］（3段とメモを空に）。本人の返事が「応募したい」以外に変わったら（`CM::reply` で `reply !== 'interested'`）、3段を空に戻す（新しい答えで確かめ直す）。
-- 記録：段ごとに audit（action `reply-check`、`#case_mail_id 段`）。精査の操作で、ほかの人へのお知らせ・メールは出さない。
-- 新しい route：`POST /case-mails/{id}/check`（`step` = required|question|other|reset、`note`）。`role:admin,ses` の組に置き、中で権限を見る（管理者は 403）。
-- 新しい service：`App\Services\ReplyCheck`（`STEPS`、`done($cm)`、`next($cm)`、`canCheck($u, $cm)`＝受注 SES の自社のエンジニアの分（`CM::canSend` かつ所属が自社。パートナー経由の行は除く）か、`PartnerTrack::canTrack`、`record($u, $cm, $step, $note)`、`reset(...)`）。
-- 部分ビュー：`resources/views/cases/_reply_check.blade.php`（3つの画面で共用）。
+- 「応募したい」のフォームを、募集メール（B）と同じ組み立てで作り直す。上から：
+  0. 案件の要約：`id_title(案件ID, 案件名)`、単価（本人に届いた `price_text`。無ければ `CaseMail::NO_PRICE`）、開始、場所・働き方、必須の一覧、あなたに合う点（B と同じ書き方）。
+  1. **必須項目の確認**：送ったときの `missing_items` の項目ごとに「理由」の入力欄（**必須**、300字まで）。例の文：「経験はあるがスキル表のチェック漏れ（追加しました）」「経験が浅い（半年ほど）」など。全部マッチしていたら「必須の項目は、すべてマッチしています。」だけで欄は出さない。
+  2. **エンジニアへの確認事項**：送ったときの `case_mails.confirm_items` の行ごとに「回答」の入力欄（**必須**、500字まで）。M019 の印つきの行は `CaseConfirm::textLines()` の文を見出しにして項目ごとに。無ければこの段を出さない。
+  3. **尚可項目**：`pref_items` の一覧（本人がマッチした項目に印）と「アピールポイント」の自由記述（任意、2000字まで）。尚可が無ければ一覧は出さず、アピールの欄だけ出す。
+  4. **その他**：条件の3つのチェック（開始・金額・働き方。今の画面の応募と同じ）と「プロバイダーへのメッセージなど」の自由記述（任意、2000字まで。チェックが1つでも外れていたら必須＝今の画面の応募と同じ決まり）。
+- 項目の出どころ：`case_mails` の `missing_items`・`pref_items`（B で保存）。null（v0.40.0 より前に送った案内・画面だけの応募）は、今の案件と本人のスキルで計算する（`Matcher::score($c,$e)['noCheck']` から確認項目と同じ名前を除いたもの、`skill_items($c->preferred_skills)`＋`CaseExp::split($c->preferred_exp)`）。
+- 同じフォームを2か所で使う（部分ビュー `cases/_apply_answers.blade.php`）：
+  - メールのリンク（`public/reply.blade.php`）：返事が「応募したい」のときだけ 1〜4 を出す（返事の選択を変えたら `park.js` で出し入れ。JS が無くてもサーバーで確かめる）。「質問あり」「見送り」は今どおり（見送りの理由は v0.39.0 のまま、確認項目があればひとこと必須も今どおり）。
+  - エンジニアの画面の応募（`_eg_apply_form.blade.php`。案件の画面と「案件」の応募の画面）：今の3つのチェック＋気になることを、このフォームに置き換える（仮置き。2か所で答えがそろうように）。
+- 保存（新しい表 `apply_answers`。1回答えるごとに1行足す＝上書きしない）：
+  - 列：`id`、`case_id`、`engineer_id`、`case_mail_id`（null 可）、`application_id`（null 可）、`ses_id`（答えたときのエンジニアの所属。null 可）、`via`（`link`／`app`）、`answers`（text、JSON）、`created_at`、`updated_at`。索引：(`case_id`,`engineer_id`)。
+  - `answers` の形：`{"required":[{"name":"Spring Boot","reason":"…"}],"confirm":[{"item":"［必須］AIエンジニア","answer":"…"}],"pref":["Docker"],"appeal":"…","message":"…","cond":{"start_ok":true,"price_ok":true,"style_ok":false}}`。
+  - `case_mails.reply_note` には、今の画面・お知らせがそのまま使えるよう、短いまとめを入れる（`ApplyAnswers::summary()`：「必須 Spring Boot：理由」「確認 AIエンジニア：回答」「アピール：…」「その他：…」を改行でつなぐ。2000字まで）。`CM::reply($case, $eg, 'interested', まとめ, via, by)`。
+  - 画面の応募は今どおり `Workflow::apply`（`start_ok`・`price_ok`・`style_ok`、`condition_note`＝その他の文）。`apply_answers.application_id` に応募の id。
+  - 答え直し（2回目の「応募したい」）：新しい行を足し、`reply_note` も新しいまとめ。精査（v0.39.0）を始めていたら `ReplyCheck::clearFor()` で空に戻す（新しい答えで確かめ直す）。
+- お知らせ：今どおり（送った担当者に「…さんから返事：応募したい」、本人に受付）。お知らせの本文はまとめ。メールは増やさない。
+- 新しい service：`App\Services\ApplyAnswers`（`material($c, $e, ?$cm)`＝0〜4に出す項目、`validate(array $in, array $mat): array`（エラー）、`save(...)`、`latest(int $case, int $eg, ?int $sesId)`、`summary(array $answers)`）。
 
 ### 受け入れ条件
-- D1 エンジニアが「応募したい」と返した組で、受注 SES の担当者が応募状況一覧の詳細を開くと、精査の3段（必須・問合せ・その他条件）が出る。1段目だけが押せる。
-- D2 3段を順に押すと「精査済」が出て、［提案メールを作る］が押せる。それまでは押せず、POST してもエラーで下書きが作られない（`provider_mails` が増えない）。
-- D3 エンジニアが画面から応募した組（`applications.status=applied`）でも、応募の画面の「応募を確定させる」の前に同じ3段が出て、済むまで下書きが作れない。
-- D4 案内済メールの［応募する］は、精査が済むまで［返信を精査する］になり、`/case-mails/{id}/submitted` を POST してもエラー。
-- D5 精査が済んでいない組の「応募したい」の下書き（受信メールから作ったものを含む）は、送信がエラーになる。［PVに問い合わせる］の下書きは作れて送れる。
-- D6 S社の担当者は、自社のエンジニアの組で3段を済ませるまで［受注 SES に提案を頼む］が押せない。受注 SES の提案の依頼の表に「精査済（S社）」が出る（メモは出ない）。
-- D7 本人の返事が「質問あり」「見送り」に変わると、精査は空に戻る。
-- D8 管理者は精査の状態を見られるが押せない（POST は 403）。エンジニアの画面には精査の欄が出ない。ほかの企業の担当者は POST が 403。
-- D9 自動では進まない：精査を済ませても、下書き・応募は担当者が押すまで作られない。
+- C1 `GET /r/{token}/interested` に、案件の要約・必須項目の確認（マッチしなかった項目ごとの理由の欄）・エンジニアへの確認事項（項目ごとの回答の欄）・尚可（一覧とアピールの欄）・その他（3つのチェックとメッセージの欄）が、この順に出る。
+- C2 理由・回答のどれか1つでも空なら記録されず、同じ画面に戻ってその欄にエラーが出る（入れた文は残る）。条件のチェックが外れていてその他が空も同じ。
+- C3 全部入れて送ると、`apply_answers` に1行（JSON に全部の答え）、`case_mails.reply=interested`・`reply_note`＝まとめ、`case_mail_replies` に1行、送った担当者と本人にお知らせ1件ずつ。
+- C4 エンジニアの画面の応募でも同じフォームが出て、送ると `applications` と `apply_answers`（`application_id` あり）ができる。
+- C5 必須が全部マッチ・確認項目なし・尚可なしの案内では、その段の欄が出ず、アピールとその他だけで送れる。
+- C6 v0.40.0 より前に送った案内（`missing_items` が null）でも、今の案件と本人のスキルから項目が出て送れる。
+- C7 「質問あり」「見送り」の返事は今どおり。
 
 ### 境界
-- 返事が `interested` でない組（質問・見送り・返事なし）：精査の欄は出ない。POST は「応募したいの返事が来てから精査できます。」。
-- 段を飛ばして POST（2段目から）：「前の段を先に確かめてください。」。済の段をもう一度：何もしない（日時を変えない）。
-- 募集を終えた案件：精査はできる（記録として）が、下書き・応募は今どおり止まる。
-- 公開版にすでにある「応募したい」の下書き（未送信）：v0.39.0 から、送る前に精査が要る（送信がエラーになる）。送信済みのものには影響なし。
-- 同時に2人が押す：条件付き更新（`whereNull(列)`）で1回だけ記録。
+- 停止中・退会済み：今どおり「ご返事を受け付けられません」。
+- 応募済み（`applications` あり）でリンクの「応募したい」を開いた：「応募済みです。」の文だけを出し、フォームを出さない（仮置き。画面の応募の `applyWhy` と同じ）。見送り済み・募集終了は、今どおりの注意の文を出したうえでフォームを出す（担当者に届く。今のリンクの動きを変えない）。
+- 他社のエンジニア（G・`route=group`）のリンク：答えは今どおり、案内を送った担当者だけに届く。フォームの中で本人を呼ぶときはイニシャル。
+- 二重に押す：2行目が足されるだけ（同じ内容なら `case_mail_replies` は今どおり増えない）。
+- 長すぎる入力：字数を超えたらエラー（切り詰めて保存しない）。
 
 ### 影響
-- S社の［受注 SES に提案を頼む］の前に精査が要るようになる＝**他社（S社）の担当者の操作が変わる**。**グループ単位の警告**：参加中の全企業の担当者に効く。受注 SES 側の提案の依頼の表に「精査済（S社）」の印が出る（S社のメモ・名前以外の中身は出ない）。完了報告でも TEZZO に伝える。
-- 公開版の未送信の「応募したい」の下書きが、精査が済むまで送れなくなる（件数は反映前に Leo が数える）。
+- 「応募したい」の返事が、今までより手間のかかるフォームになる（エンジニアの全員に効く）。
+- 既存の返事・応募のデータは書き換えない。`apply_answers` が無い組は、今どおり `reply_note` を出す。
+- **グループ単位の警告なし**（答えは、そのエンジニアを扱う企業の中だけで見せる。下の D）。
 
 ### 作業手順
-1. migrate：`database/migrations/2026_12_06_000001_add_reply_checks_to_case_mails.php`（5列。down で消す）。
-2. `App\Services\ReplyCheck` を作る（上の関数）。`CM::reply()` の中で、`reply !== 'interested'` なら3段・メモ・`check_by` を空にする。
-3. `CaseMailController::check`（route 追加）。戻り先は `applyBack` と同じ考え（`back=apply` なら詳細、`back=app` なら `/applications/{id}`）。
-4. 止める：`ProviderMailController::fromCaseMail`（intent≠question）・`send`（interested かつ case_mail_id あり）、`CaseMailController::submitted`・`handoff`（`PartnerTrack::handoff` の前）。
-5. 画面：`_reply_check.blade.php`、`ses/application.blade.php`（request・drafting）、`pipeline/application.blade.php`（「応募を確定させる」の上。ボタンは精査済みまで出さず、代わりに案内の1行）、`_card_mails.blade.php`（［返信を精査する］と「精査済（S社）」）。`ApplyBoard::row` で `cm` に精査の列を読み込む（`fill()` の get の列に足す）。
-6. マニュアル：`ses.md`（6. 選考の状況に「返信内容の精査」、5. 案件の案内済メール・提案の依頼）、`ses-steps.md`（応募依頼の人の手順）、`admin.md`（読むだけで見られること）。
+1. migrate `database/migrations/2026_12_07_000001_apply_answers.php`：表 `apply_answers` を作り、`case_mails` に `missing_items`・`pref_items`（text、null 可）。down で表と2列を消す。
+2. `App\Services\ApplyAnswers`。
+3. `cases/_apply_answers.blade.php`、`public/reply.blade.php`、`cases/_eg_apply_form.blade.php`、`park.js`（返事の選択で出し入れ）。
+4. `ReplyController::form`（`interested` で `material` を渡す。応募済みなら文）・`save`（`interested` は `validate` → `save` → `CM::reply` → お知らせ）。`CaseController::apply`（エンジニアは `validate`。SES の代理は今どおり）。
+5. `ReplyCheck::material()`：必須の段に `apply_answers` の理由と回答、その他の段に `cond` とメッセージを出す（無ければ今どおり `reply_note`）。`_reply_check.blade.php` を合わせる。
+6. プロバイダーへの返信の下書きの画面（`provider-mails/{id}`）に、参考として「エンジニアの応募内容」（アピール・メッセージ）を出す（受注 SES の自社のエンジニアの分だけ。下書きの本文には自動で入れない。仮置き）。
 
 ### テスト
-- 受注 SES の自社エンジニアの組（`reply=interested`）：`POST /case-mails/{id}/provider-draft` → エラー、`provider_mails` 0件。`POST check step=question` → エラー（順番）。required → question → other の順に POST → 3列に日時。`provider-draft` → 下書き1件。
-- `POST /case-mails/{id}/submitted`：精査前はエラー・`applications` 0件、後は1件。
-- エンジニアの画面の応募 → `GET /applications/{id}` に精査の欄、精査前の `provider-draft` はエラー。
-- 受信メールから作った interested の下書き（`provider_mails` に直接1行）→ `POST /provider-mails/{id}/send` がエラー（精査後は通る。送信は `N::canSend` が false の環境でも判定まで確かめる）。
-- `intent=question` の下書きは精査なしで作れる。
-- S社：自社エンジニアの partner の組で `POST /case-mails/{id}/handoff` → エラー、精査後は `handoff_at` が入る。受注 SES の `GET /cases/{id}` に「精査済（S社）」、`check_note` の文は出ない。
-- `CM::reply(..., 'question')` → 3列が null。
-- 管理者 `POST check` → 403。ほかの企業の担当者 → 403。エンジニアの `GET /applications/{id}` に「精査」が出ない。
+- 案内（`missing_items`＝Spring Boot、`confirm_items`＝1行、`pref_items`＝Docker）→ `GET /r/{token}/interested` に4つの段と欄。`POST /r/{token}`（answer=interested、理由なし）→ 302 で戻る、`apply_answers` 0件、`reply` は none のまま。
+- 全部入れて POST → `apply_answers` 1件（JSON の中身）、`reply_note` に「必須 Spring Boot：」、`notifications` 2件。
+- 条件のチェックを1つ外し、その他が空 → エラー。
+- `missing_items`・`confirm_items`・`pref_items` が空の案内 → 欄が出ず、空のまま POST して通る。
+- `missing_items` が null の古い案内 → 今のスキルから項目が出る。
+- 応募のある組で `GET /r/{token}/interested` → 「応募済み」の文、フォームなし。
+- エンジニアでログイン → `POST /cases/{id}/apply`（答えつき）→ `applications` 1件、`apply_answers.application_id` が入る。理由が空 → 応募されない。
+- 精査を1段済ませた組で答え直す → `check_required_at` が null。
+
+---
+
+## D. 選考・応募の画面（エンジニア応募状況一覧）
+
+### 今の形
+- `ses/applications.blade.php` → `partials/apply-sheet.blade.php`（SES と管理者で共用）。案件の行の下に、エンジニアの行：ID／氏名（自社ならプロフィールへのリンク）／状態の文字（詳細 `ses/application` へのリンク）／問合せ履歴。`ApplyBoard::fill()`・`row()`。
+- 一覧に出るのは、自社（見ている人の企業）のエンジニアだけ（他社のエンジニアは SQL で外している）。
+
+### 仕様
+- 案件の行は今どおり。
+- エンジニアの行（SES の表だけ）を、次の列にする：
+  - **ID**（`<x-code :v="eg_code">`）／**氏名**
+  - **応募内容**：C のフォームの答え（`ApplyAnswers::latest($case, $eg, 見ている企業)`）を短く並べる（「必須 Spring Boot：…」「確認 …：…」「アピール：…」「その他：…」。1つ 60 字で切り、全文は `title` と詳細画面）。答えが無い組（古い返事・質問・見送り）は、今の返事の言葉＋要点（`reply_note`）。頭に状態の文字（今の `LABELS`。詳細画面へのリンクのまま）、問合せ履歴があれば「問合せ履歴」のリンクも、このセルに残す。
+  - **［開く］**：エンジニアのプロフィール（`/engineers/{id}`）。今は自社にいないエンジニア（`own=false`）は押せない（「—」）。ボタンは通常の色（`ghost`）。
+  - **［応募書類作成］**：詳細画面の精査の欄（`ApplyBoard::detailUrl(...)#reply-check`）へ。**このボタンだけ赤紫（登録系 `.btn.reg`＝`#b0285f`）**。出すのは、状態が「応募依頼」「応募作成」で、操作できる立場（`can_act` が `source` か `partner`）のときだけ。ほかは空。
+- 列の割り当て（12列の `colgroup` は変えない）：空き（案件の ID の下）／ID／氏名／応募内容（4列ぶん）／［開く］（1列）／［応募書類作成］（4列ぶん）。
+- 詳細画面（`ses/application.blade.php`）の「エンジニア」の下に「応募内容」のカードを足し、答えの全文を出す（同じ企業の中だけ）。
+- 管理者の表（`$asAdmin`）は変えない（仮置き）。管理者の詳細画面には「応募内容」を読むだけで出す。
+- 答えを見せる範囲：`apply_answers.ses_id` が見ている企業と同じ行だけ（移った人の、前の企業での答えは出さない）。受注 SES には、他社のエンジニア（G）の答えは出さない（今どおり、S社が［受注 SES に提案を頼む］のひとことで伝える。仮置き）。
+
+### 受け入れ条件
+- D1 SES の窓口・一般担当者の「エンジニア応募状況一覧」で、エンジニアの行が ID／氏名／応募内容／［開く］／［応募書類作成］になる。案件の行は変わらない。
+- D2 応募内容に、C のフォームで答えた中身が出る。答えが無い組は返事と要点が出る。
+- D3 ［開く］でそのエンジニアのプロフィールが開く。
+- D4 ［応募書類作成］は赤紫（`btn reg`）で、応募依頼・応募作成の行だけに出て、詳細画面の精査の欄が開く。見送り・応募・問合せの行には出ない。ほかのボタンは赤紫でない。
+- D5 状態の文字から詳細画面へ、「問合せ履歴」から履歴へ、今どおり行ける。
+- D6 管理者の一覧は変わらない。管理者の詳細に応募内容が読める（操作は出ない）。
+
+### 境界
+- 移ったエンジニア（`own=false`）：［開く］は押せない。前の企業での答えは出ない。
+- 答えが長い：一覧は切って出し、全文は詳細。
+- 0件：今どおり「貴社のエンジニアの返事・応募がある案件は、まだありません。」。
+
+### 影響
+- 見える範囲は増えない（自社のエンジニアの答えを自社に出すだけ）。**グループ単位の警告なし**。
+
+### 作業手順
+1. `ApplyBoard::fill()` で `apply_answers` を案件×エンジニアの新しい1件ずつ読み（`ses_id` で絞る。管理者の全社は全部）、`row()` の戻りに `answers` を足す。
+2. `partials/apply-sheet.blade.php` の SES の行を組み替える。応募内容の短いまとめは `ApplyAnswers::short()`。
+3. `ses/application.blade.php` に「応募内容」のカード（部分ビュー `cases/_apply_answers_view.blade.php`。精査の欄・下書きの画面でも使う）。
+4. `park.css`：応募内容のセルの折り返し・`.btn.reg` が表の中で潰れない幅。
+5. 画面を PC 幅で開き、赤紫のボタンが1種類だけであることをスクリーンショットで確かめる。
+
+### テスト
+- 受注 SES：自社エンジニアの「応募したい」（`apply_answers` あり）・「質問あり」・「見送り」の3組 → `GET /ses/applications`：応募したいの行に答えの文と［応募書類作成］（`btn reg`、`#reply-check` へのリンク）、質問・見送りの行に［応募書類作成］が無い。各行に `/engineers/{id}` の［開く］。
+- `apply_answers.ses_id` がほかの企業の行 → 答えが出ない。
+- 一般担当者でも同じ。管理者 `GET /admin/applications` → 列が変わらない。
+- `GET /ses/applications/{case}/{eg}` に「応募内容」の全文。
 
 ---
 
 ## 全体の作業手順（実装の順）
 
-1. 版：`config/park.php` を 0.39.0。版の文字を見ているテスト（`0.38.10` を含む `tests/Feature` のファイル）を 0.39.0 に。
-2. A → B（B は A の `isNew` を使う）→ C → D の順に実装し、それぞれのテストを `tests/Feature/V0390FlowTest.php`（大きければ `V0390ReplyCheckTest.php` を分ける）に足す。
-3. `php artisan test`（GENESIS は `.env` が無いので、使い捨ての `APP_KEY` で `vendor/bin/phpunit tests/Feature`）。前からの V0190IntroEdgeTest 1件の失敗は無関係。
-4. マニュアル（`resources/manuals/` の ses・ses-steps・engineer・engineer-steps・admin）を直す。README の版と変更点。
-5. 画面の確認：架空データで PC 幅（1366）。A の色（緑地・受注の色と並べる）、C のリンクの画面、D の3段の欄。スクリーンショット。
+1. 版：`config/park.php` を 0.40.0。版の文字を見ているテスト（`0.39.0` を含む `tests/Feature`）を直す。
+2. migrate（C の1件）→ B（本文と `missing_items`・`pref_items`）→ C（フォームと保存）→ D（一覧）→ A（送信済の画面）の順に実装。テストは `tests/Feature/V0400Test.php`（大きければ A と C を分ける）。
+3. 既存テストのうち、リンクの「応募したい」をひとことだけで送っているもの・画面の応募を3つのチェックだけで送っているもの・送信済の案件を編集しているもの・本文の並び／「約 N 年」を見ているものを、新しい仕様に合わせて直す（仕様を変えた分だけ。テストを消さない）。
+4. `php artisan test`（GENESIS は `.env` が無いので、使い捨ての `APP_KEY` で `vendor/bin/phpunit tests/Feature`）。前からの V0190IntroEdgeTest 1件の失敗は無関係。
+5. マニュアル（`resources/manuals/`）：
+   - `ses.md`・`ses-steps.md`：送信済の画面（案件票と案内済みメールが左右、［確認］、送ったら直せない、［開く］）、作成画面の［雛形に戻す］、選考の一覧の新しい列と［応募書類作成］、応募内容の見方。
+   - `engineer.md`・`engineer-steps.md`：案内メールの並び、「応募したい」のフォームの4つの段（理由・回答は必須）、画面の応募も同じ。
+   - `admin.md`：詳細画面で応募内容を読める。
+   - README の版と変更点。
+6. 画面の確認：架空データで PC 幅（1366）。A の左右の並び（受注 SES・S社）、C のリンクのフォーム（項目あり／なし）、D の一覧の赤紫のボタン。スクリーンショット。
 
 ## Leo がやること（実装のあと）
 
-- `01_Rules/ダッシュボードの表示.md` に A（新規案件の地と印の色、出す条件）と B（送信後の行き先）を書き、ルールの記録に D005 を足す。
+- `01_Rules/マッチングのルール.md`：案内メールの並び（必須の確認 → 確認事項 → 尚可）、合う点の年数の書き方（経歴 N 年以上）、「応募したい」のときにマッチしなかった必須の項目ごとに理由・確認事項ごとに回答を必須にすること、を新しい番号（M021）で足す。M020 の詳細の「返事は必須にしない」（コードの注記）とのつながりも書く。
+- `01_Rules/ダッシュボードの表示.md` 3章：送信済の画面の組み立て（左右・［確認］・送ったら直せない）を足し、ルールの記録に D006。
 - マニュアルの写し（`04_Manuals`）と README の写し。
-- commit・push・公開版への反映（常時了承の範囲。migrate 1件あり）。反映の前に、公開版の未送信の「応募したい」の下書きの件数を読むだけで数え、完了報告に書く。
-- 完了報告に、D のグループ単位の警告（S社の［受注 SES に提案を頼む］の前に精査が要る）を書く。
+- commit・push・公開版への反映（常時了承の範囲。migrate 1件あり）。
+- 完了報告に、A のグループ単位の警告（他社の担当者のメールアドレスが、紹介をお願いした企業に見える）と、送信済の案件を直せなくなったこと、保存済みの下書きは前の並びのままであること、を書く。
 
 ## 戻し方
 
-- コードを戻すだけ（`git revert <commit>` して反映）。精査の5列は残す（null 可で害なし）。列も消すなら、`php artisan migrate:rollback --step=1` を先に流してすぐコードを戻す（その間は 500 になる。記録した精査は消える）。
+- コードを戻すだけ（`git revert <commit>` して反映）。新しい表と2列は残してよい（null 可・ほかから参照しないので害なし）。消すなら `php artisan migrate:rollback --step=1` を先に流してすぐコードを戻す（その間は 500 になる。答えの記録は消える）。
 
 ---
 
-## 確認事項（TEZZO に聞く点）
+## 仮置きの一覧
 
-**1** G（他社のエンジニア）の精査は誰がするか
-- 背景：Excel は「担当者が3段階で確かめる」。G の人は、本人とやり取りしているのは S社の担当者で、受注 SES にはイニシャルしか見えない。S社は［受注 SES に提案を頼む］までで、プロバイダーへ出すのは受注 SES（現行どおり）。
-- a.（推奨）S社の担当者が、提案を頼む前に3段を済ませる。受注 SES には「精査済（S社）」だけ出る。理由：本人の答え・条件を知っているのは S社で、受注 SES は中身を見られないため。
-- b. S社の精査に加え、受注 SES ももう一度3段を確かめる（二重。手間が増える）。
-- c. 受注 SES だけが確かめる（S社は今どおり）。
+**1** 「SIS-ID」は SES（企業）の ID（`SE-`）と読んだ。担当者名には `CH-` も添える（名前と ID はセットの決まり）。
+**2** 「※今後のために、プロフィールのスキル登録にチェック漏れがないか、確認をお願いします。」は、エンジニアへのメールの文として ■尚可 の次に入れた（尚可が無ければ出さない）。もし planner（システム）への依頼の意味なら、メールからは外し、スキル登録の項目の見直し（マッチングのルールの保留「AI・リーダーの項目を足すか」）として別に扱う。
+**3** 経歴だけでマッチした項目は「経歴 3 年以上・業務経歴から」と添える。
+**4** 案件票の［確認］は、読むだけの新しい画面 `/cases/{id}/sheet`。送信済の案件はサーバーでも直せないようにし、募集の状態だけ［確認］の画面で変えられる。
+**5** 案内済みメールの［開く］は、送ったメールの本文（返事のリンクは伏せる）。返事の記録・結果・書類の表は「返事・結果の記録」として1段目の下に残す。
+**6** 画面からの応募（エンジニアの画面）も、リンクと同じフォームにそろえる。条件の3つのチェックは「その他」の段に入れる。
+**7** 応募済みの組でリンクの「応募したい」を開いたら、フォームを出さない。
+**8** 受注 SES には、他社のエンジニア（G）の応募内容を出さない（S社のひとことで伝える）。管理者の一覧の列は変えない。
+**9** プロバイダーへの返信の下書きには、応募内容を自動で入れず、下書きの画面に参考として出す。
+**10** 尚可のアピール・その他のメッセージは任意（条件のチェックが外れたときだけ、その他が必須）。
 
-**2** 見送りの理由の書かせ方
-- 背景：Excel は「見送り画面で理由を書かせる」。今の画面の見送りは6つの理由から選ぶだけで、管理者の分析はこの言葉で集計している。
-- a.（推奨）理由を選ぶ（必須）＋ひとこと（任意。「その他」のときは必須）。リンク・画面とも同じ。
-- b. ひとこと（自由に書く文）も必須にする。
+## TEZZO に聞く点
 
-**3** 「新規案件」の出し方（見た目は TEZZO が確かめるもの）
-- a.（推奨）行全体を薄い赤紫（`#f9e6ee`）にし、案件名の頭に「新規案件」の印（地 `#f0c3d5`／字 `#7d1c45`）。
-- b. 行の地は変えず、印だけ。
-- c. EG検索の列の「検索可」を、赤紫地の「新規案件」に置き換える。
+- なし（上の仮置きで進める。違えば TEZZO が言い、そこで直す）。

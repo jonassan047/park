@@ -432,13 +432,22 @@ class CaseSearch
         return $out;
     }
 
-    // 年数の見せ方：「約 3 年」。経歴だけで当たったときは「経歴から」
+    // 年数の見せ方（v0.40.0）：スキル表の段にそろえて切り下げ、「経歴 5 年以上」「経歴 1 年未満」。
+    // 経歴だけで当たったときは「経歴 3 年以上・業務経歴から」（年数が無ければ「業務経歴から」）。年数が無いときは、スキル表の文があればそれ
+    const LABEL_FROM_PROJECT = '業務経歴から';
     private static function yearsLabel(int $months, bool $fromProject, ?string $years): string
     {
-        $about = $months > 0 ? '約 '.num_disp(round($months / 12, 1)).' 年' : '';
-        if ($fromProject) return $about ? "経歴から（$about）" : '経歴から';
+        $about = '';
+        if ($months >= 60) $about = '経歴 5 年以上';
+        elseif ($months >= 36) $about = '経歴 3 年以上';
+        elseif ($months >= 12) $about = '経歴 1 年以上';
+        elseif ($months > 0) $about = '経歴 1 年未満';
+        if ($fromProject) return $about ? $about.'・'.self::LABEL_FROM_PROJECT : self::LABEL_FROM_PROJECT;
         return $about ?: ($years ?: '');
     }
+
+    // 尚可の次に入れる、エンジニアへの一文（v0.40.0）
+    const PREF_NOTE = '※今後のために、プロフィールのスキル登録にチェック漏れがないか、確認をお願いします。';
 
     // 希望単価が案件の単価＋10万円以上なら、検索の結果から外す（2026-11-23 TEZZO）。どちらかの単価が無ければ外さない
     const PRICE_OVER = 10;
@@ -674,20 +683,20 @@ class CaseSearch
     public static function defaultBody(): string
     {
         return "{呼び名} さん\n\nお疲れさまです。{送り主}です。\nあなたに合いそうな案件が届いたので、ご案内します。\n\n"
-            ."■案件：{案件名}\n■案件 ID：{案件ID}\n■単価：{単価}\n■開始：{開始}\n■場所・働き方：{場所}／{働き方}\n■必須：{必須}\n■尚可：{尚可}\n\n{確認事項の節}\n\n{必須の確認}\n\n■あなたに合う点：{合う点}\n\n"
+            ."■案件：{案件名}\n■案件 ID：{案件ID}\n■単価：{単価}\n■開始：{開始}\n■場所・働き方：{場所}／{働き方}\n■必須：{必須}\n\n{必須の確認}\n\n{確認事項の節}\n\n■尚可：{尚可}\n".self::PREF_NOTE."\n\n■あなたに合う点：{合う点}\n\n"
             ."{個別メッセージ}\n\n"
             ."ご興味があれば、このメールに返信してください（条件で気になる点があれば、それも一緒に）。\n見送る場合も、理由をひとこと返信いただけると、次のご案内の参考にします。";
     }
 
     // 「エンジニアに確認」の節（チェックした項目だけ。0件なら空）。返事が必須であることを書く
-    // $byLink：返信が届かない（受信が使えない他社のエンジニアあて）ので、返事のリンクの「ひとこと」で答えてもらうとき
+    // $byLink：返信が届かない（受信が使えない他社のエンジニアあて）ので、返事のリンクから答えてもらうとき
     // 印つきの行（［必須］・［尚可］。スキル登録に該当する項目が無い条件。M019）があれば、決まった文でまとめて出す（CaseConfirm::textLines）。
     // $code は案件 ID（文の中の案件は ID で示す）
     public static function confirmBlock(array $names, bool $byLink = false, ?string $code = null): string
     {
         $names = array_values(array_filter(array_map('trim', $names), fn ($n) => $n !== ''));
         if (!$names) return '';
-        $how = $byLink ? '下の返事のリンクの「ひとこと」で' : 'このメールへの返信で';
+        $how = $byLink ? '下の返事のリンクから' : 'このメールへの返信で';
         return "■ご確認ください（必ずご返信ください）\n"
             .implode("\n", CaseConfirm::textLines($names, $code))
             ."\n上の項目について、{$how}必ずお答えください（お答えがないと、ご提案を進められません）。";
@@ -737,7 +746,7 @@ class CaseSearch
             '{必須の確認}' => self::requiredCheckFor($row, $confirm), // M020：その人がマッチしなかった必須。全部マッチなら空（行ごと消える）
         ];
         $tpl = self::defaultBody();
-        if ($vals['{尚可}'] === '') $tpl = str_replace("■尚可：{尚可}\n", '', $tpl); // 尚可が無ければ、その行ごと無くす
+        if ($vals['{尚可}'] === '') $tpl = str_replace("■尚可：{尚可}\n".self::PREF_NOTE."\n\n", '', $tpl); // 尚可が無ければ、その行と※の行ごと無くす
         $callee = $row['own'] ? $row['e'] : (object) array_merge((array) $row['e'], ['nickname' => null]); // 他社の人は愛称を出さず、イニシャルで呼ぶ
         $plain = (object) array_merge((array) $c, ['confirm_items' => '']); // 確認事項は上の節で出すので、render の一行の確認事項は使わない
         $text = self::fill($tpl, $vals, fn ($t) => CaseMail::render($t, $plain, $callee, ['reasons' => []], (bool) $row['own'], self::fromName($u)));
@@ -804,9 +813,9 @@ class CaseSearch
         $text = "{呼び名} さん\n\nお疲れさまです。".self::fromName($u)."です。\nあなたに合いそうな案件が届いたので、ご案内します。\n\n"
             .self::messageBlock($s)
             ."■案件：{$l['title']}\n■案件 ID：{$l['code']}\n■単価：".self::properPrice($u, $c, $s)."\n■開始：{$l['start']}\n■場所・働き方：{$l['place']}\n■必須：{$l['req']}\n"
-            .($l['pref'] !== '' ? "■尚可：{$l['pref']}\n" : '')
-            ."\n".($l['confirm'] !== '' ? $l['confirm']."\n\n" : '')
-            ."{必須の確認}\n\n■あなたに合う点：{合う点}\n\n{個別メッセージ}\n\n"
+            ."\n{必須の確認}\n\n".($l['confirm'] !== '' ? $l['confirm']."\n\n" : '') // v0.40.0：必須 → 必須の確認 → ご確認ください → 尚可 → あなたに合う点
+            .($l['pref'] !== '' ? "■尚可：{$l['pref']}\n".self::PREF_NOTE."\n\n" : '')
+            ."■あなたに合う点：{合う点}\n\n{個別メッセージ}\n\n"
             ."ご興味があれば、このメールに返信してください（条件で気になる点があれば、それも一緒に）。\n見送る場合も、理由をひとこと返信いただけると、次のご案内の参考にします。";
         return $text;
     }
@@ -911,11 +920,16 @@ class CaseSearch
         $members = DB::table('case_search_members')->where('search_id', $s->id)->where('checked', true)->get()->keyBy('engineer_id');
         $price = self::priceTextOf($body);
         $confirm = array_column(self::activeItems(json_decode((string) $s->conditions, true) ?: [])['confirm'], 'name');
+        $cond = json_decode((string) $s->conditions, true) ?: [];
+        $pref = array_column(self::activeItems($cond)['pref'], 'name');
+        $skip = array_map(fn ($l) => CaseConfirm::plain((string) $l), $confirm); // 「エンジニアに確認」と同じ名前は、必須の確認に入れない（本文と同じ）
         $items = [];
-        foreach (self::evaluate($u, $c, json_decode((string) $s->conditions, true) ?: []) as $row) {
+        foreach (self::evaluate($u, $c, $cond) as $row) {
             $eid = (int) $row['e']->id;
             if (!isset($members[$eid]) || !$row['own'] || $row['sent'] !== null) continue;
-            $items[$eid] = ['subject' => $subject, 'body' => self::renderProper($body, $row + ['member' => $members[$eid]], $confirm), 'confirm' => $confirm, 'price_text' => $price];
+            $missing = array_values(array_filter(array_unique(self::missingReq($row)), fn ($n) => !in_array($n, $skip, true)));
+            $items[$eid] = ['subject' => $subject, 'body' => self::renderProper($body, $row + ['member' => $members[$eid]], $confirm), 'confirm' => $confirm, 'price_text' => $price,
+                'missing' => $missing, 'pref' => $pref];
         }
         if (!$items) return 0;
         // 同時に2回押されても、同じ人に2通出さない：案件の行を押さえてから、送信済みを見直して送る
@@ -1075,6 +1089,7 @@ class CaseSearch
         $body = preg_replace('/^.*\{合う点\}.*\n?/mu', '', $body) ?? $body;
         $body = preg_replace('/^[ \x{3000}]*\{必須の確認\}[ \x{3000}]*\n?/mu', '', $body) ?? $body; // 追加の宛先は、スキル表が無いので出さない（M020）
         $body = preg_replace('/^[ \x{3000}]*\{個別メッセージ\}[ \x{3000}]*\n?/mu', '', $body) ?? $body;
+        $body = preg_replace('/^'.preg_quote(self::PREF_NOTE, '/').'[ \x{3000}]*\n?/mu', '', $body) ?? $body; // エンジニアあての一文（スキル表が無い宛先には出さない。v0.40.0）
         $body = $x->name ? str_replace('{呼び名} さん', $x->name.' 様', $body) : str_replace('{呼び名} さん', 'ご担当者 様', $body);
         $body = str_replace('{呼び名}', $x->name ?: 'ご担当者', $body);
         return ['subject' => $subject ?? CaseMail::defaultSubject($c), 'body' => preg_replace("/\n{3,}/", "\n\n", $body), 'confirm' => array_column(self::activeItems(json_decode((string) $s->conditions, true) ?: [])['confirm'], 'name')];

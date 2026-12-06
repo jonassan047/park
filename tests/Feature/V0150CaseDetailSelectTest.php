@@ -349,10 +349,20 @@ class V0150CaseDetailSelectTest extends TestCase
         $tok = $this->sentToken($cid, $this->propose($cid), $a);
         $this->flushSession();
         $this->get("/r/$tok/interested")->assertOk()->assertSee('お答えが必須です')->assertSee('稼働開始はいつからですか');
-        $this->post("/r/$tok", ['answer' => 'interested', 'note' => ''])->assertRedirect("/r/$tok/interested")->assertSessionHasErrors('note');
+        // v0.40.0 「応募したい」は、確認事項の回答の欄（confirm_ans）で答える。空なら記録されず、同じ画面に戻る
+        $this->post("/r/$tok", ['answer' => 'interested', 'note' => ''])->assertRedirect("/r/$tok/interested")->assertSessionHasErrors('confirm_ans.0');
         $this->post("/r/$tok", ['answer' => 'declined', 'note' => '  '])->assertSessionHasErrors('note'); // 見送りでも必須（仮置き）
         $this->assertNull(DB::table('case_mails')->where('token', $tok)->value('replied_at'), '空のひとことでは記録されない');
-        $this->post("/r/$tok", ['answer' => 'interested', 'note' => '来月からです'])->assertOk()->assertSee('ご返事を受け付けました');
+        $this->post("/r/$tok", $this->interestedBody($tok))->assertOk()->assertSee('ご返事を受け付けました');
+    }
+
+    // v0.40.0 「応募したい」のフォームの答え（理由・回答は架空）。欄は、案内に残した項目に合わせて作る
+    private function interestedBody(string $tok): array
+    {
+        $cm = DB::table('case_mails')->where('token', $tok)->first();
+        $mat = \App\Services\ApplyAnswers::material(DB::table('cases')->find($cm->case_id), DB::table('engineers')->find($cm->engineer_id), $cm);
+        return ['answer' => 'interested', 'req_name' => $mat['missing'], 'req_reason' => array_fill(0, count($mat['missing']), '架空の理由'), 'confirm_ans' => array_fill(0, count($mat['confirm']), '架空の回答'),
+            'start_ok' => '1', 'price_ok' => '1', 'style_ok' => '1'];
     }
 
     public function test_c2_reply_note_optional_without_confirm_items(): void
@@ -362,7 +372,7 @@ class V0150CaseDetailSelectTest extends TestCase
         $tok = $this->sentToken($cid, $this->propose($cid), $a);
         $this->flushSession();
         $this->get("/r/$tok/interested")->assertOk()->assertDontSee('お答えが必須です');
-        $this->post("/r/$tok", ['answer' => 'interested', 'note' => ''])->assertOk()->assertSee('ご返事を受け付けました');
+        $this->post("/r/$tok", $this->interestedBody($tok))->assertOk()->assertSee('ご返事を受け付けました');
     }
 
     public function test_c2_confirm_all_unchecked_means_optional(): void
@@ -372,7 +382,7 @@ class V0150CaseDetailSelectTest extends TestCase
         $sid = $this->propose($cid, $this->form($cid, ['confirm' => ['稼働開始はいつからですか', '面談は平日夜でも可能ですか']]));
         $tok = $this->sentToken($cid, $sid, $a);
         $this->flushSession();
-        $this->post("/r/$tok", ['answer' => 'interested', 'note' => ''])->assertOk()->assertSee('ご返事を受け付けました');
+        $this->post("/r/$tok", $this->interestedBody($tok))->assertOk()->assertSee('ご返事を受け付けました');
     }
 
     // ---------- D1：追加の宛先を断る ----------

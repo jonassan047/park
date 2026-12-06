@@ -224,7 +224,7 @@ class V0383UnregisteredConfirmTest extends TestCase
         $this->assertStringContainsString($label, (string) DB::table('mail_outbox')->orderByDesc('id')->value('body'));
         // 返事のリンク：文が出て、ひとこと空では記録されない
         $this->get("/r/{$m->token}/interested")->assertOk()->assertSee($label)->assertSee('※不明箇所に関してはSES・担当者へお問い合わせください。');
-        $this->post("/r/{$m->token}", ['answer' => 'interested', 'note' => ''])->assertSessionHasErrors('note');
+        $this->post("/r/{$m->token}", ['answer' => 'interested', 'note' => ''])->assertSessionHasErrors('confirm_ans.0'); // v0.40.0 確認事項は、フォームの回答の欄で答える
         $this->assertSame('none', DB::table('case_mails')->where('id', $m->id)->value('reply'));
         // エンジニア・管理者の案件の画面
         $this->as(self::EG1)->get("/cases/{$c->id}")->assertOk()->assertSee($label)->assertSee('※不明箇所に関してはSES・担当者へお問い合わせください。')->assertDontSee('［必須］');

@@ -155,6 +155,22 @@ document.querySelectorAll('select[name="answer"]').forEach(function (sel) {
   sync();
 });
 
+// 返事のリンクの画面：返事が「応募したい」のときだけ、応募のフォーム（必須の確認・確認事項・尚可・その他）を出し、ひとことの欄をしまう（v0.40.0）
+document.querySelectorAll('select[name="answer"]').forEach(function (sel) {
+  var apply = document.querySelector('[data-reply-apply]');
+  var note = document.querySelector('[data-reply-note]');
+  var top = document.querySelector('[data-reply-confirm]'); // 上の「ご確認ください」の一覧（応募したいのときは、フォームの中で答えるのでしまう）
+  if (!apply) return;
+  var sync = function () {
+    var on = sel.value === 'interested';
+    apply.hidden = !on;
+    if (note) note.hidden = on;
+    if (top) top.hidden = on;
+  };
+  sel.addEventListener('change', sync);
+  sync();
+});
+
 // 一覧の絞り込み欄（GET の .filters）：プルダウンを選んだら、すぐ絞り込む（案件一覧の「受注SES」と同じ動き。2026-12-02）。
 // 検索の文字は、これまでどおり「絞り込む」ボタンか Enter で送る
 document.addEventListener('change', function (ev) {

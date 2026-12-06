@@ -190,7 +190,7 @@ class V070SearchTest extends TestCase
         $this->makeProject($e, ['tech' => 'Rust']);
         $j = CS::judge(['req' => [['name' => 'Rust', 'kind' => 'skill']], 'pref' => []], Matcher::skillIndex($e), []);
         $this->assertTrue($j['req'][0]['hit']);
-        $this->assertStringStartsWith('経歴から', $j['req'][0]['label']);
+        $this->assertStringContainsString('業務経歴から', $j['req'][0]['label']); // v0.40.0 「経歴 N 年以上・業務経歴から」（年数が無ければ「業務経歴から」）
         $this->assertSame([1, 1], [$j['h'], $j['n']]);
 
         $name = array_key_first(SkillForm::caseItems());
@@ -364,7 +364,7 @@ class V070SearchTest extends TestCase
         [$cid, $sid, $full, $gap, $other] = $this->worldForMail();
         $me = $this->user(self::SES1)->name;
         $r = $this->as(self::SES1)->get("/searches/$sid/members/$gap")->assertOk();
-        $r->assertSee('Docker')->assertSee('×', false)->assertSee('○', false)->assertSee('約 ')->assertSee('Dockerに関しては一部 次郎様とご検討ください');
+        $r->assertSee('Docker')->assertSee('×', false)->assertSee('○', false)->assertSee('経歴 ')->assertSee('Dockerに関しては一部 次郎様とご検討ください');
         $this->as(self::SES1)->get("/searches/$sid/members/$other")->assertOk()->assertSee('Dockerに関してはT.S様とご検討ください');
         $this->as(self::SES1)->get("/searches/$sid/members/$full")->assertOk()->assertDontSee('確認のメモ');
     }
@@ -573,7 +573,7 @@ class V070SearchTest extends TestCase
 
     public function test_t23_version(): void
     {
-        $this->assertSame('v0.39.0', config('park.version'));
-        $this->get('/login')->assertOk()->assertSee('v0.39.0');
+        $this->assertSame('v0.40.0', config('park.version'));
+        $this->get('/login')->assertOk()->assertSee('v0.40.0');
     }
 }

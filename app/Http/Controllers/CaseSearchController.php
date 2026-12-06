@@ -226,6 +226,19 @@ class CaseSearchController extends Controller
         return redirect("/searches/{$s->id}/compose");
     }
 
+    // 保存した下書きが、前の並び（尚可 → ご確認ください → 必須の確認）のままか。新しい並び（必須の確認が、ご確認ください・尚可より前）で保存したものは false
+    private function oldOrderDraft(string $body): bool
+    {
+        if (trim($body) === '') return false;
+        $at = mb_strpos($body, '{必須の確認}');
+        if ($at === false) return true;
+        foreach (['■ご確認ください', '■尚可'] as $head) {
+            $p = mb_strpos($body, $head);
+            if ($p !== false && $p < $at) return true;
+        }
+        return false;
+    }
+
     // 作成画面：チェックしたプロパーか追加の宛先がいれば、先にプロパーの画面。いなければ、束の一番上の担当者の画面。どちらも無ければ案件の画面へ
     public function compose(Request $r, int $sid)
     {
@@ -238,7 +251,7 @@ class CaseSearchController extends Controller
         if ($base['hasProper']) {
             $tpl = CS::properTemplate($u, $c, $s);
             $partnerSide = CS::isPartnerSide($u, $c);
-            return view('cases.search-compose', $base + ['mode' => 'proper', 'rows' => $t['rows'], 'extras' => $t['extras'], 'subject' => $s->proper_subject ?: CaseMail::defaultSubject($c), 'body' => $s->proper_body ?: $tpl,
+            return view('cases.search-compose', $base + ['mode' => 'proper', 'rows' => $t['rows'], 'extras' => $t['extras'], 'subject' => $s->proper_subject ?: CaseMail::defaultSubject($c), 'body' => $s->proper_body ?: $tpl, 'hasDraft' => $this->oldOrderDraft((string) $s->proper_body),
                 'price' => CS::properPrice($u, $c, $s), 'priceLabel' => $partnerSide ? '伝えられた単価' : 'プロバイダーからの金額', 'who' => 'エンジニア',
                 'help' => '{呼び名}（その人の呼び名）・{合う点}（その人に合う点）・{個別メッセージ}（その人あての一言。無ければ行ごと消えます）は、1人ずつ入れ替わります。{必須の確認}（その人がマッチしなかった必須の項目。全部マッチした人には出ません）も1人ずつ入れ替わります。']);
         }
@@ -346,11 +359,32 @@ class CaseSearchController extends Controller
         return $this->afterSent($r, $s, $c, 'この担当者には、今回は送りませんでした。');
     }
 
+    // 紹介のお願い（他社の担当者へ送ったメール）を読む（v0.40.0。送信済の画面の［開く］）。見られるのは、送った企業の担当者と管理者。ほかは 404
+    public function referralView(Request $r, int $stid)
+    {
+        $u = $r->user();
+        $t = DB::table('case_search_staff')->where('id', $stid)->whereNotNull('sent_at')->first();
+        abort_unless($t, 404);
+        abort_unless($u->role === 'admin' || ($u->role === 'ses' && (int) $t->ses_id === (int) $u->ses_id), 404);
+        $c = DB::table('cases')->find($t->case_id);
+        abort_unless($c, 404);
+        $company = DB::table('ses_companies')->where('id', $t->partner_ses_id)->first(['code', 'name']);
+        $staff = DB::table('users')->where('id', $t->staff_user_id)->first(['name', 'staff_code', 'email']);
+        $to = [['label' => '宛先', 'code' => $company->code ?? null, 'text' => ($company->name ?? '').'［'.($staff->staff_code ?? '').' '.($staff->name ?? '').'］'],
+            ['label' => 'メールアドレス', 'code' => null, 'text' => $staff->email ?? '—']];
+        return view('cases.sent-mail', ['c' => $c, 'to' => $to, 'sentAt' => $t->sent_at, 'subject' => $t->subject, 'body' => CaseMail::hideReplyLinks((string) $t->body)]);
+    }
+
     // 下書きを保存（送らずに、同じ画面へ）。kind＝proper（検索の下書き）／staff（その担当者の行の下書き）
     public function saveDraft(Request $r, int $sid)
     {
         [$s, $c] = $this->loadSearch($r, $sid);
         if ($back = $this->closed($c)) return $back;
+        // v0.40.0 ［雛形に戻す］：保存した下書き（前の並びのまま）を捨てて、新しい並びの雛形に戻す（プロパーの本文だけ）
+        if ($r->input('kind') === 'proper' && $r->boolean('reset')) {
+            DB::table('case_searches')->where('id', $s->id)->update(['proper_subject' => null, 'proper_body' => null, 'updated_at' => now_str()]);
+            return $this->go("/searches/{$s->id}/compose", '本文を新しい雛形に戻しました。');
+        }
         $subject = mb_substr(trim((string) $r->input('subject')), 0, CS::MAX_SUBJECT_LEN) ?: null;
         $body = trim(str_replace("\r\n", "\n", (string) $r->input('body'))) ?: null;
         if ($r->input('kind') === 'staff') {

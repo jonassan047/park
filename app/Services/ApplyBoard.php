@@ -149,6 +149,8 @@ class ApplyBoard
             if ($sid !== null && $h->by === '担当者' && $from && $from !== $sid) $h->by = '受注 SES';
         }
         $history = $history->groupBy($key);
+        // v0.40.0 「応募したい」のフォームの答え：見ている企業の行だけ（管理者の全社は全部）。移った人の前の企業での答え・他社のエンジニアの答えは出さない
+        $answers = ApplyAnswers::latestMany($ids, $egIds, $sid);
 
         // 管理者の表の「SES企業」の列の企業（応募があれば応募の企業、無ければエンジニアの今の所属）。SES の画面では読まない
         $companies = $u->role === 'admin'
@@ -164,6 +166,7 @@ class ApplyBoard
                 $k = $c->id.'-'.$eid;
                 $app = $apps->get($k);
                 $row = self::row($u, $sid, $c, $e, $mails->get($k), $app, $allMails->get($k, collect()), $pms->get($k, collect()), $events, $history->get($k, collect()));
+                $row->answers = ($row->cm->reply ?? null) === 'interested' ? ($answers[$k] ?? null) : null; // 今の返事が「応募したい」のときだけ。それ以外は返事と要点に戻す
                 $row->ses_id = (int) ($app->ses_id ?? $e->ses_id);
                 $row->ses_code = $companies->get($row->ses_id)?->code;
                 $row->ses_name = $companies->get($row->ses_id)?->name;
