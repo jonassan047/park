@@ -1,4 +1,4 @@
-@extends('layouts.app', ['title' => 'プロバイダー', 'wide' => true])
+@extends('layouts.app', ['title' => 'プロバイダー', 'wide' => true, 'ttlBand' => 'プロバイダー情報'])
 @section('content')
 @include('partials.provider-tabs', ['on' => 'cases'])
 <p class="muted">{{ $base === '/admin/providers' ? '全社の、プロバイダーから受けた案件の原文と金額です（読むだけ）。' : '自社が受注 SES の案件の、プロバイダーからの原文と金額です。パートナーの企業の人には見えません。' }}</p>

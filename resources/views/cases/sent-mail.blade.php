@@ -1,4 +1,4 @@
-@extends('layouts.app', ['title' => '送ったメール：'.id_title($c->code, $c->title), 'wide' => true])
+@extends('layouts.app', ['title' => '送ったメール：'.id_title($c->code, $c->title), 'wide' => true, 'ttlBand' => '送ったメール　'.id_title($c->code, $c->title)])
 @section('content')
 {{-- 送ったメールの本文を読む画面（v0.40.0。読むだけ）。本人の返事のリンクは「（返事のリンク）」に置き換えてある --}}
 <x-card title="送ったメール">

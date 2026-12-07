@@ -1,4 +1,4 @@
-@extends('layouts.app', ['title' => id_title($c->code, $c->title), 'ttlBack' => $back])
+@extends('layouts.app', ['title' => id_title($c->code, $c->title), 'ttlBack' => $back, 'ttlBand' => '応募の内容　'.id_title($c->code, $c->title)])
 @section('content')
 {{-- 「エンジニア応募状況一覧」の状態の文字から開く、案件×エンジニアの詳細（v0.29.0）。進み具合・理由・次の操作・問合せ履歴はここに出す --}}
 {{-- 管理者（$asAdmin）も同じ画面を見る。フォームは出さず、開ける画面へのリンクだけ（v0.35.0） --}}

@@ -1,6 +1,5 @@
-@extends('layouts.app', ['title' => id_person($e->code, $e->name), 'wide' => true])
+@extends('layouts.app', ['title' => id_person($e->code, $e->name), 'wide' => true, 'ttlBand' => '状況'])
 @section('content')
-@include('partials.role-hero', ['kind' => 'eg'])
 <p class="muted">あなたの ID：<x-code :v="$e->code" /></p>
 <x-stats :items="[['スキルシートの完成度', $check['score'].'%', $check['score'] < 80 ? 'あと少し' : 'いい感じです'], ['届いている案件', $offers->count()],
     ['選考中', $apps->where('status', '!=', 'won')->count()], ['稼働状況', lbl('engStatus', $e->status)]]" />

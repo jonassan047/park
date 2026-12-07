@@ -1,4 +1,4 @@
-@extends('layouts.app', ['title' => 'ダッシュボード', 'wide' => true])
+@extends('layouts.app', ['title' => 'ダッシュボード', 'wide' => true, 'ttlBand' => false])
 @section('content')
 {{-- SES のダッシュボードと同じ組み立て：たためる「稼働状況」→「案件一覧」（見るだけ・10件ずつ）→ 管理者だけの欄は、下のたためる「管理の状況」（v0.35.0） --}}
 @if($start)

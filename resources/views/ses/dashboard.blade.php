@@ -1,4 +1,4 @@
-@extends('layouts.app', ['title' => id_title($s->code, $s->name), 'wide' => true])
+@extends('layouts.app', ['title' => id_title($s->code, $s->name), 'wide' => true, 'ttlBand' => false])
 @section('content')
 {{-- 構成は TEZZO の 261130_ダッシュボード.xlsx（2026-11-30）：たためる「稼働状況」→「案件一覧」（表示の選択・案件を登録・10件ずつ） --}}
 @if(!$engs->count())<x-card title="エンジニアを登録しましょう"><p>貴社のエンジニアを登録すると、合う案件が届くようになります。</p><a class="btn small reg" href="{{ url('/engineers/new') }}">エンジニアを登録する</a></x-card>@endif

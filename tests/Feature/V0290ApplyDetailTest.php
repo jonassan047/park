@@ -121,13 +121,12 @@ class V0290ApplyDetailTest extends TestCase
         $e = $this->mkEng(self::SES1, '題名 太郎', 'D.T');
         $this->mail($cid, $e);
         $h = $this->detailPage($cid, $e, self::SES1, '?f=1&state[]=progress&page=2');
-        $this->assertStringContainsString('<h1>'.$this->code('cases', $cid).'　題の案件</h1>', $h);
+        $this->assertStringContainsString('<p>応募の内容　'.$this->code('cases', $cid).'　題の案件</p>', $h);
         $this->assertStringContainsString('href="'.e(url(self::URL.'?'.http_build_query(['f' => 1, 'state' => ['progress'], 'page' => 2]))).'"', $h);
         foreach ([$this->code('engineers', $e), '題名 太郎', 'href="'.url('/cases/'.$cid).'"', 'href="'.url('/engineers/'.$e).'"', 'Java、SQL', '案件受信日：', '返信期日：', '案件始動日：'] as $x) {
             $this->assertStringContainsString($x, $h);
         }
         foreach (['name="page" value="2"', 'name="f" value="1"', 'name="state[]" value="progress"'] as $x) $this->assertStringContainsString($x, $h);
-        $this->assertStringNotContainsString('class="role-hero', $h);
         $this->assertMatchesRegularExpression('/class="tab on">選考・応募</', $h);
     }
 

@@ -1,4 +1,4 @@
-@extends('layouts.app', ['title' => '仮登録の内容を直す：'.id_person($t->staff_code ?: $t->admin_code, $t->name)])
+@extends('layouts.app', ['title' => '仮登録の内容を直す：'.id_person($t->staff_code ?: $t->admin_code, $t->name), 'ttlName' => id_person($t->staff_code ?: $t->admin_code, $t->name), 'ttlBand' => '仮登録の内容を直す'])
 @section('content')
 <p class="muted">本登録が済む前だけ、直せます。メールアドレス{{ $sesOptions ? 'や所属' : '' }}を直して保存すると、新しい仮登録のご案内が届き、前のリンクは使えなくなります。</p>
 <x-card><form method="post" action="{{ url('/people/'.$t->id) }}">@csrf

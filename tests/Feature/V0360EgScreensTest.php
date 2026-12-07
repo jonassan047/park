@@ -142,7 +142,7 @@ class V0360EgScreensTest extends TestCase
         foreach (['/eg/offers' => '案件', '/eg/applications' => '上位調整'] as $path => $name) {
             $h = $this->as(self::EG1)->get($path)->assertOk()->getContent();
             $this->assertStringContainsString('href="'.url($path).'" class="tab on">'.$name.'</a>', $h);
-            $this->assertStringContainsString("<h1>{$name}</h1>", $h);
+            $this->assertSame(1, substr_count($h, '<h1>'));
             $this->assertMatchesRegularExpression('#class="role-hero slim"[^>]*><p>'.$name.'</p>#', $h);
             foreach (['届いた案件', '応募・面談', '案件情報', '選考・応募情報'] as $x) $this->assertStringNotContainsString($x, $h);
         }
@@ -183,7 +183,7 @@ class V0360EgScreensTest extends TestCase
         $c = $this->w['c'];
         $form = $this->main("/eg/offers/{$c[1]}/apply");
         $this->assertStringContainsString('name="from" value="offers"', $form);
-        $this->assertStringContainsString('応募：'.$this->code('cases', $c[1]).'　架空案件V36-C1', $form);
+        $this->assertStringContainsString('応募　'.$this->code('cases', $c[1]).'　架空案件V36-C1', $form);
         $this->assertSame('viewed', $this->offerStatus($c[1]));
 
         $this->as(self::EG1)->post("/cases/{$c[1]}/apply", ['from' => 'offers'])
@@ -336,7 +336,7 @@ class V0360EgScreensTest extends TestCase
 
     public function test_t13_version_and_manuals(): void
     {
-        $this->assertSame('v0.40.1', config('park.version'));
+        $this->assertSame('v0.41.0', config('park.version'));
         foreach (['engineer.md', 'engineer-steps.md'] as $f) {
             $text = file_get_contents(resource_path('manuals/'.$f));
             foreach (['応募・面談', '「届いた案件」'] as $x) $this->assertStringNotContainsString($x, $text, $f);

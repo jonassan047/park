@@ -1,4 +1,4 @@
-@extends('layouts.app', ['title' => '問合：'.id_title($c->code, $c->title)])
+@extends('layouts.app', ['title' => '問合：'.id_title($c->code, $c->title), 'ttlBand' => '問合　'.id_title($c->code, $c->title)])
 @section('content')
 @include('eg._offer-summary')
 <x-card title="担当者とのやり取り" id="thread">

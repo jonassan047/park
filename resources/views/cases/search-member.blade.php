@@ -1,5 +1,5 @@
 @php $u = auth()->user(); $e = $row['e']; $j = $row['j']; @endphp
-@extends('layouts.app', ['title' => 'エンジニアの詳細：'.(($row['own'] || $u->role === 'admin') ? id_title($e->code, $row['name']) : $row['name']), 'wide' => true])
+@extends('layouts.app', ['title' => 'エンジニアの詳細：'.(($row['own'] || $u->role === 'admin') ? id_title($e->code, $row['name']) : $row['name']), 'wide' => true, 'ttlName' => ($row['own'] || $u->role === 'admin') ? id_title($e->code, $row['name']) : $row['name'], 'ttlBand' => 'エンジニアの詳細　'.id_title($c->code, $c->title)])
 @section('content')
 <p class="muted">案件ID：<x-code :v="$c->code" />　{{ $c->title }}</p>
 <div class="cols"><div>

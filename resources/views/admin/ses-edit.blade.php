@@ -1,4 +1,4 @@
-@extends('layouts.app', ['title' => ($s->status === 'provisional' ? '仮登録の内容を直す：' : '企業情報の編集：').id_title($s->code, $s->name)])
+@extends('layouts.app', ['title' => ($s->status === 'provisional' ? '仮登録の内容を直す：' : '企業情報の編集：').id_title($s->code, $s->name), 'ttlName' => id_title($s->code, $s->name), 'ttlBand' => $s->status === 'provisional' ? '仮登録の内容を直す' : '企業情報の編集'])
 @section('content')
 @if($s->status === 'provisional')
 <p class="muted">本登録が済む前だけ、企業正式名称・PARK窓口担当者の姓名・メール・企業代表者を直せます。メールを変えると、新しいアドレスに仮登録のご案内を送り直し、前のリンクは使えなくなります。</p>

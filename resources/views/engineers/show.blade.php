@@ -1,5 +1,5 @@
 @php $u = auth()->user(); $mine = $u->role === 'eg'; @endphp
-@extends('layouts.app', ['title' => id_person($e->code, $e->name, $e->status === 'left'), 'wide' => true])
+@extends('layouts.app', ['title' => id_person($e->code, $e->name, $e->status === 'left'), 'wide' => true, 'ttlName' => id_person($e->code, $e->name, $e->status === 'left'), 'ttlBand' => 'エンジニア情報'])
 @section('content')
 <div class="cols"><div>
 <x-card title="エンジニア情報">

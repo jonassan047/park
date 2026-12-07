@@ -1,5 +1,5 @@
 @php $u = auth()->user(); $yes = fn ($v) => $v ? '○' : new \Illuminate\Support\HtmlString('<span class="bad-text">要確認</span>'); @endphp
-@extends('layouts.app', ['title' => '選考：'.id_title($a->code, id_title($a->case_code, $a->title)), 'wide' => true])
+@extends('layouts.app', ['title' => '選考：'.id_title($a->code, id_title($a->case_code, $a->title)), 'wide' => true, 'ttlBand' => '選考　'.id_title($a->code, id_title($a->case_code, $a->title))])
 @section('content')
 @php $staff = in_array($u->role, ['admin', 'ses']); $confirmed = !$cm || ($pm && $pm->status === 'sent') || in_array($a->status, \App\Services\CaseBoard::UPPER); @endphp
 <div class="cols"><div>
@@ -61,7 +61,8 @@
   <form id="interview" method="post" action="{{ url('/applications/'.$a->id.'/interview') }}">@csrf<h3>面談依頼が来た（{{ $ivs->count() + 1 }}回目）</h3>
   @include('partials.iv-fields')
   <div class="grid2"><x-field label="日時（決まっていなければ空）" name="scheduled_at" type="datetime-local" /><x-field label="場所・URL" name="place" placeholder="オンライン（URL は追って）" /></div>
-  <x-field label="主旨（先方が確かめたいこと）" name="request_note" type="textarea" rows="3" placeholder="Spring Boot での設計の経験&#10;リーダー経験の有無" />
+  <x-field label="主旨（先方が確かめたいこと）" name="request_note" type="textarea" rows="3" :placeholder='"Spring Boot での設計の経験
+リーダー経験の有無"' />
   <p class="muted">記録すると、案件と本人のスキルを突き合わせて<b>面談スクリプト</b>（想定質問と答え方）を作り、本人・SES・管理者に知らせます。</p><button class="btn">面談依頼を記録する</button></form>
 @endif
 @if(in_array($a->status, ['interview', 'interviewed']))

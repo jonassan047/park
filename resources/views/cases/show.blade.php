@@ -8,13 +8,12 @@ $sentView = $phase === 'sent';
 $newLayout = !$sentView && ($canMail || $phase === 'search');
 $partnerSearch = $newLayout && !$canMail;
 @endphp
-@extends('layouts.app', ['title' => id_title($c->code, $c->title), 'wide' => true])
+@extends('layouts.app', ['title' => id_title($c->code, $c->title), 'wide' => true, 'ttlBand' => ($newLayout ? 'エンジニア情報絞込み' : ($sentView ? 'この案件の提案メールは送信済です' : '案件情報')).'　'.id_title($c->code, $c->title)])
 @section('content')
 @if($newLayout)
 {{-- エンジニア情報絞込み（v0.37.0、261202_エンジニア絞込み_EG選考.xlsx）：
      左＝全体メッセージ → 案件内容（右上に AI読み直し）→ エンジニアとのやり取り、右＝必須項目決定 → 尚可・エンジニア確認項目。
      その下に、左右にまたがって 案内済メール → プロバイダーへの返信 → この案件への応募（記録ができてから出る） --}}
-<div class="role-hero slim" style="background-image:url('{{ asset('img/hero.jpg') }}')"><p>エンジニア情報絞込み</p></div>
 <div class="cols"><div>
 @if($c->status === 'open')
 <x-card title="全体メッセージ" id="message">
@@ -56,7 +55,6 @@ $partnerSearch = $newLayout && !$canMail;
 @include('cases._card_apps')
 @elseif($sentView)
 {{-- この案件の提案メールは送信済です（v0.38.8）：自社の誰かが送った後。検索の欄は出さず、案件の内容とそのあとの仕事の記録 --}}
-<div class="role-hero slim" style="background-image:url('{{ asset('img/hero.jpg') }}')"><p>この案件の提案メールは送信済です</p></div>
 {{-- 1段目：左＝案件票（要約と［確認］）、右＝案内済みメール（プロパー・グループ）。その下に、そのあとの仕事の記録 --}}
 <div class="cols"><div>
 <x-card title="案件票">

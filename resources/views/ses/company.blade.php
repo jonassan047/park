@@ -1,7 +1,6 @@
-@extends('layouts.app', ['title' => id_title($s->code, $s->name, $s->status === 'left'), 'wide' => true])
+@extends('layouts.app', ['title' => id_title($s->code, $s->name, $s->status === 'left'), 'wide' => true, 'ttlName' => id_title($s->code, $s->name, $s->status === 'left'), 'ttlBand' => '企業情報'])
 @section('content')
 {{-- 2026-11-28 TEZZO：ダッシュボードと同じく企業名の下に帯。帯が「企業情報」なので、下のカードの題は出さない --}}
-<div class="role-hero slim" style="background-image:url('{{ asset('img/hero.jpg') }}')"><p>企業情報</p></div>
 @include('partials.left-toggle')
 <div class="cols"><div>
 <x-card><x-slot:actions><a class="btn ghost small" href="{{ url('/account#password') }}">パスワード変更</a>

@@ -1,4 +1,4 @@
-@extends('layouts.app', ['title' => $approve ? 'SES の承認：'.id_title($approve->code, $approve->name) : 'SES の仮登録'])
+@extends('layouts.app', ['title' => $approve ? 'SES の承認：'.id_title($approve->code, $approve->name) : 'SES の仮登録', 'ttlName' => $approve ? id_title($approve->code, $approve->name) : null, 'ttlBand' => $approve ? 'SES の承認' : 'SES の仮登録'])
 @section('content')
 @if($approve)
 <p class="muted">申し込みの内容を入れてあります。企業正式名称・PARK窓口担当者の姓名・メール・企業代表者をお確かめのうえ、送ってください。PARK窓口担当者に仮登録のご案内が届き、申し込んだ方にも承認をお知らせします。</p>

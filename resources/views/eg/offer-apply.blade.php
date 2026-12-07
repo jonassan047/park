@@ -1,4 +1,4 @@
-@extends('layouts.app', ['title' => '応募：'.id_title($c->code, $c->title)])
+@extends('layouts.app', ['title' => '応募：'.id_title($c->code, $c->title), 'ttlBand' => '応募　'.id_title($c->code, $c->title)])
 @section('content')
 @include('eg._offer-summary')
 @if($why)

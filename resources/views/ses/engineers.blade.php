@@ -1,7 +1,6 @@
-@extends('layouts.app', ['title' => id_title($s->code, $s->name), 'wide' => true])
+@extends('layouts.app', ['title' => id_title($s->code, $s->name), 'wide' => true, 'ttlBand' => 'エンジニア情報'])
 @section('content')
 {{-- 2026-11-28 TEZZO：ダッシュボード・企業情報と同じく、企業名の下に帯 --}}
-<div class="role-hero slim" style="background-image:url('{{ asset('img/hero.jpg') }}')"><p>エンジニア情報</p></div>
 <p class="right"><a class="btn reg" href="{{ url('/engineers/new') }}">エンジニアを登録</a></p>
 @include('partials.left-toggle', ['orders' => array_intersect_key(PARK_ORDERS, ['reg' => 1, 'kana' => 1])])
 @include('partials.mail-pick', ['part' => 'top'])

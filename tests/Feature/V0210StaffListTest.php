@@ -177,7 +177,7 @@ class V0210StaffListTest extends TestCase
 
         $a = $this->ses['a'];
         $html = $this->page(self::ADMIN, '/admin/ses');
-        $this->assertStringContainsString('<h1>SES・担当者一覧</h1>', $html);
+        $this->assertStringContainsString('<p>SES・担当者情報</p>', $html);
         $this->assertCount(7, $this->codes($html, 'CH'));
 
         $rep = $this->row($html, $this->st('aRep'));

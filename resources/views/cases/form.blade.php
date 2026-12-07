@@ -1,9 +1,12 @@
-@extends('layouts.app', ['title' => isset($c->id) ? '案件の編集：'.id_title($c->code, $c->title) : '案件の登録'])
+@extends('layouts.app', ['title' => isset($c->id) ? '案件の編集：'.id_title($c->code, $c->title) : '案件の登録', 'ttlBand' => isset($c->id) ? '案件の編集　'.id_title($c->code, $c->title) : '案件の登録'])
 @section('content')
 @if($import)
 <x-card title="案件メールから取り込む"><form method="post" action="{{ url('/cases/import') }}">@csrf
 <p class="muted">届いた案件メールの本文を貼り付けると、案件名・金額・必須スキルなどを抜き出して下の欄に入れます（このPCの中で処理し、外部には送りません）。</p>
-<x-field name="raw_text" type="textarea" rows="6" placeholder="【案件名】…&#10;【単価】〜70万円&#10;【必須】Java、Spring&#10;…" />
+<x-field name="raw_text" type="textarea" rows="6" :placeholder='"【案件名】…
+【単価】〜70万円
+【必須】Java、Spring
+…"' />
 <button class="btn ghost">取り込む</button></form></x-card>
 @endif
 <x-card title="案件票"><form method="post" action="{{ url($action) }}">@csrf

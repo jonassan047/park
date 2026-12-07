@@ -1,4 +1,4 @@
-@extends('layouts.app', ['title' => id_person($u->admin_code, $u->name)])
+@extends('layouts.app', ['title' => id_person($u->admin_code, $u->name), 'ttlName' => id_person($u->admin_code, $u->name), 'ttlBand' => '管理者情報'])
 @section('content')
 @php
     $state = user_state($u);

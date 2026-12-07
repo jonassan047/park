@@ -1,7 +1,7 @@
 @php $labels = \App\Services\CaseMail::REPLIES; @endphp
-@extends('layouts.app', ['title' => ['interested' => '案件へ応募', 'question' => '質問事項', 'declined' => '案件見送り'][$answer] ?? 'ご返事のお願い'])
+@extends('layouts.app', ['title' => ['interested' => '案件へ応募', 'question' => '質問事項', 'declined' => '案件見送り'][$answer] ?? 'ご返事のお願い', 'ttlName' => !empty($e->code) ? id_person($e->code, $e->name) : null])
 @section('content')
-<x-card><form method="post" action="{{ url('/r/'.$token) }}" class="narrow">@csrf
+<x-card><form method="post" action="{{ url('/r/'.$token) }}" class="narrow form-wide">@csrf
 @if($m->case_status !== 'open')<p class="note">この案件は、すでに募集を終えています。ご返事は担当者に届きます。</p>@endif
 <p>案件：<b>{{ $m->case_code }} {{ $m->title }}</b></p>
 @if($answer === 'question')<p class="note">PARK にログインすると、<a href="{{ url('/cases/'.$m->case_id) }}">案件の画面</a>から、担当者とやり取りできます（案件についての質問は、そちらが早く届きます）。</p>@endif

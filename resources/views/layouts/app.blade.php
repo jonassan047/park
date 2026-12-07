@@ -165,21 +165,29 @@
     $backHref = $backIsHistory ? $homeUrl : $backTo;
 @endphp
 @php
-    // SES のタブの画面は、題の行を「企業 ID と企業名」にそろえる（2026-11-30 TEZZO。画面の名前は帯とタブで分かる）。ブラウザのタブの名前は画面名のまま
-    $heading = $title;
-    if ($passed && ($u->role ?? '') === 'ses' && in_array($path, ['/ses/providers', '/ses/cases', '/ses/applications', '/ses/upper', '/ses/contracts', '/ses/invoices', '/inbound'], true)) {
-        $co = DB::table('ses_companies')->where('id', $u->ses_id)->first(['code', 'name']);
-        if ($co) $heading = id_title($co->code, $co->name);
+    // 画面の先頭は、どの画面も同じ2段（2026-12-07 TEZZO）。
+    // ① 題の行（h1）＝企業・エンジニアなどの「ID　名前」。その画面が扱う相手があれば $ttlName、無ければログインしている側（企業・エンジニア・管理者）。ログイン前は PARK
+    // ② 帯＝大項目の名前。$ttlBand、無ければ下の表、無ければ画面名。帯を自分で並べるダッシュボードは false を渡す
+    // ブラウザのタブの名前は、画面名（$title）のまま
+    $heading = $ttlName ?? null;
+    if ($heading === null && $u && $passed && !$noPersonal) {
+        if ($u->role === 'ses') {
+            $me = DB::table('ses_companies')->where('id', $u->ses_id)->first(['code', 'name']);
+            if ($me) $heading = id_title($me->code, $me->name);
+        } elseif ($u->role === 'eg') {
+            $me = DB::table('engineers')->where('id', $u->engineer_id)->first(['code', 'name']);
+            if ($me) $heading = id_person($me->code, $me->name);
+        } elseif ($u->role === 'admin') {
+            $heading = id_person($u->admin_code, $u->name);
+        }
     }
+    $heading ??= setting('app_name');
 @endphp
 @unless($noTitle ?? false)<div class="ttl">@unless($print)<img class="sprig" src="{{ asset('img/sprig.jpg') }}" alt="">@endunless<h1>{{ $heading }}</h1>@if($showBack)<a class="btn ttl-back noprint" href="{{ url($backHref) }}"@if($backIsHistory) data-back="history" data-base="{{ rtrim((string) parse_url(url('/'), PHP_URL_PATH), '/') }}/"@endif>← 戻る</a>@endif</div>@endunless
 @php
-    // 大項目の帯（2026-11-30 デザインテンプレート）：タブを開いた最初の画面に出す。帯を自分で持っている画面（企業情報・エンジニア情報）とダッシュボードは除く
     $bands = ['/admin/ses' => 'SES・担当者情報', '/admin/engineers' => 'エンジニア情報', '/admin/providers' => 'プロバイダー情報', '/ses/providers' => 'プロバイダー情報',
-        '/admin/cases' => '案件情報', '/ses/cases' => '案件情報', '/admin/applications' => 'エンジニア応募状況一覧', '/ses/applications' => 'エンジニア応募状況一覧', '/admin/upper' => '上位調整一覧', '/ses/upper' => '上位調整一覧',
-        '/admin/inbound' => '上位調整情報', '/inbound' => '上位調整情報', '/admin/contracts' => 'エンジニア契約状況一覧', '/ses/contracts' => 'エンジニア契約状況一覧', '/ses/invoices' => '請求情報',
-        '/eg/offers' => '案件', '/eg/applications' => '上位調整'];
-    $band = ($passed && !$print && !$noPersonal) ? ($bands[$path] ?? null) : null;
+        '/admin/cases' => '案件情報', '/ses/cases' => '案件情報', '/admin/inbound' => '上位調整情報', '/inbound' => '上位調整情報', '/ses/invoices' => '請求情報'];
+    $band = ($print || ($noTitle ?? false)) ? false : ($ttlBand ?? $bands[$path] ?? $title);
 @endphp
 @if($band)<div class="role-hero slim" style="background-image:url('{{ asset('img/hero.jpg') }}')"><p>{{ $band }}</p></div>@endif
 @yield('content')

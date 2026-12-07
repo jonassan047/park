@@ -200,18 +200,11 @@ class V0220ThemeTest extends TestCase
     public function test_ac7_dashboards_have_role_hero_and_keep_h1(): void
     {
         $this->mkGeneral();
-        $cases = [
-            [self::EG, '/eg', '合う案件が、届く。'],
-        ];
-        foreach ($cases as [$email, $url, $word]) {
-            $html = $this->as($email)->get($url)->assertOk()->getContent();
-            $this->assertSame(1, preg_match('#<div class="role-hero"[^>]*>(.*?)</div>#s', $html, $m), "$email $url");
-            $this->assertStringContainsString('img/hero.jpg', $html);
-            $this->assertStringContainsString('img/sprig.jpg', $m[1]);
-            $this->assertStringContainsString('<p>'.$word.'</p>', $m[1], $email);
-            $this->assertStringNotContainsString('<h1', $m[1]);
-            $this->assertSame(1, substr_count($html, '<h1>'), "$email $url の h1");
-        }
+        // エンジニアのホームも、2026-12-07 に大きな帯をやめて、ほかと同じ細い帯にした
+        $html = $this->as(self::EG)->get('/eg')->assertOk()->getContent();
+        $this->assertStringContainsString('<p>状況</p>', $html);
+        $this->assertStringNotContainsString('合う案件が、届く。', $html);
+        $this->assertSame(1, substr_count($html, '<h1>'));
         // SES は 2026-11-27 の SESダッシュボード.xlsx で、大きな帯をやめて「稼働状況」の細い帯にした（今やることも外した）
         // 管理者も v0.35.0 で SES に合わせた
         foreach ([[self::SES, '/ses'], [self::GEN, '/ses'], [self::ADMIN, '/admin']] as [$email, $url]) {
@@ -458,7 +451,7 @@ class V0220ThemeTest extends TestCase
 
     public function test_ac14_version(): void
     {
-        $this->assertSame('v0.40.1', config('park.version'));
-        foreach (['/', '/login', '/start/ses', '/start/engineer'] as $url) $this->get($url)->assertOk()->assertSee('v0.40.1');
+        $this->assertSame('v0.41.0', config('park.version'));
+        foreach (['/', '/login', '/start/ses', '/start/engineer'] as $url) $this->get($url)->assertOk()->assertSee('v0.41.0');
     }
 }
