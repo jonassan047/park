@@ -194,7 +194,7 @@ class CaseMailController extends Controller
         return $this->go((string) $r->input('back') === 'inbound' && $r->input('inbound') ? '/inbound/'.(int) $r->input('inbound') : ((string) $r->input('back') === 'pm' && $r->input('pm') ? '/provider-mails/'.(int) $r->input('pm') : "/cases/{$c->id}#mails"), $res['msg'], $res['type']);
     }
 
-    // 6 のあと：案件をくれた先へ書類を返した（応募した）ことを記録する。ここから面談依頼・成約へ進む
+    // 6 のあと：案件をくれた先（プロバイダー）へ応募メールを送信した（応募した）ことを記録する。ここから面談依頼・成約へ進む
     public function submitted(Request $r, int $mid)
     {
         $m = DB::table('case_mails')->find($mid);
@@ -208,7 +208,7 @@ class CaseMailController extends Controller
         if (!$replied && ($why = ReplyCheck::gate($m))) return $this->go($back ?? ApplyBoard::detailUrl($m->case_id, $m->engineer_id, []).'#reply-check', $why, 'bad');
         try {
             $appId = \App\Services\Workflow::apply($c->id, $m->engineer_id, ['start_ok' => 1, 'price_ok' => 1, 'style_ok' => 1, 'skip_confirm' => 1, 'condition_note' => $m->reply_note ?: '担当者が本人に確認のうえ応募'], $r->user());
-            \App\Services\Workflow::setStatus($appId, 'submitted', $r->user(), '', '案件をくれた先へ書類を返した');
+            \App\Services\Workflow::setStatus($appId, 'submitted', $r->user(), '', '応募メールを送信');
             CM::reply($c->id, $m->engineer_id, 'interested', $m->reply_note, $m->reply_via ?: 'ses', (int) $r->user()->id);
             if ($back) return $this->go($back, '応募したことを記録しました。面談依頼が来たら、［応募を開く］の「面談依頼が来た」に入れてください。');
             return $this->go("/applications/$appId", '応募したことを記録しました。面談依頼が来たら、この画面の「面談依頼が来た」に入れてください。');

@@ -365,6 +365,23 @@ class V0150CaseDetailSelectTest extends TestCase
             'start_ok' => '1', 'price_ok' => '1', 'style_ok' => '1'];
     }
 
+    // v0.40.1 見送り済み・募集終了の案件には、メールのリンクから「応募したい」を出せない
+    public function test_c2_link_interested_refused_when_declined_or_closed(): void
+    {
+        $cid = $this->mkCase(['confirm_items' => '']);
+        $a = $this->mkEng(self::SES1, '満点 太郎', 'M.T', ['Java', 'SQL']);
+        $tok = $this->sentToken($cid, $this->propose($cid), $a);
+        $this->flushSession();
+        DB::table('case_offers')->where('case_id', $cid)->where('engineer_id', $a)->update(['status' => 'declined']);
+        $this->get("/r/$tok/interested")->assertOk()->assertSee('見送り済みです')->assertDontSee('name="req_name');
+        $this->post("/r/$tok", $this->interestedBody($tok))->assertOk()->assertSee('見送り済みです');
+        $this->assertNull(DB::table('case_mails')->where('token', $tok)->value('replied_at'));
+        DB::table('case_offers')->where('case_id', $cid)->where('engineer_id', $a)->update(['status' => 'viewed']);
+        DB::table('cases')->where('id', $cid)->update(['status' => 'closed']);
+        $this->get("/r/$tok/interested")->assertOk()->assertSee('募集を終えました');
+        $this->assertSame(0, DB::table('applications')->where('case_id', $cid)->count());
+    }
+
     public function test_c2_reply_note_optional_without_confirm_items(): void
     {
         $cid = $this->mkCase(['confirm_items' => '']);

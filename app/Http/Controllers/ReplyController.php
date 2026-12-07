@@ -43,11 +43,26 @@ class ReplyController extends Controller
         return $why ? view('public.message', ['title' => 'この案件は見送れません', 'text' => $why.'　お手数ですが、案内を送った担当者に直接ご連絡ください。']) : null;
     }
 
+    // v0.40.1 使用済みのリンク。返事は問合せで上書きされることがあるので、返事の履歴で見る
+    // ・このリンクで「応募希望」か「見送り」を答え済みなら、どの答えも受け付けない（問合せだけの間は、何度でも答えられる）
+    // ・SES が手入力で「応募希望」「見送り」を記録済みのときは、リンクからの「応募希望」「見送り」だけ受け付けない（質問は通す）
+    private function usedMessage(object $m, string $answer)
+    {
+        $hist = fn () => DB::table('case_mail_replies')->where('case_id', $m->case_id)->where('engineer_id', $m->engineer_id)->whereIn('reply', ['interested', 'declined']);
+        $byLink = $hist()->where('via', 'link')->orderByDesc('id')->value('reply') ?: ($m->reply_via === 'link' && in_array($m->reply, ['interested', 'declined'], true) ? $m->reply : null);
+        $any = $byLink ?: ($hist()->orderByDesc('id')->value('reply') ?: (in_array($m->reply, ['interested', 'declined'], true) ? $m->reply : null));
+        if (!$byLink && !($any && in_array($answer, ['interested', 'declined'], true))) return null;
+        $what = $any === 'interested' ? '「応募希望」' : '「見送り」';
+        $next = $any === 'interested' ? '担当者が応募メールの送信など、手続きを進めます。' : 'この案件はここで終わりです。';
+        return view('public.message', ['title' => 'このリンクは使用済みです', 'text' => '「'.$m->title.'」には、すでに'.$what.'をお受けしています。'.$next.'このリンクからは、もう答えられません。ご不明な点は、案内を送った担当者に直接ご連絡ください。']);
+    }
+
     public function form(string $token, string $answer)
     {
         $m = $this->load($token);
         abort_unless(isset(CM::REPLIES[$answer]) && $answer !== 'none', 404);
         if ($v = $this->refused($m)) return $v;
+        if ($v = $this->usedMessage($m, $answer)) return $v;
         // v0.39.0 見送りは、応募済み・見送り済み・募集終了なら、理由を出してフォームを出さない
         if ($answer === 'declined' && ($v = $this->declineRefused($m))) return $v;
         // v0.40.0 「応募したい」は、応募済みなら文だけ。それ以外は、フォーム（案件の要約・必須の確認・確認事項・尚可・その他）の材料を渡す
@@ -61,8 +76,10 @@ class ReplyController extends Controller
     // v0.40.0 応募済み（applications あり）のとき、「応募したい」のフォームを出さない
     private function appliedMessage(object $m)
     {
-        if (!EgOffer::application($m->case_id, $m->engineer_id)) return null;
-        return view('public.message', ['title' => '応募済みです', 'text' => '「'.$m->title.'」には、すでに応募しています。選考の状況は、PARK にログインしてご確認ください。']);
+        $c = DB::table('cases')->find($m->case_id);
+        $why = EgOffer::reapplyWhy($c, (int) $m->engineer_id, EgOffer::offer($m->case_id, $m->engineer_id), EgOffer::application($m->case_id, $m->engineer_id));
+        if (!$why) return null;
+        return view('public.message', ['title' => 'この案件には応募できません', 'text' => '「'.$m->title.'」：'.$why.'　選考の状況は、PARK にログインしてご確認ください。']);
     }
 
     public function save(Request $r, string $token)
@@ -71,6 +88,7 @@ class ReplyController extends Controller
         $answer = (string) $r->input('answer');
         abort_unless(isset(CM::REPLIES[$answer]) && $answer !== 'none', 404);
         if ($v = $this->refused($m)) return $v;
+        if ($v = $this->usedMessage($m, $answer)) return $v;
         $note = str_in($r->input('note'));
         // v0.40.0 「応募したい」は、フォームの答え（理由・回答・条件）を確かめて記録する。まとめが reply_note になる
         if ($answer === 'interested') {

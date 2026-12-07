@@ -352,6 +352,10 @@ class CaseController extends Controller
         if ($u->role === 'eg' && ($why = EgOffer::applyWhy($c, DB::table('engineers')->find($eid), EgOffer::offer($id, (int) $eid), EgOffer::application($id, (int) $eid)))) {
             return $this->go($back, $why, 'bad');
         }
+        // SES の代理応募も、応募済み・見送り済み・募集終了は断る
+        if ($u->role !== 'eg' && ($why = EgOffer::reapplyWhy($c, (int) $eid, EgOffer::offer($id, (int) $eid), EgOffer::application($id, (int) $eid)))) {
+            return $this->go($back, $why, 'bad');
+        }
         // v0.40.0 エンジニア本人の応募は、メールのリンクと同じフォーム（必須の理由・確認事項の回答・尚可・その他）の答えが要る
         $mat = $answers = null;
         if ($u->role === 'eg') {

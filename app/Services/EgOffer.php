@@ -26,6 +26,15 @@ class EgOffer
         return DB::table('applications')->where('case_id', $caseId)->where('engineer_id', $eid)->first();
     }
 
+    // 応募・応募の依頼を出せない理由（できるなら null）。メールのリンク・SES の代理応募で使う（応募済み・見送り済み・募集終了）
+    public static function reapplyWhy(object $c, int $eid, ?object $offer, ?object $app): ?string
+    {
+        if ($app) return '応募済みです。上位調整で状況を見られます。';
+        if ($offer && $offer->status === 'declined') return self::DECLINED;
+        if ($c->status !== 'open') return self::CLOSED;
+        return null;
+    }
+
     // 応募できない理由（できるなら null）。本人の状態の文は Workflow::apply と同じ
     public static function applyWhy(object $c, object $e, ?object $offer, ?object $app): ?string
     {

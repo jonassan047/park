@@ -411,9 +411,12 @@ class V0400Test extends TestCase
         $this->assertSame(1, DB::table('case_mail_replies')->where('case_id', $l['cid'])->where('engineer_id', $l['eid'])->count());
         $this->assertSame(1, DB::table('app_notifications')->where('user_id', $sender)->where('title', 'like', '%さんから返事：%')->count());
         $this->assertSame(1, DB::table('app_notifications')->where('user_id', $egUser)->where('title', 'like', '応募を受け付けました：%')->count());
-        // 二重に押す：答えの行は足されるが、返事の履歴は同じ内容なら増えない
-        $this->post("/r/{$l['tok']}", $this->okForm())->assertOk();
-        $this->assertSame(2, DB::table('apply_answers')->count());
+        // v0.40.1 使用済みのリンク：二度目は受け付けない（答えの行も、返事の履歴も増えない）
+        $this->post("/r/{$l['tok']}", $this->okForm())->assertOk()->assertSee('このリンクは使用済みです');
+        $this->assertSame(1, DB::table('apply_answers')->count());
+        $this->get("/r/{$l['tok']}/interested")->assertOk()->assertSee('このリンクは使用済みです');
+        // 問合せで返事を上書きしても、応募希望は一度出しているので、もう一度は出せない
+        $this->post("/r/{$l['tok']}", ['answer' => 'question', 'note' => '質問です'])->assertOk()->assertSee('このリンクは使用済みです');
         $this->assertSame(1, DB::table('case_mail_replies')->where('case_id', $l['cid'])->where('engineer_id', $l['eid'])->count());
     }
 
@@ -490,15 +493,16 @@ class V0400Test extends TestCase
         $this->get('/r/' . str_repeat('0', 32) . '/interested')->assertNotFound();
     }
 
-    public function test_c_new_answer_resets_an_already_started_check(): void
+    public function test_c_second_answer_by_the_same_link_is_refused(): void
     {
         $l = $this->linkedFull();
         $this->post("/r/{$l['tok']}", $this->okForm())->assertOk();
         DB::table('case_mails')->where('id', $l['cm']->id)->update(['check_required_at' => now_str()]);
-        $this->post("/r/{$l['tok']}", $this->okForm(['appeal' => '新しいアピール']))->assertOk();
-        $this->assertNull(DB::table('case_mails')->find($l['cm']->id)->check_required_at);
-        $this->assertSame(2, DB::table('apply_answers')->count());
-        $this->assertStringContainsString('新しいアピール', (string) DB::table('case_mails')->find($l['cm']->id)->reply_note);
+        // v0.40.1 答えの出し直しはできない（使用済みのリンク）。精査は進んだまま
+        $this->post("/r/{$l['tok']}", $this->okForm(['appeal' => '新しいアピール']))->assertOk()->assertSee('このリンクは使用済みです');
+        $this->assertNotNull(DB::table('case_mails')->find($l['cm']->id)->check_required_at);
+        $this->assertSame(1, DB::table('apply_answers')->count());
+        $this->assertStringNotContainsString('新しいアピール', (string) DB::table('case_mails')->find($l['cm']->id)->reply_note);
     }
 
     public function test_c4_screen_apply_uses_the_same_form_and_saves_application_id(): void

@@ -29,7 +29,7 @@ class Todo
         $out = [];
         $weekAgo = date('Y-m-d H:i:s', strtotime('-3 days'));
         foreach ((clone $q)->where('a.status', 'submitted')->where('a.updated_at', '<', $weekAgo)->get() as $a) {
-            $out[] = self::item("{$a->eg_name} さん「{$a->title}」：書類を返して3日たちました", '先方の返事を確かめる（面談依頼が来たら記録）', "/applications/{$a->id}");
+            $out[] = self::item("{$a->eg_name} さん「{$a->title}」：応募メールを送って3日たちました", '先方の返事を確かめる（面談依頼が来たら記録）', "/applications/{$a->id}");
         }
         $now = now_str();
         $ivs = DB::table('interviews as iv')->joinSub((clone $q)->select('a.id', 'c.title', 'e.name as eg_name'), 'x', 'x.id', '=', 'iv.application_id')
@@ -76,7 +76,7 @@ class Todo
             if (in_array($m->case_id.'-'.$m->engineer_id, $applied)) continue;
             // 自社のエンジニアかは、案内メールの記録の route ではなく、エンジニアの今の会社で決める
             $who = (int) $m->eg_ses_id === $sesId ? $m->name : ($m->initials ?: 'グループの人');
-            if ($m->reply === 'interested') $out[] = self::item("{$who} さんが「応募したい」：{$m->title}", '書類を添付して先方に返し、「書類を返した」を押す', "/cases/{$m->case_id}#mails");
+            if ($m->reply === 'interested') $out[] = self::item("{$who} さんが「応募したい」：{$m->title}", '履歴書・業務経歴書を添えて、応募メールを先方に送り、「応募する」を押す', "/cases/{$m->case_id}#mails");
             if ($m->reply === 'question') $out[] = self::item("{$who} さんから質問：{$m->title}", ($m->reply_note ?: '内容を確かめて').'。答えて、返事を記録する', "/cases/{$m->case_id}#mails");
         }
         // パートナー側：自社から案内して、最後の結果が未記録の人（案件が終わっても、記録するまで残る。v0.17.0）。1人につき、上から最初に当たる1つ
