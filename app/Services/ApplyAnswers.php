@@ -56,9 +56,14 @@ class ApplyAnswers
         $fit = [];
         foreach (['req', 'pref'] as $side) foreach ($j[$side] as $it) if ($it['hit']) $fit[] = $it['name'].($it['label'] ? '（'.$it['label'].'）' : '');
 
+        // 見本（261208）：必須の欄で答えてもらうのは［必須］の確認事項だけ。［尚可］と印なしの項目は、尚可の一覧に入れる（回答は任意＝アピールの欄）
+        $asks = array_values(array_filter($confirm, fn ($l) => CaseConfirm::side($l) === 'req'));
+        $others = CaseConfirm::parse($confirm);
+        $prefList = array_values(array_unique(array_merge($others['pref'], $pref, $others['other'])));
+
         $price = $cm && $cm->price_text ? $cm->price_text : CaseMail::NO_PRICE;
         return ['cm' => $cm, 'price' => $price, 'req' => array_merge(skill_items($c->required_skills), $reqExp), 'fit' => $fit,
-            'missing' => $missing, 'confirm' => $confirm, 'pref' => $pref, 'prefHit' => $prefHit];
+            'missing' => $missing, 'confirm' => $asks, 'pref' => $pref, 'prefList' => $prefList, 'prefHit' => $prefHit];
     }
 
     // 入力を、文字だけの形にそろえる（配列などの変な値は空にする）

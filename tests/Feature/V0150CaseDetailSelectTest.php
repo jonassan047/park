@@ -349,8 +349,8 @@ class V0150CaseDetailSelectTest extends TestCase
         $tok = $this->sentToken($cid, $this->propose($cid), $a);
         $this->flushSession();
         $this->get("/r/$tok/interested")->assertOk()->assertSee('お答えが必須です')->assertSee('稼働開始はいつからですか');
-        // v0.40.0 「応募したい」は、確認事項の回答の欄（confirm_ans）で答える。空なら記録されず、同じ画面に戻る
-        $this->post("/r/$tok", ['answer' => 'interested', 'note' => ''])->assertRedirect("/r/$tok/interested")->assertSessionHasErrors('confirm_ans.0');
+        // v0.42.1 印の無い確認事項は、「応募したい」では尚可の一覧に出し、回答の欄は作らない（見本 261208）
+        $this->get("/r/$tok/interested")->assertDontSee('name="confirm_ans', false)->assertSee('・稼働開始はいつからですか');
         $this->post("/r/$tok", ['answer' => 'declined', 'note' => '  '])->assertSessionHasErrors('note'); // 見送りでも必須（仮置き）
         $this->assertNull(DB::table('case_mails')->where('token', $tok)->value('replied_at'), '空のひとことでは記録されない');
         $this->post("/r/$tok", $this->interestedBody($tok))->assertOk()->assertSee('ご返事を受け付けました');

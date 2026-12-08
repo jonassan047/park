@@ -3,7 +3,7 @@
      $c＝案件、$e＝エンジニア、$mat＝ApplyAnswers::material、$askUrl＝「ご質問」の行き先 --}}
 @php
 $styleText = lbl('workStyle', $c->work_style).($c->location ? '／'.$c->location : '');
-// 確かめる欄：マッチしなかった必須（req_reason）と、エンジニアへの確認事項（confirm_ans）を1つの一覧にする
+// 確かめる欄：マッチしなかった必須（req_reason）と、［必須］の確認事項（confirm_ans）を1つの一覧にする
 $asks = [];
 foreach ($mat['missing'] as $i => $name) $asks[] = ['label' => $name, 'field' => 'req_reason', 'i' => $i, 'name' => $name];
 foreach ($mat['confirm'] as $i => $line) $asks[] = ['label' => \App\Support\CaseConfirm::plain($line), 'field' => 'confirm_ans', 'i' => $i, 'name' => null];
@@ -30,9 +30,9 @@ $main = $alt !== null ? \App\Support\CaseConfirm::baseName($a['label']) : $a['la
 @endforeach
 @endif
 
-<h3>{{ $mat['pref'] ? '以下は尚可項目です。自由にアピールしてください' : '自由にアピールしてください' }}</h3>
-@if($mat['pref'])
-<ul class="pref-list">@foreach($mat['pref'] as $n)<li>・{{ $n }}</li>@endforeach</ul>
+<h3>{{ $mat['prefList'] ? '以下は尚可項目です。自由にアピールしてください' : '自由にアピールしてください' }}</h3>
+@if($mat['prefList'])
+<ul class="pref-list">@foreach($mat['prefList'] as $n)<li>・{{ $n }}</li>@endforeach</ul>
 @endif
 <div class="field"><textarea name="appeal" rows="6" aria-label="アピールポイント（任意）">{{ old('appeal') }}</textarea>
 @if($errors->first('appeal'))<small class="bad-text">{{ $errors->first('appeal') }}</small>@endif</div>
