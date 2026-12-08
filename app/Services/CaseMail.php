@@ -108,7 +108,7 @@ class CaseMail
             $missing = [];
             foreach ($score['missing'] ?? [] as $m) if (str_starts_with((string) $m, '必須 ')) $missing[] = mb_substr((string) $m, 3);
         }
-        $check = \App\Support\CaseConfirm::requiredCheck($missing, url(isset($e->id) ? "/engineers/{$e->id}/skills" : '/login'), $lines);
+        $check = \App\Support\CaseConfirm::requiredCheck($missing, mail_url(isset($e->id) ? "/engineers/{$e->id}/skills" : '/login', isset($e->id) ? 'eg' : null), $lines);
         if ($check === '') $tpl = preg_replace('/^\{必須の確認\}[ \x{3000}]*(?:\R|$)/mu', '', $tpl) ?? $tpl;
         else $tpl = \App\Support\CaseConfirm::withSlot($tpl); // 本文に差し込みが無いときも、自動で足す
         $out = strtr($tpl, [
@@ -168,12 +168,12 @@ class CaseMail
                 ? ($inbound ? "\n※このメールに返信すると、担当者と PARK に届きます。" : "\n※このメールに返信しても、担当者に届きます。")
                 : ($inbound ? "\n※このメールに返信すると、PARK を通して案件の担当者に届きます。署名などの個人の連絡先は書かなくてかまいません。"
                     : "\n※PARK のグループの案件です。このメールへの返信は担当者に届かないので、上のリンクからお願いします。");
-            $body .= "\n\n▼ご返事はこちらから（押すだけで担当者に届きます）\n"
-                ."応募したい：".url("/r/$token/interested")."\n質問がある：".url("/r/$token/question")."\n見送る　　：".url("/r/$token/declined")
+            $body .= "\n\n▼ご返事はこちらから（PARK にエンジニアとしてログインして答えます）\n"
+                ."応募したい：".mail_url("/r/$token/interested", 'eg')."\n質問がある：".mail_url("/r/$token/question", 'eg')."\n見送る　　：".mail_url("/r/$token/declined", 'eg')
                 .$note
                 // PARK の画面で案件を開き、担当者への質問や応募ができるように（v0.10.0）
-                ."\n\n▼案件の詳細（PARK にログインして見られます。担当者への質問もここから）\n".url("/cases/{$c->id}")
-                ."\n▼あなたに届いた案件の一覧\n".url('/eg/offers')
+                ."\n\n▼案件の詳細（PARK にログインして見られます。担当者への質問もここから）\n".mail_url("/cases/{$c->id}", 'eg')
+                ."\n▼あなたに届いた案件の一覧\n".mail_url('/eg/offers', 'eg')
                 // 返信を探すための印（件名にも付ける）。消さないでもらう
                 ."\n\n――――――――――\n［システム伝達項目・消さないでください］\n案内番号：PARK-".ReplyTokens::tagOf($replyToken)."\n案件 ID：".(($c->code ?? null) ?: '—');
             $to = $e->email ?: DB::table('users')->where('engineer_id', $e->id)->value('email');

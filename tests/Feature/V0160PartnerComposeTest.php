@@ -268,7 +268,7 @@ class V0160PartnerComposeTest extends TestCase
         $this->assertNull($mail->reply_to, '他社の人に個人のアドレスを出さない');
         $this->assertStringContainsString('B.B', $mail->body);
         $this->assertStringNotContainsString('他社 花子', $mail->body, 'エンジニアの氏名は入れない');
-        $this->assertStringContainsString("/cases/{$w['cid']}#referral", $mail->body);
+        $this->assertStringContainsString("/cases/{$w['cid']}?as=ses#referral", $mail->body);
         $this->assertStringNotContainsString('{', $mail->body);
         $this->assertTrue(DB::table('app_notifications')->where('user_id', $x->id)->where('link', "/cases/{$w['cid']}#referral")->where('title', 'like', 'エンジニアの紹介の依頼：%')->exists());
         $this->assertTrue(DB::table('audit_log')->where('action', 'case-referral-send')->exists());
@@ -604,7 +604,7 @@ class V0160PartnerComposeTest extends TestCase
 
     public function test_version(): void
     {
-        $this->assertSame('v0.42.2', config('park.version'));
-        $this->get('/login')->assertOk()->assertSee('v0.42.2');
+        $this->assertSame('v0.43.0', config('park.version'));
+        $this->get('/login')->assertOk()->assertSee('v0.43.0');
     }
 }

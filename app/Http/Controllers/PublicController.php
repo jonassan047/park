@@ -87,7 +87,16 @@ class PublicController extends Controller
         Auth::logout();
         $r->session()->invalidate();
         $r->session()->regenerateToken();
+        // v0.43.0 「ログアウトして、このリンクを開き直す」：PARK の中のアドレスだけに戻す
+        $next = $r->input('next');
+        if (is_string($next) && str_starts_with($next, url('/').'/')) return redirect($next);
         return redirect('/login');
+    }
+
+    // v0.43.0 招待・パスワード再設定のリンクは、受け取った本人のもの。ほかの人でログインしているブラウザでは開かせない
+    private function onlyRecipient(?object $u): void
+    {
+        if ($u && auth()->check() && (int) auth()->id() !== (int) $u->id) deny_link('メールを受け取った本人');
     }
 
     public function setupForm()
@@ -142,6 +151,7 @@ class PublicController extends Controller
         if ($row && $row->token_kind === 'reset') return redirect("/reset/$token");
         $u = Registration::userByRegisterToken($token);
         if (!$u) return $this->unusable();
+        $this->onlyRecipient($u);
         $isRep = Requirements::isRep($u);
         return view('public.invite', ['u' => $u, 'token' => $token, 'role' => $u->role, 'isRep' => $isRep, 'v' => Requirements::values($u, $u->role, $isRep)]);
     }
@@ -153,6 +163,7 @@ class PublicController extends Controller
         if ($row && $row->token_kind === 'reset') return redirect("/reset/$token");
         $u = Registration::userByRegisterToken($token);
         if (!$u) return $this->unusable();
+        $this->onlyRecipient($u);
         $isRep = Requirements::isRep($u);
         $data = Registration::cleanInput($r->all(), $u->role, $isRep);
         $r->merge($data);
@@ -180,6 +191,7 @@ class PublicController extends Controller
     {
         $u = Registration::userByRegisterToken($token);
         if (!$u) return $this->unusable();
+        $this->onlyRecipient($u);
         if ($r->user() && (int) $r->user()->id === (int) $u->id) {
             Auth::logout();
             $r->session()->invalidate();
@@ -213,7 +225,8 @@ class PublicController extends Controller
     {
         $row = Registration::tokenRow($token);
         if ($row && $row->token_kind === 'register') return redirect("/invite/$token");
-        if (!Registration::userByResetToken($token)) return $this->unusable();
+        if (!($u = Registration::userByResetToken($token))) return $this->unusable();
+        $this->onlyRecipient($u);
         return view('public.reset', ['token' => $token]);
     }
 
@@ -223,6 +236,7 @@ class PublicController extends Controller
         if ($row && $row->token_kind === 'register') return redirect("/invite/$token");
         $u = Registration::userByResetToken($token);
         if (!$u) return $this->unusable();
+        $this->onlyRecipient($u);
         $r->validate(['password' => 'required|string|min:8|confirmed'], [], ['password' => 'パスワード']);
         DB::table('users')->where('id', $u->id)->update(['password' => Hash::make((string) $r->input('password')), 'token' => null, 'token_expires' => null, 'token_kind' => null, 'last_login' => now_str(), 'updated_at' => now_str()]);
         N::audit($u->id, 'password-reset', '');

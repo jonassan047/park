@@ -66,6 +66,10 @@ class AccountController extends Controller
         $u->role = $to;
         $u->syncOriginalAttribute('role');
         // intended は使わない（別の立場の画面に送られて 403 になるのを防ぐ）。足りない項目・同意は、入った先で role ミドルウェアが回す
+        // v0.43.0 例外：メールのリンクから来た人で、選んだ立場がリンクの宛先と同じなら、そのリンクへ戻す
+        $back = (string) $r->session()->pull('url.intended');
+        parse_str((string) parse_url($back, PHP_URL_QUERY), $q);
+        if (str_starts_with($back, url('/').'/') && (($q['as'] ?? null) === $to || ($to === 'eg' && str_starts_with($back, url('/r').'/')))) return redirect($back);
         [$home, $msg] = W::profileHome($u);
         return $this->go($home, $msg);
     }

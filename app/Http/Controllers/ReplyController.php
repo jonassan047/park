@@ -10,7 +10,7 @@ use App\Services\Notifier as N;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
-// 案内メールの返事のリンク（ログインしなくてよい）。
+// 案内メールの返事のリンク。v0.43.0：案内を受け取ったエンジニア本人が、エンジニアの立場でログインしたときだけ開ける（routes の role と ownerOnly）。
 // リンクを開いただけでは記録しない（メールソフトが先に開くことがあるため）。画面のボタンを押して記録する
 class ReplyController extends Controller
 {
@@ -19,7 +19,15 @@ class ReplyController extends Controller
         $m = DB::table('case_mails as m')->join('cases as c', 'c.id', '=', 'm.case_id')->join('engineers as e', 'e.id', '=', 'm.engineer_id')
             ->where('m.token', $token)->select('m.*', 'c.title', 'c.code as case_code', 'c.status as case_status', 'e.name as eg_name', 'e.nickname', 'e.status as eg_status', 'e.suspended_at as eg_suspended_at')->first();
         abort_unless($m, 404);
+        $this->ownerOnly($m);
         return $m;
+    }
+
+    // SES・管理者・ほかのエンジニアには、案件名も氏名も出さない（担当者が本人の代わりに返事をしてしまわないように）
+    private function ownerOnly(object $m): void
+    {
+        $u = auth()->user();
+        if (!$u || $u->role !== 'eg' || (int) $u->engineer_id !== (int) $m->engineer_id) deny_link('案内を受け取ったエンジニア本人');
     }
 
     // 停止中・退会済のエンジニアの返事は受け付けない（やさしい文面の画面を返す）
@@ -117,7 +125,8 @@ class ReplyController extends Controller
         $label = CM::REPLIES[$answer];
         $who = $m->route === 'own' ? $m->eg_name : 'グループのエンジニア';
         // 案内メールは SES 担当者か管理者の立場で送るもの。兼任の人には、その立場あてのお知らせにする
-        $senderRole = $m->sent_by ? DB::table('users')->where('id', $m->sent_by)->value('role') : null;
+        // 兼任の管理者が担当者の立場で送った案内（ses_id あり）は、担当者あて（v0.43.0。管理者あてにすると、メールのリンクが開けない）
+        $senderRole = $m->ses_id ? 'ses' : ($m->sent_by ? DB::table('users')->where('id', $m->sent_by)->value('role') : null);
         // パートナー経由（mode=partner）は、送った担当者が受注 SES ではなく「案内済メール」を見られない。見られる「紹介の依頼」の欄へ案内する
         $replyLink = $m->mode === \App\Services\CaseSearch::MODE_PARTNER ? "/cases/{$m->case_id}#referral" : "/cases/{$m->case_id}#mails";
         if ($m->sent_by) N::notify((int) $m->sent_by, "{$who} さんから返事：{$label}（{$m->title}）".\App\Services\Ids::tag(DB::table('cases')->where('id', $m->case_id)->value('code')),$note ?: '', $replyLink, true, 'reply', in_array($senderRole, ['admin', 'ses'], true) ? $senderRole : null);

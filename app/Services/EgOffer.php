@@ -86,7 +86,7 @@ class EgOffer
         // 送った担当者にお知らせ（案内メールを送った人。兼任の人には、その立場あてにする）
         if ($mail && $mail->sent_by) {
             $who = $mail->route === 'own' ? DB::table('engineers')->where('id', $eid)->value('name') : 'グループのエンジニア';
-            $senderRole = DB::table('users')->where('id', $mail->sent_by)->value('role');
+            $senderRole = $mail->ses_id ? 'ses' : DB::table('users')->where('id', $mail->sent_by)->value('role'); // 担当者の立場で送った案内は担当者あて
             // パートナー経由（mode=partner）は、送った担当者が「案内済メール」を見られない。見られる「紹介の依頼」の欄へ案内する
             $link = $mail->mode === CaseSearch::MODE_PARTNER ? "/cases/{$caseId}#referral" : "/cases/{$caseId}#mails";
             Notifier::notify((int) $mail->sent_by, "{$who} さんから返事：".CaseMail::REPLIES['declined']."（{$c->title}）".Ids::tag($code), $reason.($note !== null ? "\n".$note : ''), $link, true, 'reply',

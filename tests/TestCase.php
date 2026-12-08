@@ -14,8 +14,32 @@ abstract class TestCase extends BaseTestCase
     // 既存のテストは案件の中身を確かめるのが目的なので、指定が無ければ見本のプロバイダーを足して送る。必須の確かめは $autoProvider = false で行う
     protected bool $autoProvider = true;
 
+    // 返事のリンク（/r/{token}）は、本人のエンジニアでログインしないと開けない（v0.43.0）。
+    // 返事の中身を確かめるテストは、本人で入った形にして開く。権限そのものの確かめは $autoReplyLogin = false で行う
+    protected bool $autoReplyLogin = true;
+
+    public function get($uri, array $headers = [])
+    {
+        $this->loginForReplyLink($uri);
+        return parent::get($uri, $headers);
+    }
+
+    private function loginForReplyLink($uri): void
+    {
+        if (!$this->autoReplyLogin || !is_string($uri) || !preg_match('#^/r/([0-9a-f]{32})#', $uri, $m)) return;
+        $eid = DB::table('case_mails')->where('token', $m[1])->value('engineer_id');
+        if (!$eid) return;
+        $id = DB::table('users')->where('engineer_id', $eid)->value('id');
+        if (!$id) {
+            $id = DB::table('users')->insertGetId(['email' => "reply-eg{$eid}@example.test", 'name' => '返事 本人', 'role' => 'eg', 'engineer_id' => $eid, 'active' => 1, 'created_at' => now_str(), 'updated_at' => now_str()]);
+        }
+        $this->completeProfile((int) $id);
+        $this->actingAs(\App\Models\User::find($id))->withSession([\App\Support\TwoFactor::SESSION_KEY => $id]);
+    }
+
     public function post($uri, array $data = [], array $headers = [])
     {
+        $this->loginForReplyLink($uri);
         if ($this->autoProvider && is_string($uri) && preg_match('#^/cases(/\d+)?$#', parse_url($uri, PHP_URL_PATH) ?? '') && !array_key_exists('provider_id', $data)) {
             $pid = DB::table('providers')->where('email', 'test-provider@example.test')->value('id')
                 ?: DB::table('providers')->insertGetId(['name' => 'テスト提供元', 'sei' => 'テスト', 'email' => 'test-provider@example.test', 'created_at' => now_str(), 'updated_at' => now_str()]);

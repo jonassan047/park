@@ -783,7 +783,7 @@ class CaseSearch
     // 必須のチェック漏れの確認の節（M020。本人あて）。スキル登録の画面へのリンク付き。全部マッチなら ''
     private static function requiredCheckFor(array $row, array $confirm = []): string
     {
-        return CaseConfirm::requiredCheck(self::missingReq($row), url('/engineers/'.(int) $row['e']->id.'/skills'), $confirm);
+        return CaseConfirm::requiredCheck(self::missingReq($row), mail_url('/engineers/'.(int) $row['e']->id.'/skills', 'eg'), $confirm);
     }
 
     private static function clean(?string $v): string
@@ -872,7 +872,7 @@ class CaseSearch
             $ini = DB::table('engineers')->where('id', (int) $id)->value('initials');
             $label = $ini ?: '（イニシャル未登録）';
             $lines[] = '・'.$label;
-            $b = CaseConfirm::requiredCheck($missing[(int) $id] ?? [], url('/engineers/'.(int) $id.'/skills'), $confirm);
+            $b = CaseConfirm::requiredCheck($missing[(int) $id] ?? [], mail_url('/engineers/'.(int) $id.'/skills', 'ses'), $confirm);
             if ($b !== '') $checks[] = '【'.$label.'】'."\n".$b;
         }
         $list = $lines ? implode("\n", $lines) : '（指定なし。貴社のエンジニアからお探しください）';
@@ -979,7 +979,7 @@ class CaseSearch
                 $claimed = DB::table('case_search_staff')->where('id', $st->id)->whereNull('sent_at')->update(['sent_at' => now_str(), 'sent_by' => $u->id, 'in_batch' => false, 'checked' => false, 'updated_at' => now_str()]);
                 if (!$claimed) { $skipped++; continue; }
                 $text = self::renderStaff($body, $user, (array) json_decode((string) $st->engineer_ids, true), $missing, $confirmNames);
-                $text .= "\n\n▼案件の画面（紹介の依頼）\n".url("/cases/{$c->id}#referral")."\n※このメールに返信しても届きません。ご返事（案内・推薦・辞退）は上の画面からお願いします。";
+                $text .= "\n\n▼案件の画面（紹介の依頼）\n".mail_url("/cases/{$c->id}#referral", 'ses')."\n※このメールに返信しても届きません。ご返事（案内・推薦・辞退）は上の画面からお願いします。";
                 // Reply-To は付けない：他社の人に個人のアドレスを出さない。返事は PARK の画面で受ける
                 $outbox = N::queueMail($user->email, $user->name, $subject, $text, 'case-referral', null, null);
                 N::notify((int) $user->id, 'エンジニアの紹介の依頼：'.$c->title.Ids::tag($c->code ?? null), '案件「'.$c->title.'」で、貴社のエンジニアのご紹介をお願いしています。案件の画面の「紹介の依頼」から、ご確認ください。',

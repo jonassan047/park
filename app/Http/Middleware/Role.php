@@ -52,10 +52,15 @@ class Role
                 } elseif ($request->is('login/role')) {
                     return $next($request);
                 } else {
+                    // メールのリンクから来た人は、立場を選んだあと、そのリンクへ戻す（立場が合うときだけ。chooseRole）
+                    if ($request->isMethod('get') && ($request->query('as') !== null || $request->is('r/*'))) $request->session()->put('url.intended', $request->fullUrl());
                     return redirect('/login/role');
                 }
             }
         }
+        // v0.43.0 メールのリンク（?as=宛先の立場）は、その立場で入っている人だけが開ける
+        $as = $request->query('as');
+        if (in_array($as, ['admin', 'ses', 'eg'], true) && $u->role !== $as) deny_link(['admin' => '管理者', 'ses' => '担当者', 'eg' => 'エンジニア'][$as]);
         // 必須項目や同意が足りない人は、いまの立場で「足りない項目の画面」だけを通す（判定は立場ごと。ログアウトはそのまま使える）
         if (!$request->is('register/complete') && Requirements::missing(DB::table('users')->find($u->id), $u->role)) return redirect('/register/complete');
         if ($roles && !in_array($u->role, $roles, true)) abort(403, 'このページを見る権限がありません。');

@@ -14,6 +14,16 @@ class Notifier
         return !in_array(config('mail.default'), ['log', 'array', null], true);
     }
 
+    // 管理者の送信箱で出すとき（v0.43.0）：本人だけのリンク（返事・招待・再設定）と確認コードは伏せる。
+    // メールを送らず保存だけの設定では、送信箱がリンクを受け取る唯一の場所なので、伏せない
+    public static function maskForScreen(string $text, string $kind): string
+    {
+        if (!self::canSend()) return $text;
+        $text = CaseMail::hideReplyLinks($text);
+        $text = preg_replace('#https?://\S+/(?:invite|reset)/[0-9A-Za-z]+\S*#', '（本人用のリンク）', $text) ?? $text;
+        return $kind === '2fa' ? (preg_replace('/\d{6}/', '******', $text) ?? $text) : $text;
+    }
+
     public static function queueMail(?string $to, ?string $name, string $subject, string $body, string $kind = 'general', ?string $replyTo = null, ?string $fromName = null, bool $plain = false, bool $deliverNow = true): ?int
     {
         // $deliverNow を false にすると、行を作るだけで送らない（トランザクションの中から呼ぶとき。commit のあとに deliver を呼ぶ）
@@ -93,7 +103,7 @@ class Notifier
         if (!$u || !$u->active) return;
         DB::table('app_notifications')->insert(['user_id' => $userId, 'title' => $title, 'body' => $body, 'link' => $link, 'created_at' => now_str(), 'for_role' => $forRole]);
         if ($mail && $u->mail_opt_in) {
-            $url = $link ? "\n\n▼詳しくはこちら\n".url($link) : '';
+            $url = $link ? "\n\n▼詳しくはこちら\n".mail_url($link, $forRole) : '';
             // 兼任の人には、どの立場あてのメールかを頭に書く
             $head = $forRole && Workflow::isDual($u) ? ['ses' => '【担当者あて】', 'admin' => '【管理者あて】', 'eg' => '【エンジニアあて】'][$forRole]."\n" : '';
             // 担当者の立場あては、兼任の管理者にも「会社名 氏名」で宛名を書く（管理者の企業名は出さない）

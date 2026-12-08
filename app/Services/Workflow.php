@@ -950,7 +950,7 @@ class Workflow
                 ."\n合う点：".(implode('、', array_slice($s['reasons'], 0, 4)) ?: '—').($message ? "\n\n管理者より：$message" : '')
                 .self::distributeNotes($c, $eid, $s['noCheck'] ?? [])
                 ."\n\n条件を確認のうえ、応募するか見送るかを選んでください。"
-                ."\n\n届いた案件の一覧：".url('/eg/offers'),
+                ."\n\n届いた案件の一覧：".mail_url('/eg/offers', 'eg'),
                 "/cases/$caseId", true, 'offer');
             $bySes[$e->ses_id][] = "{$e->name}（{$s['score']}点）";
             $count++;
@@ -970,7 +970,7 @@ class Workflow
         $lines = array_values(array_filter(array_map('trim', preg_split('/\R/u', (string) ($c->confirm_items ?? ''))), fn ($x) => $x !== ''));
         $out = '';
         if ($lines) $out .= "\n\n■ご確認ください\n".implode("\n", CaseConfirm::textLines($lines, $c->code ?? null));
-        $check = CaseConfirm::requiredCheck($noCheck, url("/engineers/{$eid}/skills"), $lines);
+        $check = CaseConfirm::requiredCheck($noCheck, mail_url("/engineers/{$eid}/skills", 'eg'), $lines);
         if ($check !== '') $out .= "\n\n".$check;
         return $out;
     }

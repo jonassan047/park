@@ -48,9 +48,9 @@ Route::post('/forgot', [Pub::class, 'forgot'])->middleware('throttle:5,1');
 Route::post('/ai/worker/next', [Ai::class, 'next'])->middleware('throttle:120,1');
 Route::post('/ai/worker/{id}/result', [Ai::class, 'result'])->middleware('throttle:120,1');
 
-// 案内メールの返事のリンク（ログインしなくてよい）
-Route::get('/r/{token}/{answer}', [Rep::class, 'form'])->where('token', '[0-9a-f]{32}');
-Route::post('/r/{token}', [Rep::class, 'save'])->where('token', '[0-9a-f]{32}')->middleware('throttle:20,1');
+// 案内メールの返事のリンク（v0.43.0：ログインが要る。本人のエンジニアだけ。確かめるのは ReplyController）
+Route::get('/r/{token}/{answer}', [Rep::class, 'form'])->where('token', '[0-9a-f]{32}')->middleware('role');
+Route::post('/r/{token}', [Rep::class, 'save'])->where('token', '[0-9a-f]{32}')->middleware(['role', 'throttle:20,1']);
 Route::get('/manual', [Man::class, 'index']);
 Route::get('/manual/{kind}', [Man::class, 'show']);
 // 区切りのページ「ここからは SES／エンジニアの作業です」（ログインしなくても開ける）

@@ -163,8 +163,10 @@ class UiUnifyTest extends TestCase
         $eg = $this->get('/engineers/new?ses=1')->getContent();
         $this->assertPair($eg, 'name', 'エンジニアの仮登録'); // ふりがなは仮登録では聞かず、本登録の画面で聞く（台帳 K15）
         $this->post('/engineers', ['ses_id' => '1', 'name_sei' => '並び', 'name_mei' => '確認', 'email' => 'ui-pair@park.example']);
+        auth()->logout(); // 招待のリンクは本人のもの（v0.43.0）
         $reg = $this->get('/invite/'.DB::table('users')->where('email', 'ui-pair@park.example')->value('token'))->assertOk()->getContent();
         $this->assertPair($reg, 'name', 'エンジニアの本登録'); $this->assertPair($reg, 'kana', 'エンジニアの本登録');
+        $this->admin();
         $edit = $this->get('/engineers/1/edit')->getContent();
         $this->assertPair($edit, 'name', 'プロフィールの編集'); $this->assertPair($edit, 'kana', 'プロフィールの編集');
         $acc = $this->get('/account')->getContent();

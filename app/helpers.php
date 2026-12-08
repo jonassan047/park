@@ -658,3 +658,23 @@ function notice_head(string $title): array
     foreach ($map as $re => $w) if (preg_match($re, $title)) return [$code, $w, $title];
     return [$code, null, $title];
 }
+
+// ---------- メールのリンクの「宛先の立場」（v0.43.0） ----------
+// メールに載せる画面のリンクには ?as=eg／ses／admin を付ける。違う立場で入っている人には開かせない（role ミドルウェアが確かめる）。
+if (!function_exists('mail_url')) {
+    function mail_url(string $path, ?string $role = null): string
+    {
+        if (!in_array($role, ['admin', 'ses', 'eg'], true)) return url($path);
+        [$p, $frag] = array_pad(explode('#', $path, 2), 2, null);
+        return url($p).(str_contains($p, '?') ? '&' : '?').'as='.$role.($frag !== null ? '#'.$frag : '');
+    }
+}
+
+// リンクの宛先と違う人が開いた：中身は何も出さず、「宛先の人でログインし直してください」の画面（errors/403）にする
+if (!function_exists('deny_link')) {
+    function deny_link(string $who): never
+    {
+        request()->attributes->set('park_link_for', $who);
+        abort(403, 'このリンクを開く権限がありません。');
+    }
+}

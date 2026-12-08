@@ -71,6 +71,7 @@ class KanaFieldsTest extends TestCase
         $this->assertNull($u->kana);
         // 本登録の画面には、ふりがなの欄（任意）がある
         $this->flushSession();
+        auth()->logout(); // 招待のリンクは本人のもの（v0.43.0）
         $this->get('/invite/'.$u->token)->assertOk()->assertSee('ふりがな（姓）');
     }
 }

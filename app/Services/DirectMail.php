@@ -168,11 +168,11 @@ class DirectMail
     // ---------- メールの本文 ----------
 
     // 宛名・送った人の本文・誰から・返信先・PARK の画面の URL。あとから Notifier::queueMail が署名の足を付ける
-    public static function compose(string $toName, string $body, string $fromLabel, bool $hasReplyTo, int $mailId): string
+    public static function compose(string $toName, string $body, string $fromLabel, bool $hasReplyTo, int $mailId, ?string $toRole = null): string
     {
         return "{$toName} 様\n\n".$body."\n\n――――――――――\n{$fromLabel} から、PARK の連絡メールでお送りしています。\n"
             .($hasReplyTo ? "このメールに返信すると、{$fromLabel} に届きます。\n" : '')
-            .'PARK の画面でも読めます：'.url("/mails/{$mailId}");
+            .'PARK の画面でも読めます：'.mail_url("/mails/{$mailId}", $toRole);
     }
 
     private static function trimAll(?string $s): string
@@ -227,7 +227,7 @@ class DirectMail
                 $toLabel = staff_label($to); $toName = $toLabel; $eid = null;
             }
             $replyTo = self::replyToAllowed($u, $to) ? ($u->email ?: null) : null;
-            $outbox = N::queueMail($to->email, $toName, $subject, self::compose($toName, $body, $fromLabel, (bool) $replyTo, $mailId), self::KIND, $replyTo, $u->role === 'admin' ? admin_sender($u) : $fromLabel);
+            $outbox = N::queueMail($to->email, $toName, $subject, self::compose($toName, $body, $fromLabel, (bool) $replyTo, $mailId, $toRole), self::KIND, $replyTo, $u->role === 'admin' ? admin_sender($u) : $fromLabel);
             DB::table('direct_mail_recipients')->insert(['direct_mail_id' => $mailId, 'to_user_id' => $to->id, 'to_engineer_id' => $eid, 'to_role' => $toRole,
                 'to_label' => mb_substr($toLabel, 0, 200), 'outbox_id' => $outbox, 'created_at' => now_str()]);
             // 画面のお知らせだけ（メールは本体が届くので重ねない）

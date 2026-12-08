@@ -5,7 +5,7 @@
 <div class="cols"><div>
 <x-card title="送信箱">@if($canSend)<x-post action="/admin/mail/flush" label="送信待ちを今すぐ送る" cls="ghost small" />@endif
 <x-table :head="['日時', '宛先', '差出人', '件名', '種類', '状態', '']" :count="$list->count()">
-@foreach($list as $m)<tr><td>{{ fmt_dt($m->created_at) }}</td><td>{{ $m->to_name }}<div class="muted">{{ $m->to_email }}</div></td><td>{{ $m->from_name ?: '既定' }}</td><td>{{ $m->subject }}</td><td>{{ $m->kind }}</td>
+@foreach($list as $m)<tr><td>{{ fmt_dt($m->created_at) }}</td><td>{{ $m->to_name }}<div class="muted">{{ $m->to_email }}</div></td><td>{{ $m->from_name ?: '既定' }}</td><td>{{ \App\Services\Notifier::maskForScreen($m->subject, $m->kind) }}</td><td>{{ $m->kind }}</td>
 <td>{{ badge('mailStatus', $m->status) }}@if($m->error)<div class="bad-text small">{{ $m->error }}</div>@endif</td><td><a href="{{ url('/admin/mail/'.$m->id) }}">中身</a></td></tr>@endforeach
 </x-table></x-card>
 </div><div>
