@@ -44,7 +44,7 @@
 <li>金額：{{ $mat['other']['price'] !== '' ? $mat['other']['price'] : '—' }}　／　本人の下限 {{ man($mat['other']['min_price']) }}</li>
 <li>場所・働き方：案件 {{ $mat['other']['place'] ?: '—' }}（{{ $mat['other']['case_style'] }}）　／　本人の希望 {{ $mat['other']['eg_style'] }}</li>
 @if($mat['other']['app'])
-<li>応募の画面での答え：開始に間に合う {{ $yes($mat['other']['app']['start_ok']) }}　金額 {{ $yes($mat['other']['app']['price_ok']) }}　働き方・場所 {{ $yes($mat['other']['app']['style_ok']) }}</li>
+@if($mat['other']['app']['start_ok'] !== null)<li>応募の画面での答え：開始に間に合う {{ $yes($mat['other']['app']['start_ok']) }}　金額 {{ $yes($mat['other']['app']['price_ok']) }}　働き方・場所 {{ $yes($mat['other']['app']['style_ok']) }}</li>@endif
 <li>気になること：{{ $mat['other']['app']['note'] ?: '—' }}</li>
 @endif
 </ul>

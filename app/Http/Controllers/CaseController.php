@@ -356,7 +356,7 @@ class CaseController extends Controller
         if ($u->role !== 'eg' && ($why = EgOffer::reapplyWhy($c, (int) $eid, EgOffer::offer($id, (int) $eid), EgOffer::application($id, (int) $eid)))) {
             return $this->go($back, $why, 'bad');
         }
-        // v0.40.0 エンジニア本人の応募は、メールのリンクと同じフォーム（必須の理由・確認事項の回答・尚可・その他）の答えが要る
+        // v0.40.0 エンジニア本人の応募は、メールのリンクと同じフォーム（必須の理由・確認事項の回答・尚可）の答えが要る
         $mat = $answers = null;
         if ($u->role === 'eg') {
             $e = DB::table('engineers')->find($eid);
@@ -365,8 +365,8 @@ class CaseController extends Controller
             $answers = ApplyAnswers::build($r->all(), $mat);
         }
         try {
-            // エンジニアからは確認の項目だけを受け取る（本人確認の省略 skip_confirm・提示の金額 proposed_price は指定させない）。その他のメッセージが condition_note
-            $appId = W::apply($id, $eid, $u->role === 'eg' ? ['start_ok' => $answers['cond']['start_ok'], 'price_ok' => $answers['cond']['price_ok'], 'style_ok' => $answers['cond']['style_ok'], 'condition_note' => $answers['message']] : $r->all(), $u);
+            // エンジニアからは確認の項目だけを受け取る（本人確認の省略 skip_confirm・提示の金額 proposed_price は指定させない）。条件の3つは聞いていないので null（2026-12-08）
+            $appId = W::apply($id, $eid, $u->role === 'eg' ? ['start_ok' => null, 'price_ok' => null, 'style_ok' => null] : $r->all(), $u);
             $note = $answers ? ApplyAnswers::save($c, $e, $mat['cm'], $answers, 'app', $appId) : str_in($r->input('condition_note'));
             CM::reply($id, $eid, 'interested', $note, $u->role === 'eg' ? 'app' : 'ses', (int) $u->id);
             if ($answers) ReplyCheck::clearFor($id, (int) $eid); // 新しい答えで、精査をやり直す

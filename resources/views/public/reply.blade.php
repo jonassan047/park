@@ -1,5 +1,5 @@
 @php $labels = \App\Services\CaseMail::REPLIES; @endphp
-@extends('layouts.app', ['title' => ['interested' => '案件へ応募', 'question' => '質問事項', 'declined' => '案件見送り'][$answer] ?? 'ご返事のお願い', 'ttlName' => !empty($e->code) ? id_person($e->code, $e->name) : null])
+@extends('layouts.app', ['title' => ['interested' => '案件への応募', 'question' => '質問事項', 'declined' => '案件見送り'][$answer] ?? 'ご返事のお願い', 'ttlName' => !empty($e->code) ? id_person($e->code, $e->name) : null])
 @section('content')
 <x-card><form method="post" action="{{ url('/r/'.$token) }}" class="narrow form-wide">@csrf
 @if($m->case_status !== 'open')<p class="note">この案件は、すでに募集を終えています。ご返事は担当者に届きます。</p>@endif
@@ -20,7 +20,7 @@
 </div>
 {{-- v0.40.0 「応募したい」のときは、案件の要約・必須の確認・確認事項・尚可・その他のフォーム（出し入れは park.js。JS が無くてもサーバーで確かめる） --}}
 @if(!empty($mat))
-<div data-reply-apply @unless($showApply) hidden @endunless>@include('cases._apply_answers', ['c' => $c, 'e' => $e, 'mat' => $mat])</div>
+<div data-reply-apply @unless($showApply) hidden @endunless>@include('cases._apply_answers', ['c' => $c, 'e' => $e, 'mat' => $mat, 'askUrl' => url('/r/'.$token.'/question')])</div>
 @endif
 <div data-reply-note @if($showApply && !empty($mat)) hidden @endif>
 @if($confirm)<x-field label="ひとこと（必須。上の項目へのお答えを書いてください）" name="note" type="textarea" rows="3" :required="false" />

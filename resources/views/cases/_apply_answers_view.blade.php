@@ -10,7 +10,7 @@
 @if(in_array($part, ['all', 'other']))
 @if(!empty($a['pref']))<li>尚可でマッチ：{{ implode('、', $a['pref']) }}</li>@endif
 @if(trim((string) ($a['appeal'] ?? '')) !== '')<li>アピール：{{ $a['appeal'] }}</li>@endif
-<li>条件：開始に間に合う {{ $yes($a['cond']['start_ok'] ?? false) }}　金額 {{ $yes($a['cond']['price_ok'] ?? false) }}　働き方・場所 {{ $yes($a['cond']['style_ok'] ?? false) }}</li>
+@if(isset($a['cond']))<li>条件：開始に間に合う {{ $yes($a['cond']['start_ok'] ?? false) }}　金額 {{ $yes($a['cond']['price_ok'] ?? false) }}　働き方・場所 {{ $yes($a['cond']['style_ok'] ?? false) }}</li>@endif
 @if(trim((string) ($a['message'] ?? '')) !== '')<li>その他のメッセージ：{{ $a['message'] }}</li>@endif
 @endif
 </ul>

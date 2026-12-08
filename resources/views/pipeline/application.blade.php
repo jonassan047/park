@@ -10,7 +10,7 @@
 <dt>SES</dt><dd><x-code :v="$a->ses_code ?? null" />　{{ $a->ses_name }}</dd><dt>状態</dt><dd>{{ badge('appStatus', $a->status) }}</dd>
 @php $caseRow = (object) ['id' => $a->case_id, 'price' => $a->case_price, 'source_ses_id' => $a->case_source_ses_id]; $showPrice = $u->role === 'admin' || \App\Services\CaseMail::canSend($u, $caseRow); @endphp
 <dt>提示の金額</dt><dd>{{ $u->role === 'eg' ? \App\Services\CaseMail::priceFor($caseRow, (int) $a->engineer_id) : ($showPrice ? man($a->proposed_price) : \App\Services\CaseMail::priceForSes($u, $caseRow)) }}</dd><dt>応募日</dt><dd>{{ fmt_dt($a->applied_at) }}</dd>
-<dt>開始に間に合う</dt><dd>{{ $yes($a->start_ok) }}</dd><dt>金額</dt><dd>{{ $yes($a->price_ok) }}</dd><dt>働き方・場所</dt><dd>{{ $yes($a->style_ok) }}</dd>
+@if($a->start_ok !== null)<dt>開始に間に合う</dt><dd>{{ $yes($a->start_ok) }}</dd><dt>金額</dt><dd>{{ $yes($a->price_ok) }}</dd><dt>働き方・場所</dt><dd>{{ $yes($a->style_ok) }}</dd>@endif
 <dt>気になること</dt><dd>{!! nl2br(e($a->condition_note)) ?: '—' !!}</dd>
 @if($a->status === 'rejected')<dt>見送りの理由</dt><dd>{{ $a->reject_reason }} {{ $a->reject_note }}</dd>@endif
 <dt>スキルシート</dt><dd><a href="{{ $sheetUrl }}" target="_blank">この案件に合わせたスキルシート</a></dd>

@@ -351,18 +351,20 @@ class V0400Test extends TestCase
 
     // ================= C 「応募したい」のフォーム =================
 
-    public function test_c1_link_form_has_the_four_sections_in_order_with_fields(): void
+    public function test_c1_link_form_has_the_sections_in_order_with_fields(): void
     {
         $l = $this->linkedFull();
         $h = $this->get("/r/{$l['tok']}/interested")->assertOk()->getContent();
-        $this->lineOrder($h, ['案件の要約', '1. 必須項目の確認', '2. エンジニアへの確認事項', '3. 尚可項目', '4. その他']);
+        $this->lineOrder($h, ['案件の要約', 'あなたの登録とマッチしたスキル', '登録で確認できなかったスキルおよび確認事項', '以下は尚可項目です', 'ご不明点はご担当者様へ']);
+        $this->assertStringContainsString('案件への応募', $h);
+        $this->assertStringContainsString('href="'.url("/r/{$l['tok']}/question").'">ご質問</a>', $h);
         $this->assertStringContainsString('name="req_reason[0]"', $h);
         $this->assertStringContainsString('Spring Boot', $h);
         $this->assertStringContainsString('name="confirm_ans[0]"', $h);
         $this->assertStringContainsString('AIエンジニア', $h);
         $this->assertStringContainsString('Docker', $h);
         $this->assertStringContainsString('name="appeal"', $h);
-        foreach (['start_ok', 'price_ok', 'style_ok', 'message'] as $n) $this->assertStringContainsString('name="'.$n.'"', $h);
+        foreach (['start_ok', 'price_ok', 'style_ok', 'message'] as $n) $this->assertStringNotContainsString('name="'.$n.'"', $h);
         $this->assertStringContainsString('60万円', $h);
     }
 
@@ -373,7 +375,6 @@ class V0400Test extends TestCase
         $cases = [
             'req_reason.0' => $this->okForm(['req_reason' => ['']]),
             'confirm_ans.0' => $this->okForm(['confirm_ans' => ['']]),
-            'message' => $this->okForm(['style_ok' => 0, 'message' => '']),
             'req_reason.0 長すぎ' => $this->okForm(['req_reason' => [str_repeat('あ', 301)]]),
         ];
         foreach ($cases as $key => $in) {
@@ -383,7 +384,6 @@ class V0400Test extends TestCase
         }
         $this->post("/r/$tok", $this->okForm(['req_reason' => [''], 'appeal' => '消えないアピール文']))->assertSessionHasErrors('req_reason.0');
         $this->get("/r/$tok/interested")->assertOk()->assertSee('消えないアピール文');
-        $this->post("/r/$tok", $this->okForm(['style_ok' => 0, 'message' => '']))->assertSessionHasErrors('message');
         // 配列などの変な値で 500 にならない
         $this->post("/r/$tok", ['answer' => 'interested', 'req_reason' => 'x', 'confirm_ans' => ['a' => ['b']], 'appeal' => ['x'], 'message' => ['y']])->assertRedirect("/r/$tok/interested");
         $this->assertSame(0, DB::table('apply_answers')->count());
@@ -402,7 +402,7 @@ class V0400Test extends TestCase
         $this->assertSame([['name' => 'Spring Boot', 'reason' => '経験はあるがチェック漏れ（追加しました）']], $a['required']);
         $this->assertSame('AIの開発経験があります', $a['confirm'][0]['answer']);
         $this->assertSame('架空のアピール', $a['appeal']);
-        $this->assertSame(['start_ok' => true, 'price_ok' => true, 'style_ok' => true], $a['cond']);
+        $this->assertArrayNotHasKey('cond', $a);
         $m = DB::table('case_mails')->find($l['cm']->id);
         $this->assertSame(['interested', 'link'], [$m->reply, $m->reply_via]);
         $this->assertStringContainsString('必須 Spring Boot：経験はあるがチェック漏れ', (string) $m->reply_note);
@@ -434,11 +434,11 @@ class V0400Test extends TestCase
         $this->assertSame(1, DB::table('apply_answers')->count());
     }
 
-    public function test_c5_nothing_to_ask_shows_no_fields_and_posts_with_appeal_and_conditions_only(): void
+    public function test_c5_nothing_to_ask_shows_no_fields_and_posts_with_appeal_only(): void
     {
         $l = $this->linked(['missing' => [], 'pref' => []], ['preferred_skills' => '', 'confirm_items' => '']);
         $h = $this->get("/r/{$l['tok']}/interested")->assertOk()->getContent();
-        $this->assertStringContainsString('すべてマッチしています', $h);
+        $this->assertStringNotContainsString('登録で確認できなかったスキル', $h);
         $this->assertStringNotContainsString('name="req_reason', $h);
         $this->assertStringNotContainsString('name="confirm_ans', $h);
         $this->assertStringContainsString('name="appeal"', $h);

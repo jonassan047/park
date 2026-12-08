@@ -186,13 +186,10 @@ class V0360EgScreensTest extends TestCase
         $this->assertStringContainsString('応募　'.$this->code('cases', $c[1]).'　架空案件V36-C1', $form);
         $this->assertSame('viewed', $this->offerStatus($c[1]));
 
-        $this->as(self::EG1)->post("/cases/{$c[1]}/apply", ['from' => 'offers'])
-            ->assertRedirect("/eg/offers/{$c[1]}/apply")->assertSessionHas('flash.type', 'bad');
-        $this->assertSame(0, $this->appCount($c[1]));
-
         $res = $this->as(self::EG1)->post("/cases/{$c[1]}/apply", ['from' => 'offers', 'start_ok' => '1', 'price_ok' => '1', 'style_ok' => '1']);
         $app = DB::table('applications')->where('case_id', $c[1])->where('engineer_id', $this->w['e1'])->first();
         $res->assertRedirect("/applications/{$app->id}");
+        $this->assertNull($app->start_ok); // 2026-12-08 条件は聞かない（送られても記録しない）
         $this->assertSame(1, $this->appCount($c[1]));
         $this->assertSame('applied', $this->offerStatus($c[1]));
 
@@ -276,10 +273,9 @@ class V0360EgScreensTest extends TestCase
     public function test_t9_case_page_goes_back_as_before(): void
     {
         $c = $this->w['c'];
-        $this->as(self::EG1)->post("/cases/{$c[1]}/apply", [])->assertRedirect("/cases/{$c[1]}");
         $this->as(self::EG1)->post("/cases/{$c[1]}/threads/{$this->w['e1']}", ['body' => '架空の質問'])->assertRedirect("/cases/{$c[1]}#thread");
         $h = $this->main("/cases/{$c[1]}");
-        $this->assertStringContainsString('name="start_ok"', $h);
+        $this->assertStringContainsString('name="appeal"', $h);
         $this->assertStringContainsString('name="reason"', $h);
         $this->assertStringNotContainsString('name="from"', $h);
     }
@@ -336,7 +332,7 @@ class V0360EgScreensTest extends TestCase
 
     public function test_t13_version_and_manuals(): void
     {
-        $this->assertSame('v0.41.0', config('park.version'));
+        $this->assertSame('v0.42.0', config('park.version'));
         foreach (['engineer.md', 'engineer-steps.md'] as $f) {
             $text = file_get_contents(resource_path('manuals/'.$f));
             foreach (['応募・面談', '「届いた案件」'] as $x) $this->assertStringNotContainsString($x, $text, $f);

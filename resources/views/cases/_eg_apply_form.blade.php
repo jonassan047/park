@@ -6,5 +6,5 @@ $egMat = \App\Services\ApplyAnswers::material($c, $egMe);
 @endphp
 <form method="post" action="{{ url('/cases/'.$c->id.'/apply') }}">@csrf
 @if(!empty($from))<input type="hidden" name="from" value="{{ $from }}">@endif
-@include('cases._apply_answers', ['c' => $c, 'e' => $egMe, 'mat' => $egMat])
+@include('cases._apply_answers', ['c' => $c, 'e' => $egMe, 'mat' => $egMat, 'askUrl' => url('/cases/'.$c->id.'#thread')])
 <button class="btn">この案件に応募する</button></form>

@@ -7,7 +7,7 @@ use App\Support\CaseExp;
 use Illuminate\Support\Facades\DB;
 
 // v0.40.0 「応募したい」のフォームの答え。メールのリンクとエンジニアの画面の、2か所で同じフォームを使う。
-// 上から 0 案件の要約／1 必須項目の確認（理由が必須）／2 エンジニアへの確認事項（回答が必須）／3 尚可（アピールは任意）／4 その他（条件の3つのチェックとメッセージ）。
+// 上から 案件の要約／登録で確認できなかったスキルと確認事項（すべて必須）／尚可（アピールは任意）。条件の3つのチェックとメッセージは 2026-12-08 にやめた（前の答えの cond・message は読めるまま）。
 // 答えは apply_answers に1回ごとに1行足す（上書きしない）。案内メールの reply_note には、短いまとめ（summary）を入れる。
 class ApplyAnswers
 {
@@ -16,7 +16,6 @@ class ApplyAnswers
     const MAX_FREE = 2000;    // アピール・その他のメッセージ（字）
     const MAX_NOTE = 2000;    // reply_note に入れるまとめ（字）
     const SHORT = 60;         // 一覧に出す1つ分の長さ（字）
-    const COND_HINT = '条件で合わない点がある場合は、「その他」のメッセージに書いてください。';
 
     // 項目の改行つなぎの文を行の配列にする
     private static function lines(?string $t): array
@@ -67,8 +66,7 @@ class ApplyAnswers
     {
         $s = fn ($v) => is_scalar($v) ? trim(str_replace("\r\n", "\n", (string) $v)) : '';
         // 欄の名前：req_reason[]（必須の理由）・confirm_ans[]（確認事項の回答）。返事の選択（answer）・見送りの理由（reason）と重ならない名前にしている
-        $out = ['req_reason' => [], 'confirm_ans' => [], 'appeal' => $s($in['appeal'] ?? ''), 'message' => $s($in['message'] ?? ''),
-            'start_ok' => !empty($in['start_ok']), 'price_ok' => !empty($in['price_ok']), 'style_ok' => !empty($in['style_ok'])];
+        $out = ['req_reason' => [], 'confirm_ans' => [], 'appeal' => $s($in['appeal'] ?? '')];
         foreach (['req_reason', 'confirm_ans'] as $k) foreach ((array) ($in[$k] ?? []) as $i => $v) $out[$k][(int) $i] = $s($v);
         // 理由は、欄の位置ではなく項目名（req_name[]）で突き合わせる（案件の項目が変わったあとに送られても、ずれた欄に入らない）
         $out['reason_by_name'] = [];
@@ -79,7 +77,7 @@ class ApplyAnswers
         return $out;
     }
 
-    // 入力を確かめる。戻り：[欄の名前 => 文] のエラー（空なら通る）。欄の名前は req_reason.0・confirm_ans.0・appeal・message
+    // 入力を確かめる。戻り：[欄の名前 => 文] のエラー（空なら通る）。欄の名前は req_reason.0・confirm_ans.0・appeal
     public static function validate(array $in, array $mat): array
     {
         $in = self::clean($in);
@@ -95,9 +93,6 @@ class ApplyAnswers
             elseif (mb_strlen($v) > self::MAX_CONFIRM) $err["confirm_ans.$i"] = '回答は '.self::MAX_CONFIRM.' 字までです。';
         }
         if (mb_strlen(trim((string) ($in['appeal'] ?? ''))) > self::MAX_FREE) $err['appeal'] = 'アピールポイントは '.self::MAX_FREE.' 字までです。';
-        $msg = trim((string) ($in['message'] ?? ''));
-        if (mb_strlen($msg) > self::MAX_FREE) $err['message'] = 'メッセージは '.self::MAX_FREE.' 字までです。';
-        elseif ($msg === '' && !(!empty($in['start_ok']) && !empty($in['price_ok']) && !empty($in['style_ok']))) $err['message'] = self::COND_HINT;
         return $err;
     }
 
@@ -109,9 +104,7 @@ class ApplyAnswers
         foreach ($mat['missing'] as $i => $name) $required[] = ['name' => $name, 'reason' => (string) ($in['reason_by_name'][$name] ?? '')];
         $confirm = [];
         foreach ($mat['confirm'] as $i => $line) $confirm[] = ['item' => $line, 'answer' => (string) ($in['confirm_ans'][$i] ?? '')];
-        return ['required' => $required, 'confirm' => $confirm, 'pref' => $mat['prefHit'], 'appeal' => trim((string) ($in['appeal'] ?? '')),
-            'message' => trim((string) ($in['message'] ?? '')),
-            'cond' => ['start_ok' => !empty($in['start_ok']), 'price_ok' => !empty($in['price_ok']), 'style_ok' => !empty($in['style_ok'])]];
+        return ['required' => $required, 'confirm' => $confirm, 'pref' => $mat['prefHit'], 'appeal' => trim((string) ($in['appeal'] ?? ''))];
     }
 
     // 保存する（1回答えるごとに1行足す）。戻り：まとめ（reply_note に入れる文。無ければ null）

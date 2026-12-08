@@ -1005,7 +1005,8 @@ class Workflow
         $appId = DB::table('applications')->insertGetId([
             'case_id' => $caseId, 'engineer_id' => $engineerId, 'ses_id' => $e->ses_id, 'status' => 'applied', 'code' => $code,
             'proposed_price' => num_or_null($d['proposed_price'] ?? null) ?? $defaultPrice,
-            'start_ok' => !empty($d['start_ok']), 'price_ok' => !empty($d['price_ok']), 'style_ok' => !empty($d['style_ok']),
+            // null を渡されたら「聞いていない」（2026-12-08 から、エンジニア本人の応募では聞かない）
+            ...array_combine($cond = ['start_ok', 'price_ok', 'style_ok'], array_map(fn ($k) => array_key_exists($k, $d) && $d[$k] === null ? null : !empty($d[$k]), $cond)),
             'condition_note' => str_in($d['condition_note'] ?? ''), 'applied_by' => $actor->id, 'applied_at' => now_str(), 'updated_at' => now_str(),
         ]);
         self::addEvent($appId, 'applied', str_in($d['condition_note'] ?? ''), $actor);

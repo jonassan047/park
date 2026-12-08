@@ -167,7 +167,7 @@ class ReplyCheck
             'min_price' => $e->min_price ?? null,
             'place' => trim((string) $c->location), 'case_style' => $style[$c->work_style] ?? $c->work_style, 'eg_style' => $style[$e->work_style ?? 'any'] ?? ($e->work_style ?? ''),
             'answers' => $answers,
-            'app' => $app ? ['start_ok' => (bool) $app->start_ok, 'price_ok' => (bool) $app->price_ok, 'style_ok' => (bool) $app->style_ok, 'note' => $app->condition_note] : null,
+            'app' => $app ? ['start_ok' => $app->start_ok, 'price_ok' => $app->price_ok, 'style_ok' => $app->style_ok, 'note' => $app->condition_note] : null,
         ];
         return ['required' => $required, 'question' => $question, 'other' => $other];
     }
