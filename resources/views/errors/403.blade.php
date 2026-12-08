@@ -9,7 +9,7 @@
 {{-- v0.43.0 メールのリンクを、宛先と違う人が開いた。リンクの中身は何も出さない --}}
 <div class="card">
   <p>このリンクは、<b>{{ $for }}</b>だけが開けます。</p>
-  @php $code = $u->role === 'eg' ? \Illuminate\Support\Facades\DB::table('engineers')->where('id', $u->engineer_id)->value('code') : ($u->code ?? null); @endphp
+  @php $code = $u->role === 'eg' ? \Illuminate\Support\Facades\DB::table('engineers')->where('id', $u->engineer_id)->value('code') : ($u->role === 'admin' ? ($u->admin_code ?? null) : ($u->staff_code ?? null)); @endphp
   <p>いまは <b>{{ id_title($code, $u->name) }}</b> さん（{{ lbl('role', $u->role) }}）で入っています。</p>
   <p>
     <form method="post" action="{{ url('/logout') }}" class="inline">@csrf @if(request()->isMethod('get'))<input type="hidden" name="next" value="{{ request()->fullUrl() }}"><button class="btn">ログアウトして、このリンクを開き直す</button>@else<button class="btn">ログアウトする（そのあと、メールのリンクを押し直してください）</button>@endif</form>
