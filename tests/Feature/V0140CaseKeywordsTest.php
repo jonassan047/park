@@ -261,7 +261,7 @@ class V0140CaseKeywordsTest extends TestCase
         $this->as(self::ADMIN)->get("/cases/{$c->id}")->assertOk()->assertDontSee('元の必須・尚可の文'); // 管理者は見るだけ（v0.35.0）
         $this->as(self::SES1)->get("/cases/{$c->id}")->assertSee('元の必須・尚可の文');
         $r = $this->as(self::SES2)->get("/cases/{$c->id}")->assertOk(); // ほかの会社の SES は、見られても直せない
-        $r->assertSee('技術的知見を有している人材'); // v0.43.1 確認事項は、必須・尚可にまとめて出る
+        $r->assertSee('技術的知見を有している人材'); // v0.43.2 確認事項は、必須・尚可にまとめて出る
         $r->assertDontSee('元の必須・尚可の文');
     }
 

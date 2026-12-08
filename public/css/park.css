@@ -643,6 +643,7 @@ ol.reply-check ul { margin: 4px 0 6px; }
 .apply-filter { margin: 0 0 12px; }
 /* 列の並びと幅は見本のとおり。「案件」の下に、エンジニアの ID・氏名・状態の 3 つが入る。線・角・字はこの下の「画面の決まり」 */
 table.apply-sheet { table-layout: fixed; width: 100%; min-width: 1160px; }
+.apply-sheet .apply-done { display: inline-block; padding: 3px 10px; border-radius: 6px; background: var(--blue3); color: rgb(var(--darkest-rgb)); font-size: 12px; font-weight: 800; }
 .apply-sheet th, .apply-sheet td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
 .apply-sheet th:nth-child(n+7), .apply-sheet td.num { text-align: center; }
 .apply-sheet tr.apply-case td { height: 46px; }

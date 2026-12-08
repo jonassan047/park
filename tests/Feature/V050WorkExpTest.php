@@ -280,7 +280,7 @@ class V050WorkExpTest extends TestCase
         $with = $this->sesCase(self::SES1, ['title' => '業務あり', 'required_exp' => '進捗・課題管理', 'preferred_exp' => '英語・海外']);
         $without = $this->sesCase(self::SES1, ['title' => '業務なし']);
         DB::table('case_offers')->insert([['case_id' => $with, 'engineer_id' => $eid, 'sent_at' => now(), 'status' => 'sent'], ['case_id' => $without, 'engineer_id' => $eid, 'sent_at' => now(), 'status' => 'sent']]);
-        // v0.43.1：管理者・SES・担当者は必須・尚可にまとめる（業務の行は出さない）。エンジニアは今までどおり業務の行
+        // v0.43.2：管理者・SES・担当者は必須・尚可にまとめる（業務の行は出さない）。エンジニアは今までどおり業務の行
         foreach ([self::ADMIN, self::SES1, self::SES2, $this->staff()] as $email) {
             $this->as($email)->get("/cases/$with")->assertOk()->assertDontSee('必須の業務')->assertDontSee('尚可の業務')->assertSee('進捗・課題管理')->assertSee('英語・海外');
         }

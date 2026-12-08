@@ -230,7 +230,7 @@ class V0383UnregisteredConfirmTest extends TestCase
         $this->assertSame('none', DB::table('case_mails')->where('id', $m->id)->value('reply'));
         // エンジニア・管理者の案件の画面
         $this->as(self::EG1)->get("/cases/{$c->id}")->assertOk()->assertSee($label)->assertSee('※不明箇所に関してはSES・担当者へお問い合わせください。')->assertDontSee('［必須］');
-        $this->as(self::ADMIN)->get("/cases/{$c->id}")->assertOk()->assertDontSee($label)->assertSee('AIエンジニア')->assertSee('生成AI')->assertDontSee('［必須］'); // v0.43.1 必須の欄にまとめる
+        $this->as(self::ADMIN)->get("/cases/{$c->id}")->assertOk()->assertDontSee($label)->assertSee('AIエンジニア')->assertSee('生成AI')->assertDontSee('［必須］'); // v0.43.2 必須の欄にまとめる
     }
 
     // T9（A10）：検索画面で足した、該当の無い技術は「エンジニアに確認」に入る。保存済みの検索も移る

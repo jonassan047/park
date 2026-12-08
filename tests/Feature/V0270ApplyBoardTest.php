@@ -45,7 +45,7 @@ class V0270ApplyBoardTest extends TestCase
             $this->assertStringContainsString('進捗案件', $h);
             $this->assertStringContainsString('終了案件', $h);
             $this->assertSame(2, preg_match_all('/name="state\[\]" value="(progress|ended)" +checked/', $h));
-            $this->assertStringContainsString('v0.43.1', $h); // E1
+            $this->assertStringContainsString('v0.43.2', $h); // E1
         }
     }
 
@@ -168,6 +168,8 @@ class V0270ApplyBoardTest extends TestCase
             $this->assertStringContainsString($s, $r);
         }
         $this->assertSame(1, $this->board()['rows'][0]->n_applied);
+        // v0.43.2 一覧のボタンの場所に「応募済」を出す
+        $this->assertStringContainsString('<span class="apply-done">応募済</span>', $this->html(self::SES1));
         // 送信の後の見送り：応募のまま、進み具合に「見送り」
         DB::table('applications')->where('id', $app)->update(['status' => 'rejected']);
         $r = $this->detail($cid, $e);

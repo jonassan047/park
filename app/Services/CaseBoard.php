@@ -87,11 +87,21 @@ class CaseBoard
         return ['rows' => $rows, 'total' => $total, 'page' => $page, 'pages' => $pages];
     }
 
+    // プロバイダーへ「応募したい」の提案メールを送ったエンジニア（案件の id => エンジニアの id の一覧）。
+    // 提案メールを送っただけでは応募の記録（applications）はできないので、ここからも数える（v0.43.2）
+    private static function sentProposals(array $caseIds): \Illuminate\Support\Collection
+    {
+        return DB::table('provider_mails')->whereIn('case_id', $caseIds)->where('status', 'sent')->where('reply', 'interested')
+            ->whereNotNull('engineer_id')->get(['case_id', 'engineer_id'])->groupBy('case_id')
+            ->map(fn ($rows) => $rows->pluck('engineer_id')->unique()->values());
+    }
+
     private static function adminFill($rows, $won): void
     {
-        $apps = DB::table('applications')->whereIn('case_id', $rows->pluck('id')->all())->get(['id', 'case_id', 'status']);
+        $apps = DB::table('applications')->whereIn('case_id', $rows->pluck('id')->all())->get(['id', 'case_id', 'engineer_id', 'status']);
         $events = DB::table('application_events')->whereIn('application_id', $apps->pluck('id'))->get(['application_id', 'status'])->groupBy('application_id');
         $reached = fn ($a, array $st) => in_array($a->status, $st) || ($events->get($a->id)?->pluck('status')->intersect($st)->isNotEmpty() ?? false);
+        $sent = self::sentProposals($rows->pluck('id')->all());
         // 受注SES の列と、成約した SES の列に出す企業
         $sesIds = $rows->pluck('source_ses_id')->merge($rows->flatMap(fn ($c) => $won->get($c->id)?->pluck('ses_id') ?? []))->filter()->unique()->values()->all();
         $names = DB::table('ses_companies')->whereIn('id', $sesIds)->get(['id', 'code', 'name'])->keyBy('id');
@@ -104,17 +114,20 @@ class CaseBoard
             $c->lost = !$w && $c->ended;
 
             $mine = $apps->where('case_id', $c->id);
-            $n = $mine->count();
+            // プロバイダーへ提案メールを送っただけで、応募の記録がまだ無い人も、応募・提案に数える
+            $sentEg = $sent->get($c->id, collect());
+            $mailOnly = $sentEg->diff($mine->pluck('engineer_id'))->count();
+            $n = $mine->count() + $mailOnly;
             $c->counted = $n > 0;
             if (!$n) {
                 $c->apps = $c->skip = $c->proposed = $c->upper = '';
                 continue;
             }
             $c->apps = $n;
-            $c->skip = $mine->filter(fn ($a) => in_array($a->status, ['rejected', 'withdrawn']) && !$reached($a, self::SENT))->count();
+            $c->skip = $mine->filter(fn ($a) => in_array($a->status, ['rejected', 'withdrawn']) && !$reached($a, self::SENT) && !$sentEg->contains($a->engineer_id))->count();
             $c->proposed = $n - $c->skip;
             $upper = $mine->filter(fn ($a) => $reached($a, self::UPPER))->count();
-            $c->upper = ($c->ended && !$mine->contains(fn ($a) => $reached($a, self::SENT))) ? 'ー' : $upper;
+            $c->upper = ($c->ended && $sentEg->isEmpty() && !$mine->contains(fn ($a) => $reached($a, self::SENT))) ? 'ー' : $upper;
         }
     }
 
@@ -139,6 +152,7 @@ class CaseBoard
             ->get(['o.case_id', 'o.engineer_id', 'o.status', 'e.ses_id'])->groupBy('case_id');
         $asks = DB::table('case_search_staff')->whereIn('case_id', $ids)->whereNotNull('sent_at')
             ->get(['case_id', 'partner_ses_id', 'declined_at'])->groupBy('case_id');
+        $sent = self::sentProposals($ids);
 
         foreach ($rows as $c) {
             $mine = $apps->where('case_id', $c->id);
@@ -175,6 +189,12 @@ class CaseBoard
                 $who['s'.$pid] = ['ses' => (int) $pid, 'skip' => $sts->every(fn ($st) => $st->declined_at !== null)];
             }
 
+            // プロバイダーへ提案メールを送った人は、見送ではない
+            $sentEg = $sent->get($c->id, collect());
+            foreach ($sentEg as $eid) {
+                if (isset($who['e'.$eid])) $who['e'.$eid]['skip'] = false;
+            }
+
             $n = count($who);
             $c->counted = $n > 0;
             if (!$n) {
@@ -187,10 +207,11 @@ class CaseBoard
             $c->p = ($p === 0 && $c->search === 'none') ? 'ー' : $p;
             $c->g = $n - $p;
             $c->skip = $skip;
-            // 提案：プロバイダーへ出す応募の数（見送り・辞退を除く）。案内・依頼だけの相手は、応募になるまで数えない
-            $c->proposed = $mine->count() - $mine->filter(fn ($a) => in_array($a->status, ['rejected', 'withdrawn']) && !$reached($a, self::SENT))->count();
+            // 提案：プロバイダーへ提案メールを送った人と、プロバイダーへ出す応募の数（見送り・辞退を除く）。同じ人は1件。案内・依頼だけの相手は数えない
+            $live = $mine->reject(fn ($a) => in_array($a->status, ['rejected', 'withdrawn']) && !$reached($a, self::SENT) && !$sentEg->contains($a->engineer_id));
+            $c->proposed = $live->count() + $sentEg->diff($mine->pluck('engineer_id'))->count();
             // 一度もプロバイダーへ出せずに、結果が出た案件は「ー」
-            $c->upper = ($c->ended && !$mine->contains(fn ($a) => $reached($a, self::SENT))) ? 'ー' : $upper;
+            $c->upper = ($c->ended && $sentEg->isEmpty() && !$mine->contains(fn ($a) => $reached($a, self::SENT))) ? 'ー' : $upper;
         }
     }
 }

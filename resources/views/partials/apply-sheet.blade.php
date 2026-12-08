@@ -35,7 +35,7 @@ $fallback = $g->cm && $g->cm->reply !== 'none' ? \App\Services\ApplyBoard::REPLY
 @if(!$lines && $fallback !== '')<div class="apply-line">{{ mb_strimwidth($fallback, 0, \App\Services\ApplyAnswers::SHORT * 2, '…') }}</div>@endif
 </td>
 <td>@if($g->own)<a class="btn ghost small" href="{{ url('/engineers/'.$g->engineer_id) }}">開く</a>@else<span class="muted">—</span>@endif</td>
-<td colspan="4">@if(in_array($g->state, ['request', 'drafting'], true) && in_array($g->can_act, ['source', 'partner'], true))<a class="btn reg small" href="{{ $detail }}#reply-check">応募書類作成</a>@endif</td>
+<td colspan="4">@if(in_array($g->state, ['request', 'drafting'], true) && in_array($g->can_act, ['source', 'partner'], true))<a class="btn reg small" href="{{ $detail }}#reply-check">応募書類作成</a>@elseif($g->state === 'applied')<span class="apply-done">応募済</span>@endif</td>
 @endif
 </tr>
 @endforeach
