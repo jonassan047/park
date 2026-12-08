@@ -1,4 +1,4 @@
-{{-- 送信済の画面（v0.40.0）の「案内済みメール」：どのエンジニア・どの担当者に送ったかを、プロパーとグループの2つに分けて出す。
+{{-- 送信済の画面（v0.40.0）の「案件提案先」：どのエンジニア・どの担当者に送ったかを、プロパーとグループの2つに分けて出す。
      プロパー＝自社のエンジニアへの案内（ID・氏名・メールアドレス・送信日）、グループ＝他社の担当者への紹介のお願い（SE-・企業名［CH-・担当者名］・メールアドレス・送信日）。
      受注 SES は $mails・$staffReq・$extras、パートナー側（S社）は $partnerMails を使う。［開く］は送ったメールの本文（読むだけ） --}}
 @php
@@ -6,7 +6,7 @@ $sesId = (int) $u->ses_id;
 $proper = $canMail ? $mails : ($partnerMails ?? collect());
 $state = fn ($m) => $m->eg_status === 'left' ? '（退会）' : ($m->eg_suspended_at ? '（停止中）' : '');
 @endphp
-<x-card title="案内済みメール" id="sent-mails">
+<x-card title="案件提案先" id="sent-mails">
 <h3>プロパー</h3>
 <x-table :head="['ID', '氏名', 'メールアドレス', '送信日', '']" :count="$proper->count()" empty="まだ送っていません。">
 @foreach($proper as $m)@php $mine = (int) $m->eg_ses_id === $sesId; @endphp<tr>

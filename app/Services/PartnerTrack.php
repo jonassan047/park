@@ -32,7 +32,7 @@ class PartnerTrack
             ->where('m.case_id', $c->id)->where('m.mode', CaseSearch::MODE_PARTNER)->where('m.ses_id', (int) $u->ses_id)
             ->select('m.*', 'e.name', 'e.initials', 'e.code as eg_code', 'e.ses_id as eg_ses_id', 'e.email as eg_email', 'e.status as eg_status', 'e.suspended_at as eg_suspended_at')
             ->selectSub(DB::table('ses_companies as sc')->whereColumn('sc.id', 'e.ses_id')->select('sc.name')->limit(1), 'ses_name')
-            ->selectSub(DB::table('users as eu')->whereColumn('eu.engineer_id', 'e.id')->select('eu.email')->limit(1), 'eg_user_email') // v0.40.0 送信済の画面の「案内済みメール」に出す
+            ->selectSub(DB::table('users as eu')->whereColumn('eu.engineer_id', 'e.id')->select('eu.email')->limit(1), 'eg_user_email') // v0.40.0 送信済の画面の「案件提案先」に出す
             ->orderByDesc('m.id')->get();
         if ($list->isEmpty()) return $list;
         // 返信メールの件数（エンジニアの返信だけ。プロバイダーの返事は数えない）

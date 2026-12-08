@@ -280,13 +280,18 @@ class V050WorkExpTest extends TestCase
         $with = $this->sesCase(self::SES1, ['title' => '業務あり', 'required_exp' => '進捗・課題管理', 'preferred_exp' => '英語・海外']);
         $without = $this->sesCase(self::SES1, ['title' => '業務なし']);
         DB::table('case_offers')->insert([['case_id' => $with, 'engineer_id' => $eid, 'sent_at' => now(), 'status' => 'sent'], ['case_id' => $without, 'engineer_id' => $eid, 'sent_at' => now(), 'status' => 'sent']]);
-        foreach ([self::ADMIN, self::SES1, self::SES2, $this->staff(), self::EG2] as $email) {
-            $this->as($email)->get("/cases/$with")->assertOk()->assertSee('必須の業務')->assertSee('尚可の業務')->assertSee('進捗・課題管理')->assertSee('英語・海外');
-            $this->as($email)->get("/cases/$without")->assertOk()->assertDontSee('必須の業務')->assertDontSee('尚可の業務');
+        // v0.43.1：管理者・SES・担当者は必須・尚可にまとめる（業務の行は出さない）。エンジニアは今までどおり業務の行
+        foreach ([self::ADMIN, self::SES1, self::SES2, $this->staff()] as $email) {
+            $this->as($email)->get("/cases/$with")->assertOk()->assertDontSee('必須の業務')->assertDontSee('尚可の業務')->assertSee('進捗・課題管理')->assertSee('英語・海外');
         }
-        // 必須だけのとき、尚可の行は出ない
-        $only = $this->sesCase(self::SES1, ['required_exp' => '移行']);
-        $this->as(self::ADMIN)->get("/cases/$only")->assertSee('必須の業務')->assertDontSee('尚可の業務');
+        $this->as(self::EG2)->get("/cases/$with")->assertOk()->assertSee('必須の業務')->assertSee('尚可の業務')->assertSee('進捗・課題管理')->assertSee('英語・海外');
+        $this->as(self::EG2)->get("/cases/$without")->assertOk()->assertDontSee('必須の業務')->assertDontSee('尚可の業務');
+        // 確認事項：［必須］は必須へ、［尚可］と印なしは尚可へ（M024）
+        $mixed = $this->sesCase(self::SES1, ['required_skills' => 'Java', 'preferred_skills' => 'AWS', 'required_exp' => '移行',
+            'confirm_items' => "［必須］架空必須A\n［尚可］架空尚可B\n架空印なしC"]);
+        $h = $this->as(self::ADMIN)->get("/cases/$mixed")->assertOk()->assertDontSee('エンジニアに確認</dt>', false)->getContent();
+        $this->assertMatchesRegularExpression('~<dt>必須</dt><dd>(?:(?!</dd>).)*Java(?:(?!</dd>).)*移行(?:(?!</dd>).)*架空必須A~su', $h);
+        $this->assertMatchesRegularExpression('~<dt>尚可</dt><dd>(?:(?!</dd>).)*AWS(?:(?!</dd>).)*架空尚可B(?:(?!</dd>).)*架空印なしC~su', $h);
     }
 
     // ---------- T15・T16 ----------

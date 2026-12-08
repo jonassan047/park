@@ -272,7 +272,7 @@ class ParkTest extends TestCase
         $this->post("/case-mails/{$m->id}/reply", ['reply' => 'interested', 'note' => '単価は相談したい'])->assertRedirect();
         $this->assertDatabaseHas('case_mails', ['id' => $m->id, 'reply' => 'interested', 'reply_via' => 'ses']);
         $this->get("/case-mails/{$m->id}/doc/careersheet")->assertOk();
-        $this->get("/cases/$cid")->assertSee('案内済みメール')->assertSee('返事・結果の記録')->assertSee('単価は相談したい') // v0.40.0 送信済の画面は、案内済みメール（宛先）と返事・結果の記録に分かれる
+        $this->get("/cases/$cid")->assertSee('案件提案先')->assertSee('返事・結果の記録')->assertSee('単価は相談したい') // v0.40.0 送信済の画面は、案件提案先（宛先）と返事・結果の記録に分かれる
             ->assertSee('<option value="interested" selected>応募する</option>', false); // 担当者の画面では「応募する」。記録の欄も今の返事を選んでおく
 
         // グループのほかの人（プラスα）：PARK から送り、名前を伏せた書類は「応募したい」のあとだけ

@@ -101,7 +101,7 @@ class V0400Test extends TestCase
             $h = $this->as($who)->get("/cases/{$w['cid']}")->assertOk()->getContent();
             $this->assertStringContainsString('この案件の提案メールは送信済です', $h);
             $a = $this->pos($h, '案件票');
-            $b = $this->pos($h, '案内済みメール');
+            $b = $this->pos($h, '案件提案先');
             $this->assertLessThan($b, $a);
             $this->assertStringContainsString('プロパー', $h);
             $this->assertStringContainsString('グループ', $h);

@@ -248,7 +248,7 @@ class V0140CaseKeywordsTest extends TestCase
         $c = $this->register(self::SES1, ['raw_text' => self::RAW."\n架空の株式会社ゼロの案件です"]);
         DB::table('case_offers')->insert(['case_id' => $c->id, 'engineer_id' => $this->engId(self::EG1), 'score' => 50, 'sent_at' => now_str()]);
         $r = $this->as(self::EG1)->get("/cases/{$c->id}")->assertOk();
-        $r->assertSee('ご確認ください'); // EG の画面の見出し（管理者・SES・担当者は「エンジニアに確認」）
+        $r->assertSee('ご確認ください'); // EG の画面の見出し（管理者・SES・担当者は、必須・尚可にまとめる）
         $r->assertSee('技術的知見を有している人材');
         $r->assertDontSee('架空の株式会社ゼロ');
         $r->assertDontSee('元の必須・尚可の文');
@@ -261,7 +261,7 @@ class V0140CaseKeywordsTest extends TestCase
         $this->as(self::ADMIN)->get("/cases/{$c->id}")->assertOk()->assertDontSee('元の必須・尚可の文'); // 管理者は見るだけ（v0.35.0）
         $this->as(self::SES1)->get("/cases/{$c->id}")->assertSee('元の必須・尚可の文');
         $r = $this->as(self::SES2)->get("/cases/{$c->id}")->assertOk(); // ほかの会社の SES は、見られても直せない
-        $r->assertSee('エンジニアに確認');
+        $r->assertSee('技術的知見を有している人材'); // v0.43.1 確認事項は、必須・尚可にまとめて出る
         $r->assertDontSee('元の必須・尚可の文');
     }
 

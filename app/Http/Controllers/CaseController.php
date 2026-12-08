@@ -88,14 +88,14 @@ class CaseController extends Controller
 
     private function load(int $id) { $c = DB::table('cases')->find($id); abort_unless($c, 404); return $c; }
 
-    // v0.40.0 提案メールを送った案件は、内容を直せない（募集の状態は［確認］の画面で変えられる）。直せるなら null
+    // v0.40.0 提案メールを送った案件は、内容を直せない（募集の状態は［詳細］の画面で変えられる）。直せるなら null
     private function sentLock(Request $r, object $c)
     {
         if (CaseSearch::openPhase($r->user(), $c) !== 'sent') return null;
-        return $this->go("/cases/{$c->id}/sheet", '提案メールを送った案件は、内容を直せません。募集の状態は［確認］の画面で変えられます。', 'bad');
+        return $this->go("/cases/{$c->id}/sheet", '提案メールを送った案件は、内容を直せません。募集の状態は［詳細］の画面で変えられます。', 'bad');
     }
 
-    // 案件票の［確認］（v0.40.0）：全項目を読むだけの画面。受注 SES の担当者には、元の案件メールと「募集の状態」の変更も出す
+    // 案件票の［詳細］（v0.40.0）：全項目を読むだけの画面。受注 SES の担当者には、元の案件メールと「募集の状態」の変更も出す
     public function sheet(Request $r, int $id)
     {
         $u = $r->user();
@@ -170,7 +170,7 @@ class CaseController extends Controller
                 ->where('m.case_id', $id)->select('m.*', 'e.name', 'e.initials', 'e.code as eg_code', 's.name as ses_name')->orderByDesc('m.id');
             // 管理者には partner の行も見せる（全部を読める立場）
             if ($u->role === 'ses') $q->where('m.mode', '!=', CaseSearch::MODE_PARTNER);
-            $q->addSelect('e.ses_id as eg_ses_id', 'e.email as eg_email', 'e.status as eg_status', 'e.suspended_at as eg_suspended_at'); // v0.40.0 送信済の画面の「案内済みメール」（プロパー）に出す
+            $q->addSelect('e.ses_id as eg_ses_id', 'e.email as eg_email', 'e.status as eg_status', 'e.suspended_at as eg_suspended_at'); // v0.40.0 送信済の画面の「案件提案先」（プロパー）に出す
             $q->selectSub(DB::table('users as eu')->whereColumn('eu.engineer_id', 'e.id')->select('eu.email')->limit(1), 'eg_user_email');
             $data['mails'] = $q->get()->map(function ($m) use ($u, $c) {
                 // 管理者が送った他社の人は、受注 SES には名前・書類を出さない（グループの人と同じ扱い）

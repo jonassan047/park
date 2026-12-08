@@ -1,7 +1,7 @@
 @php $u = auth()->user(); @endphp
 @extends('layouts.app', ['title' => id_title($c->code, $c->title), 'wide' => true, 'ttlBand' => '案件票　'.id_title($c->code, $c->title)])
 @section('content')
-{{-- 案件票の［確認］（v0.40.0）：全項目を読むだけの画面。提案メールを送った案件は内容を直せないので、直す［編集］は出さない。
+{{-- 案件票の［詳細］（v0.40.0）：全項目を読むだけの画面。提案メールを送った案件は内容を直せないので、直す［編集］は出さない。
      受注 SES の担当者だけ、元の案件メールと「募集の状態」の変更が使える --}}
 <x-card title="案件票">
 @include('cases._card_case')

@@ -55,11 +55,11 @@ $partnerSearch = $newLayout && !$canMail;
 @include('cases._card_apps')
 @elseif($sentView)
 {{-- この案件の提案メールは送信済です（v0.38.8）：自社の誰かが送った後。検索の欄は出さず、案件の内容とそのあとの仕事の記録 --}}
-{{-- 1段目：左＝案件票（要約と［確認］）、右＝案内済みメール（プロパー・グループ）。その下に、そのあとの仕事の記録 --}}
+{{-- 1段目：左＝案件票（要約と［詳細］）、右＝案件提案先（プロパー・グループ）。その下に、そのあとの仕事の記録 --}}
 <div class="cols"><div>
 <x-card title="案件票">
 <x-slot:actions>
-<a class="btn small" href="{{ url('/cases/'.$c->id.'/sheet') }}">確認</a>
+<a class="btn small" href="{{ url('/cases/'.$c->id.'/sheet') }}">詳細</a>
 </x-slot:actions>
 @include('cases._card_case', ['summary' => true])
 </x-card>

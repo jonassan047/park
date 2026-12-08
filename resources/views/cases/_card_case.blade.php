@@ -5,26 +5,37 @@
 {{-- 受注 SES ではない SES・担当者：プロバイダーからの金額・金額のメモ・元請けは出さない（v0.17.0） --}}
 @php $hideSource = $u->role === 'ses' && !\App\Services\CaseMail::canSend($u, $c); @endphp
 <dt>金額</dt><dd>@if($u->role === 'eg'){{-- エンジニアには、届いた案内メールの単価の文だけ（プロバイダーからの金額は出さない。v0.16.0） --}}{{ \App\Services\CaseMail::priceFor($c, (int) $u->engineer_id) }}@elseif($hideSource){{ \App\Services\CaseMail::priceForSes($u, $c) }}@else{{ man($c->price) }} <span class="muted">{{ $c->price_note }}</span>@endif</dd>
-{{-- v0.40.0 $summary：送信済の画面の案件票は、要約だけ（ID・状態・金額・開始・場所／働き方・必須・尚可）。全項目は［確認］の画面 --}}
+{{-- v0.40.0 $summary：送信済の画面の案件票は、要約だけ（ID・状態・金額・開始・場所／働き方・必須・尚可）。全項目は［詳細］の画面 --}}
 @php $summary = $summary ?? false; @endphp
 @if(!$summary)
 @if($u->role !== 'eg')@unless($hideSource)<dt>元請け</dt><dd>{{ $c->client_label ?: '—' }}</dd>@endunless<dt>受注 SES</dt><dd>@if($c->ses_name)<x-code :v="$c->ses_code ?? null" /> {{ $c->ses_name }}@else—@endif</dd>@endif
 {{-- 受注担当者（案件を登録した受注 SES の担当者）：管理者だけ（2026-12-05 TEZZO） --}}
 @if($u->role === 'admin')<dt>受注担当者</dt><dd>@if($c->reg_name ?? null)<x-code :v="$c->reg_code ?? null" /> {{ $c->reg_name }}@else—@endif</dd>@endif
 @endif
-<dt>必須</dt><dd><x-chips :list="skill_items($c->required_skills)" /></dd>
-<dt>尚可</dt><dd><x-chips :list="skill_items($c->preferred_skills)" /></dd>
-@php $expReq = \App\Support\CaseExp::split($c->required_exp ?? null); $expPref = \App\Support\CaseExp::split($c->preferred_exp ?? null); @endphp
-@if($expReq)<dt>必須の業務</dt><dd><x-chips :list="$expReq" /></dd>@endif
-@if($expPref)<dt>尚可の業務</dt><dd><x-chips :list="$expPref" /></dd>@endif
+{{-- v0.43.1（261208_案件.xlsx）：管理者・SES・担当者の案件票は、必須は必須で、尚可は尚可でまとめる（技術 → 業務 → 「エンジニアに確認」）。
+     「エンジニアに確認」の［必須］は必須へ、［尚可］と印の無い行は尚可へ（M022・M023 と同じ分け方。M024）。エンジニアの画面は今までどおり --}}
+@php
+$isEg = $u->role === 'eg';
+$expReq = \App\Support\CaseExp::split($c->required_exp ?? null); $expPref = \App\Support\CaseExp::split($c->preferred_exp ?? null);
+$reqList = skill_items($c->required_skills); $prefList = skill_items($c->preferred_skills);
+if (!$isEg) {
+    $cf = \App\Support\CaseConfirm::parse($c->confirm_items ?? '');
+    $reqList = array_values(array_unique(array_merge($reqList, $expReq, $cf['req'])));
+    $prefList = array_values(array_diff(array_unique(array_merge($prefList, $expPref, $cf['pref'], $cf['other'])), $reqList));
+}
+@endphp
+<dt>必須</dt><dd><x-chips :list="$reqList" /></dd>
+<dt>尚可</dt><dd><x-chips :list="$prefList" /></dd>
+@if($isEg && $expReq)<dt>必須の業務</dt><dd><x-chips :list="$expReq" /></dd>@endif
+@if($isEg && $expPref)<dt>尚可の業務</dt><dd><x-chips :list="$expPref" /></dd>@endif
 @if($summary)
 <dt>開始</dt><dd>{{ fmt_date($c->start_date) }}</dd>
 <dt>場所／働き方</dt><dd>{{ $c->location ?: '—' }}／{{ lbl('workStyle', $c->work_style) }}</dd>
 </dl>
 @else
-{{-- エンジニアに確認：マスタに無い条件。点数には使わない。全員に出す（元の必須・尚可の文は、直せる人だけ） --}}
-@php $confirmItems = array_values(array_filter(array_map('trim', preg_split('/\R/u', (string) ($c->confirm_items ?? ''))))); @endphp
-@if($confirmItems)<dt>{{ $u->role === 'eg' ? 'ご確認ください' : 'エンジニアに確認' }}</dt><dd>@include('cases._confirm_list', ['lines' => $confirmItems, 'code' => $c->code ?? null])</dd>@endif
+{{-- ご確認ください：エンジニアの画面だけ。マスタに無い条件を、決まった文で出す（管理者・SES は上の必須・尚可にまとめる）。元の必須・尚可の文は、直せる人だけ --}}
+@php $confirmItems = $isEg ? array_values(array_filter(array_map('trim', preg_split('/\R/u', (string) ($c->confirm_items ?? ''))))) : []; @endphp
+@if($confirmItems)<dt>ご確認ください</dt><dd>@include('cases._confirm_list', ['lines' => $confirmItems, 'code' => $c->code ?? null])</dd>@endif
 @if(\App\Support\Perms::caseEdit($u, $c) && ($c->required_lines || $c->preferred_lines))<dt>元の文</dt><dd><details><summary>元の必須・尚可の文</summary>
 @if($c->required_lines)<p><strong>必須</strong><br>{!! nl2br(e($c->required_lines)) !!}</p>@endif
 @if($c->preferred_lines)<p><strong>尚可</strong><br>{!! nl2br(e($c->preferred_lines)) !!}</p>@endif
