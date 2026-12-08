@@ -190,9 +190,10 @@ class V0383UnregisteredConfirmTest extends TestCase
         $this->assertStringContainsString("■ご確認ください（必ずご返信ください）\n".$five, $b);
         $this->assertStringEndsWith('上の項目について、このメールへの返信で必ずお答えください（お答えがないと、ご提案を進められません）。', $b);
         $this->assertStringNotContainsString('［必須］', $b);
-        // M019（必須・尚可）→ ※ → M011 の順
+        // v0.42.2（M023）必須の節 → 任意の節（尚可 → ※ → M011）。※ は1回だけ
         $b = CS::confirmBlock(['技術的知見を有している人材', '［尚可］Hotwire', '［必須］生成AI'], false, 'CA-000008');
-        $order = ['必須項目として', '・生成AI', '尚可項目として', '・Hotwire', '※不明箇所', '次の点についても、ご確認ください。', '・技術的知見を有している人材'];
+        $this->assertSame(1, substr_count($b, '※不明箇所'));
+        $order = ['■ご確認ください（必ずご返信ください）', '必須項目として', '・生成AI', '必ずお答えください', '■あればアピールしてください（任意）', '尚可項目として', '・Hotwire', '※不明箇所', '次の点についても、ご確認ください。', '・技術的知見を有している人材'];
         $last = -1;
         foreach ($order as $part) {
             $pos = mb_strpos($b, $part);
@@ -200,9 +201,10 @@ class V0383UnregisteredConfirmTest extends TestCase
             $this->assertGreaterThan($last, $pos, $part);
             $last = $pos;
         }
-        // M011 だけなら、今の文のまま（※ も「次の点についても」も出ない）
+        // M011 だけなら、任意の節だけ（返事が必須の一文は出ない）
         $b = CS::confirmBlock(['技術的知見を有している人材'], false, 'CA-000008');
-        $this->assertSame("■ご確認ください（必ずご返信ください）\n・技術的知見を有している人材\n上の項目について、このメールへの返信で必ずお答えください（お答えがないと、ご提案を進められません）。", $b);
+        $this->assertSame("■あればアピールしてください（任意）
+・技術的知見を有している人材", $b);
         // 案件 ID が空なら「今回の案件では」
         $this->assertStringContainsString('今回の案件では必須項目として', CS::confirmBlock(['［必須］生成AI'], false, null));
     }

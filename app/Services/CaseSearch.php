@@ -688,18 +688,33 @@ class CaseSearch
             ."ご興味があれば、このメールに返信してください（条件で気になる点があれば、それも一緒に）。\n見送る場合も、理由をひとこと返信いただけると、次のご案内の参考にします。";
     }
 
-    // 「エンジニアに確認」の節（チェックした項目だけ。0件なら空）。返事が必須であることを書く
+    // 「エンジニアに確認」の節（チェックした項目だけ。0件なら空）。返事の画面と同じ分け方にする（v0.42.2。マッチングのルール M023）：
+    // ［必須］の項目は返事が必須の節、［尚可］と印の無い項目は任意の節。
     // $byLink：返信が届かない（受信が使えない他社のエンジニアあて）ので、返事のリンクから答えてもらうとき
-    // 印つきの行（［必須］・［尚可］。スキル登録に該当する項目が無い条件。M019）があれば、決まった文でまとめて出す（CaseConfirm::textLines）。
+    // 印つきの行（スキル登録に該当する項目が無い条件。M019）は、決まった文でまとめて出す（CaseConfirm::textLines）。
     // $code は案件 ID（文の中の案件は ID で示す）
     public static function confirmBlock(array $names, bool $byLink = false, ?string $code = null): string
     {
         $names = array_values(array_filter(array_map('trim', $names), fn ($n) => $n !== ''));
-        if (!$names) return '';
+        $req = array_values(array_filter($names, fn ($n) => CaseConfirm::side($n) === 'req'));
+        $opt = array_values(array_filter($names, fn ($n) => CaseConfirm::side($n) !== 'req'));
         $how = $byLink ? '下の返事のリンクから' : 'このメールへの返信で';
-        return "■ご確認ください（必ずご返信ください）\n"
-            .implode("\n", CaseConfirm::textLines($names, $code))
-            ."\n上の項目について、{$how}必ずお答えください（お答えがないと、ご提案を進められません）。";
+        $out = [];
+        $optLines = $opt ? CaseConfirm::textLines($opt, $code) : [];
+        // ※の問い合わせ先の一文は、2つの節で重ねない（後ろの節にあれば、前の節では省く）
+        $reqLines = $req ? CaseConfirm::textLines($req, $code) : [];
+        if (in_array(CaseConfirm::NOTE, $optLines, true)) $reqLines = array_values(array_diff($reqLines, [CaseConfirm::NOTE]));
+        if ($req) $out[] = "■ご確認ください（必ずご返信ください）
+".implode("
+", $reqLines)
+            ."
+上の項目について、{$how}必ずお答えください（お答えがないと、ご提案を進められません）。";
+        if ($opt) $out[] = "■あればアピールしてください（任意）
+".implode("
+", $optLines);
+        return implode("
+
+", $out);
     }
 
     // 雛形の差し込みを済ませる。$vals（目印 => 中身）は目印にしておき、$render（今の案内の差し込み：呼び名・案件名など）を先に通す。

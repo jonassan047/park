@@ -288,7 +288,7 @@ class V0150CaseDetailSelectTest extends TestCase
         $sid = $this->propose($cid, $this->form($cid, ['confirm' => ['面談は平日夜でも可能ですか']]));
         $this->sendVia($sid, ['pick' => [$a]])->assertRedirect();
         $cm = DB::table('case_mails')->where('case_id', $cid)->where('engineer_id', $a)->first();
-        $this->assertStringContainsString('必ずご返信ください', $cm->body);
+        $this->assertStringContainsString('■あればアピールしてください（任意）', $cm->body);
         $this->assertStringContainsString('・稼働開始はいつからですか', $cm->body);
         $this->assertStringNotContainsString('面談は平日夜', $cm->body);
         $this->assertSame('稼働開始はいつからですか', $cm->confirm_items);
@@ -305,7 +305,7 @@ class V0150CaseDetailSelectTest extends TestCase
         $b = DB::table('case_mails')->where('case_id', $cid)->value('body');
         $this->assertStringContainsString('稼働開始はいつからですか', $b);
         $this->assertStringContainsString('面談は平日夜でも可能ですか', $b);
-        $this->assertStringContainsString('必ずご返信ください', $b);
+        $this->assertStringContainsString('■あればアピールしてください（任意）', $b);
     }
 
     public function test_c1_zero_checked_has_no_section(): void
@@ -349,7 +349,7 @@ class V0150CaseDetailSelectTest extends TestCase
         $tok = $this->sentToken($cid, $this->propose($cid), $a);
         $this->flushSession();
         $this->get("/r/$tok/interested")->assertOk()->assertSee('お答えが必須です')->assertSee('稼働開始はいつからですか');
-        // v0.42.1 印の無い確認事項は、「応募したい」では尚可の一覧に出し、回答の欄は作らない（見本 261208）
+        // v0.42.2 印の無い確認事項は、「応募したい」では尚可の一覧に出し、回答の欄は作らない（見本 261208）
         $this->get("/r/$tok/interested")->assertDontSee('name="confirm_ans', false)->assertSee('・稼働開始はいつからですか');
         $this->post("/r/$tok", ['answer' => 'declined', 'note' => '  '])->assertSessionHasErrors('note'); // 見送りでも必須（仮置き）
         $this->assertNull(DB::table('case_mails')->where('token', $tok)->value('replied_at'), '空のひとことでは記録されない');
@@ -470,7 +470,7 @@ class V0150CaseDetailSelectTest extends TestCase
         $this->assertNotNull($x->reply_token_id);
         $this->assertSame(0, (int) $x->checked);
         $this->assertStringContainsString('架空 宛先 様', $x->body);
-        $this->assertStringContainsString('必ずご返信ください', $x->body);
+        $this->assertStringContainsString('■あればアピールしてください（任意）', $x->body);
         $this->assertStringContainsString('稼働開始はいつからですか', $x->body);
         $this->assertStringContainsString('案内番号：PARK-', $x->body);
         $this->assertStringNotContainsString('{', $x->body);

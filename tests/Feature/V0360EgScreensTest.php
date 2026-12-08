@@ -332,7 +332,7 @@ class V0360EgScreensTest extends TestCase
 
     public function test_t13_version_and_manuals(): void
     {
-        $this->assertSame('v0.42.1', config('park.version'));
+        $this->assertSame('v0.42.2', config('park.version'));
         foreach (['engineer.md', 'engineer-steps.md'] as $f) {
             $text = file_get_contents(resource_path('manuals/'.$f));
             foreach (['応募・面談', '「届いた案件」'] as $x) $this->assertStringNotContainsString($x, $text, $f);

@@ -85,7 +85,7 @@ class CaseConfirm
     {
         if (str_contains($text, '{必須の確認}')) return $text;
         // v0.40.0 並びは 必須 → 必須の確認 → ご確認ください → 尚可 → あなたに合う点。ご確認ください・尚可の節があれば、その前に入れる
-        foreach (['■ご確認ください', '■尚可', '■あなたに合う点'] as $head) {
+        foreach (['■ご確認ください', '■あればアピール', '■尚可', '■あなたに合う点'] as $head) {
             if (preg_match('/^'.preg_quote($head, '/').'/mu', $text)) return preg_replace('/^('.preg_quote($head, '/').')/mu', "{必須の確認}\n\n\$1", $text, 1) ?? $text;
         }
         return rtrim($text)."\n\n{必須の確認}";
