@@ -30,10 +30,9 @@ class ProviderMailController extends Controller
         return isset(PR::INTENTS[$cm->reply]) ? $cm->reply : 'interested';
     }
 
-    // 精査で止めたときの戻り先：パートナー経由の行は案件の画面の「提案の依頼」、返事が「応募したい」なら精査の欄、それ以外（返事なし）は案内済メール
+    // 精査で止めたときの戻り先：返事が「応募したい」なら精査の欄、それ以外（返事なし）は案内済メール
     private function checkUrl(object $cm): string
     {
-        if ($cm->mode === \App\Services\CaseSearch::MODE_PARTNER) return "/cases/{$cm->case_id}#handoffs";
         return $cm->reply === 'interested' ? ApplyBoard::detailUrl($cm->case_id, $cm->engineer_id, []).'#reply-check' : "/cases/{$cm->case_id}#mails";
     }
 
@@ -147,8 +146,6 @@ class ProviderMailController extends Controller
             if (($row->sender_kind ?? 'eg') !== 'eg' || $row->status !== 'linked') return $this->go("/inbound/$id", 'エンジニアの返信だけ、下書きを作れます。', 'bad');
             // v0.39.0 提案メール（応募したいの意向）の下書きも、精査が済んでから（案内の返事が none でも）
             $icm = $this->mailOf($row->case_mail_id ?? null, $row->case_id ?? null, $row->engineer_id ?? null);
-            // パートナーの担当者が送った案内への返信は、下書きを作らない（draftFromInbound と同じ。精査の止めより先に断る）
-            if ($icm && $icm->mode === \App\Services\CaseSearch::MODE_PARTNER) return $this->go("/inbound/$id", '下書きを作れませんでした（担当者からの返信・自動返信・登録と違うアドレスからの返信などは作りません）。', 'bad');
             if ($icm && ($why = ReplyCheck::gate($icm, $this->intentOf($icm)))) return $this->go($this->checkUrl($icm), $why, 'bad');
             $existing = PR::draftFromInbound($id);
         }
@@ -162,9 +159,8 @@ class ProviderMailController extends Controller
         $m = DB::table('case_mails')->find($id);
         abort_unless($m, 404);
         $c = DB::table('cases')->find($m->case_id);
-        abort_unless($c && CM::canSend($r->user(), $c), 403);
-        // パートナー経由の分は、パートナーが提案を頼んだ人（handoff_at がある人）だけ、プロバイダーへ返せる（v0.17.0）
-        abort_if($m->mode === \App\Services\CaseSearch::MODE_PARTNER && !$m->handoff_at, 403);
+        // v0.45.1 プロバイダーへ返せるのは、そのエンジニアの担当企業の担当者（案件を振られた企業も、自社案件と同じ）
+        abort_unless($c && \App\Services\CaseHandler::isHandler($r->user(), (int) $m->case_id, (int) $m->engineer_id), 403);
         // v0.39.0 提案メール（question 以外）は、返信内容の精査が済んでから。［PVに問い合わせる］は止めない
         // 作る下書きの意向が interested のとき（案内の返事が none でも）。すでに下書きがあるときは、それを開くだけ
         $intent = $r->input('intent') === 'question' ? 'question' : $this->intentOf($m);

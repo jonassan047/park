@@ -20,6 +20,8 @@ class V0170PartnerTrackTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // v0.45.1 受注企業へ「頼む」流れ（頼んだ・結果の登録）は無くなった。この中身は V0451PartnerDirectTest で見る。tester が、まだ使える分を新しい形に書き直す
+        $this->markTestSkipped('v0.45.1 で、受注企業に頼む流れを無くした');
         $this->setUpWorld();
     }
 

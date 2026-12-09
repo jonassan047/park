@@ -22,8 +22,8 @@ $partnerSearch = $newLayout && !$canMail;
 </x-card>
 @endif
 @php $aiBtn = isset($ai) && !config('park.case_ai_wip') && !$ai['block'] && !($ai['job'] && in_array($ai['job']->status, ['queued', 'running'])) && in_array($c->status, ['open', 'draft']); @endphp
-@if($partnerSearch)
-{{-- 他社の案件：元のメール（プロバイダーの金額・名前）は出さない。案件票だけ --}}
+@if($partnerSearch && !$seesMoney)
+{{-- 他社の案件：元のメール（プロバイダーの金額・名前）は出さない。案件票だけ（v0.45.1 仮置き K3 を止めたとき） --}}
 <x-card title="案件内容" id="ai">@include('cases._card_case')</x-card>
 @else
 <x-card title="案件内容" id="ai">
@@ -47,7 +47,10 @@ $partnerSearch = $newLayout && !$canMail;
 </div></div>
 @if($partnerSearch)
 @if(isset($referrals) && $referrals->count())@include('cases._card_referral', ['noSearchBtn' => true])@endif
-@include('cases._card_partner_mails')
+@if($canSeeMails)
+@include('cases._card_mails')
+@include('cases._card_provider')
+@endif
 @else
 @include('cases._card_mails')
 @include('cases._card_provider')
@@ -66,12 +69,10 @@ $partnerSearch = $newLayout && !$canMail;
 </div><div>
 @include('cases._card_sent_mails')
 </div></div>
-@if($canMail)
+@if(!$canMail && isset($referrals) && $referrals->count())@include('cases._card_referral')@endif
+@if($canHandle)
 @include('cases._card_mails', ['mailsTitle' => '返事・結果の記録'])
 @include('cases._card_provider')
-@else
-@if(isset($referrals) && $referrals->count())@include('cases._card_referral')@endif
-@include('cases._card_partner_mails')
 @endif
 @include('cases._card_threads')
 @include('cases._card_apps')
@@ -103,7 +104,6 @@ $partnerSearch = $newLayout && !$canMail;
 @elseif($u->role === 'ses')
   {{-- 受注 SES ではない会社の SES・担当者：紹介の依頼（来ていれば一番上）、自社の人との相性と、推薦（受注 SES の担当者は、新しい配置の「エンジニアを検索」から提案する） --}}
   @if(isset($referrals) && $referrals->count())@include('cases._card_referral')@endif
-  @include('cases._card_partner_mails')
   <x-card title="エンジニアとの相性">
   @if($c->status !== 'open')<p class="muted">募集を終えた案件です。</p>
   @else

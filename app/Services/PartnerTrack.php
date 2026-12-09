@@ -6,6 +6,8 @@ use App\Services\Notifier as N;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
+// v0.45.1 この道具の handoff・outcome・receiver・handoffRows は、画面からも URL からも呼ばれなくなった（案件を振られた企業が先方へ直接出すため）。
+// 定数 OUTCOMES は、前の版で記録した「最後の結果」の表示に使う。過去のデータの読み取りのために残してある。
 // パートナー側の追跡（v0.17.0）：受注 SES ではない会社が、自社から案内したエンジニアを、最後（成約／不成約）まで追いかけて記録する。
 // 案内を送った会社の記録なので、権限は「mode=partner で、送った会社＝自社」の行（case_mails.ses_id）。管理者は読むだけ（押せない）。
 // プロバイダーとのやり取りは受注 SES が行う。パートナーは［受注 SES に提案を頼む］で頼み、結果は受注 SES から届く。

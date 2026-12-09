@@ -150,22 +150,20 @@ class V0390ReplyCheckTest extends TestCase
         $this->as(self::BX)->post("/case-mails/{$cm->id}/reply", ['reply' => 'interested', 'note' => '架空の要点'])->assertRedirect();
         $detail = "/ses/applications/{$w['cid']}/{$w['b1']}";
         $this->as(self::BX)->get($detail)->assertOk()->assertSee('返信内容の精査')->assertDontSee('name="note" maxlength="500" placeholder="ひとこと（任意）"', false);
-        // 精査の前は頼めない
-        $this->as(self::BX)->post("/case-mails/{$cm->id}/handoff", ['note' => 'お願いします（架空）'])->assertSessionHas('flash.type', 'bad')->assertSessionHas('flash.msg', ReplyCheck::BLOCK);
-        $this->assertNull(DB::table('case_mails')->find($cm->id)->handoff_at);
-        // 受注 SES は、S社の行の精査を押せない
+        // v0.45.1 頼む流れは無い。精査の前は、B 自身も先方への返信を作れない
+        $this->as(self::BX)->post("/case-mails/{$cm->id}/provider-draft")->assertSessionHas('flash.type', 'bad')->assertSessionHas('flash.msg', ReplyCheck::BLOCK);
+        $this->assertSame(0, DB::table('provider_mails')->where('case_mail_id', $cm->id)->count());
+        // 受注 SES は、B のエンジニアの行の精査を押せない
         $this->check($cm->id, 'required', self::SES1)->assertForbidden();
         // 同じ会社の一般担当者が押してもよい
         $this->check($cm->id, 'required', self::BY, ['note' => '架空のメモXYZ'])->assertRedirect();
         $this->check($cm->id, 'question', self::BX)->assertRedirect();
         $this->check($cm->id, 'other', self::BX)->assertRedirect();
-        $this->as(self::BX)->post("/case-mails/{$cm->id}/handoff", ['note' => 'お願いします（架空）'])->assertSessionHas('flash.type', 'ok');
-        $this->assertNotNull(DB::table('case_mails')->find($cm->id)->handoff_at);
-        // 受注 SES の「提案の依頼」の表には「精査済（S社）」だけ。メモは出ない
-        $this->as(self::SES1)->get("/cases/{$w['cid']}")->assertOk()->assertSee('精査済（S社）')->assertDontSee('架空のメモXYZ');
-        // 受注 SES は、S社の精査が済んだ提案の依頼から、返信を作れる
-        $this->as(self::SES1)->post("/case-mails/{$cm->id}/provider-draft")->assertRedirect();
-        $this->assertSame(1, DB::table('provider_mails')->where('case_mail_id', $cm->id)->count());
+        // 受注 SES の案件の画面に、B の精査は出ない。返信を作るのも B だけ
+        $this->as(self::SES1)->get("/cases/{$w['cid']}")->assertOk()->assertDontSee('精査済（S社）')->assertDontSee('架空のメモXYZ');
+        $this->as(self::SES1)->post("/case-mails/{$cm->id}/provider-draft")->assertForbidden();
+        $this->as(self::BX)->post("/case-mails/{$cm->id}/provider-draft")->assertRedirect();
+        $this->assertSame(1, DB::table('provider_mails')->where('case_mail_id', $cm->id)->where('ses_id', $this->sesId(self::SES2))->count());
     }
 
     public function test_d7_reply_change_resets_the_check(): void
@@ -245,7 +243,7 @@ class V0390ReplyCheckTest extends TestCase
 
     public function test_m1_old_group_route_rows_are_not_blocked_and_show_no_material(): void
     {
-        // 案件の受注 SES のエンジニアではない人（route=group）の行は、精査できる立場が無いので止めない
+        // v0.45.1 案件の受注 SES が前に直接送った他社のエンジニアの行（route=group）は、そのエンジニアの企業（B）が扱う。精査も B の担当者が行い、受注 SES には何も出ない
         $cid = $this->mkCase();
         $x = $this->mkEng(self::SES2, '他社 花子', 'B.B');
         CaseMail::send(User::find($this->user(self::SES1)->id), DB::table('cases')->find($cid), [$x => ['subject' => '案内', 'body' => '架空の本文']], 'same');
@@ -253,15 +251,17 @@ class V0390ReplyCheckTest extends TestCase
         $this->assertSame('group', $cm->route);
         CaseMail::reply($cid, $x, 'interested', '架空', 'ses');
         $cm = DB::table('case_mails')->find($cm->id);
-        $this->assertFalse(ReplyCheck::applies($cm));
-        $this->assertNull(ReplyCheck::gate($cm));
-        $this->as(self::SES1)->post("/case-mails/{$cm->id}/provider-draft")->assertRedirect();
-        $this->assertSame(1, DB::table('provider_mails')->where('case_mail_id', $cm->id)->count());
-        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertDontSee('返信を精査する');
+        $this->assertTrue(ReplyCheck::applies($cm));
+        $this->assertSame(ReplyCheck::BLOCK, ReplyCheck::gate($cm));
+        $this->check($cm->id, 'required', self::SES1)->assertForbidden();
+        $this->as(self::SES1)->post("/case-mails/{$cm->id}/provider-draft")->assertForbidden();
+        $this->assertSame(0, DB::table('provider_mails')->where('case_mail_id', $cm->id)->count());
+        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertDontSee('返信を精査する')->assertDontSee('他社 花子');
     }
 
     public function test_m3_source_ses_waits_for_the_partner_check_on_partner_rows(): void
     {
+        $this->markTestSkipped('v0.45.1 受注企業は他社の分を扱わない（頼む流れが無くなった）。担当企業の精査は他のテストで見る');
         $w = $this->world();
         $cm = $this->partnerMail($w);
         $this->as(self::BX)->post("/case-mails/{$cm->id}/reply", ['reply' => 'interested'])->assertRedirect();

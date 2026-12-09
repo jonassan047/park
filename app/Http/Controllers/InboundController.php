@@ -60,15 +60,19 @@ class InboundController extends Controller
         $data['pm'] = $isProv ? ($row->provider_mail_id ? DB::table('provider_mails')->find($row->provider_mail_id) : null)
             : DB::table('provider_mails')->where('inbound_mail_id', $id)->first();
         $data['isProvider'] = $isProv;
-        $data['canResult'] = $row->status === 'linked' && $data['c'] && \App\Services\CaseMail::canSend($u, $data['c']);
+        // v0.45.1 結果の登録・下書きは担当企業（エンジニアが分かれば）。エンジニアが分からない返事だけ受注企業
+        $data['canResult'] = $row->status === 'linked' && $data['c'] && ($row->engineer_id
+            ? \App\Services\CaseHandler::isHandler($u, (int) $row->case_id, (int) $row->engineer_id)
+            : \App\Services\CaseMail::canSend($u, $data['c']));
         $data['providerName'] = $isProv ? ($row->provider_name ?: null) : null;
         if ($u->role === 'admin' && $row->status === 'linked') {
             // 見える会社：エンジニアの返信はエンジニアの担当企業（v0.45.0）、それ以外は案件の今の受注 SES。
             // 知らせた会社（案内メールを送った会社）が違うことがあるのは、それ以外の返信だけ
-            $isEg = $row->engineer_id && !in_array($row->sender_kind ?? 'eg', ['provider', 'extra'], true);
+            // v0.45.1 先方（プロバイダー）の返事もエンジニアが分かれば担当企業（inboundSes が決める）
+            $isEg = $row->engineer_id && ($row->sender_kind ?? 'eg') !== 'extra';
             $viewId = $isEg ? \App\Services\CaseHandler::inboundSes($row) : $row->case_source;
             $data['sourceName'] = $viewId ? DB::table('ses_companies')->where('id', $viewId)->value('name') : null;
-            $data['viewLabel'] = (int) $viewId === (int) $row->case_source ? '受注 SES' : 'エンジニアの企業';
+            $data['viewLabel'] = (int) $viewId === (int) $row->case_source ? '受注 SES' : (($row->sender_kind ?? 'eg') === 'provider' ? '担当企業' : 'エンジニアの企業');
             $data['notifyName'] = !$isEg && $row->ses_id && (int) $row->ses_id !== (int) $row->case_source ? $row->ses_name : null;
         }
         if ($u->role === 'admin' && $row->status === 'unlinked') $data['search'] = $this->search($r);

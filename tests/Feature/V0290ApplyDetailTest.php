@@ -194,6 +194,7 @@ class V0290ApplyDetailTest extends TestCase
 
     public function test_c1_handoff_back_to_detail(): void
     {
+        $this->markTestSkipped('v0.45.1 ［受注 SES に提案を頼む］（handoff）は無くなった。振られた企業が自社案件と同じに先方へ提案する（PLAN-v0450.md 4-1）');
         $cid = $this->mkCase();
         $e = $this->mkEng(self::SES2, '協力 七郎', 'K.N');
         $m = $this->mail($cid, $e, 'interested', ['ses_id' => $this->b(), 'route' => 'own', 'mode' => 'partner']);
@@ -272,20 +273,19 @@ class V0290ApplyDetailTest extends TestCase
         $this->assertStringContainsString('href="'.url('/provider-mails/'.$pm).'">下書きを開く', $ops);
         $this->assertStringNotContainsString('受注 SES が進めています。', $ops);
 
-        // どちらの立場でもない企業：応募作成・応募
+        // v0.45.1 案件を振られた企業（B）のエンジニアは、B が自社の案件と同じに扱う：応募作成・応募
         $x = $this->mkEng(self::SES2, '他方 作成', 'T.S');
         $xm = $this->mail($cid, $x, 'interested', ['reply_via' => 'app']);
-        $xpm = $this->pm($cid, $x, $xm, 'interested', 'draft'); // 受注 SES の下書きがある
+        $xpm = $this->pm($cid, $x, $xm, 'interested', 'draft'); // 前に受注 SES が作った下書き（B が続きから開く）
         $ops = $this->ops($cid, $x, self::SES2);
-        $this->assertStringContainsString('受注 SES が進めています。', $ops);
-        $this->assertStringNotContainsString('/provider-mails/'.$xpm, $ops);
-        $this->assertStringNotContainsString('<form', $ops);
+        $this->assertStringContainsString('/provider-mails/'.$xpm, $ops);
+        $this->assertStringNotContainsString('受注 SES が進めています。', $ops);
 
         $y = $this->mkEng(self::SES2, '他方 応募', 'T.O');
-        $this->mail($cid, $y, 'interested', ['reply_via' => 'app', 'result' => 'pending']);
+        $ym = $this->mail($cid, $y, 'interested', ['reply_via' => 'app', 'result' => 'pending']);
         $ops = $this->ops($cid, $y, self::SES2);
-        $this->assertStringContainsString('プロバイダーとのやり取りは受注 SES が行います。', $ops);
-        $this->assertStringNotContainsString('<form', $ops);
+        $this->assertStringContainsString("/case-mails/$ym/submitted", $ops); // B が選考の記録を始められる
+        $this->assertStringNotContainsString('受注 SES が行います。', $ops);
     }
 
     public function test_c1_u6_submitted_failure_and_without_back(): void
@@ -302,7 +302,8 @@ class V0290ApplyDetailTest extends TestCase
 
         DB::table('cases')->where('id', $cid)->update(['status' => 'open']);
         foreach ([self::SES2, self::ADMIN] as $who) {
-            foreach (['submitted', 'handoff'] as $act) $this->as($who)->post("/case-mails/$m/$act", ['back' => 'apply', 'case' => $cid, 'eg' => $e])->assertForbidden();
+            $this->as($who)->post("/case-mails/$m/submitted", ['back' => 'apply', 'case' => $cid, 'eg' => $e])->assertForbidden();
+            $this->as($who)->post("/case-mails/$m/handoff", ['back' => 'apply', 'case' => $cid, 'eg' => $e])->assertNotFound(); // v0.45.1 頼むルートは無い
         }
         $res = $this->as(self::SES1)->post("/case-mails/$m/submitted");
         $res->assertRedirect('/applications/'.DB::table('applications')->where('case_id', $cid)->value('id'));

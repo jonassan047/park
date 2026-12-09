@@ -50,12 +50,12 @@ class ApplyBoard
         return $g ? ['case' => $c, 'eg' => $g] : null;
     }
 
-    // 受注のある案件（案件の id がキー）。受注企業ではない担当者には、合格を伝える前の分を数えない（v0.44.0）
+    // 受注のある案件（案件の id がキー）。企業の画面は、ダッシュボードと同じ数え方（自社の成約と、振った先の契約だけ。v0.45.1）。
+    // ほかの企業の成約では、受注企業の案件を終了にしない。全社を見る管理者は、成約のある案件すべて
     private static function wonCases($u, ?int $sid, array $caseIds): Collection
     {
-        return DB::table('applications')->where('status', 'won')->whereIn('case_id', $caseIds)
-            ->when($u->role !== 'admin', fn ($q) => $q->whereNotIn('id', UpperFlow::hiddenWonIds((int) $sid)))
-            ->pluck('case_id')->flip();
+        if ($sid === null) return DB::table('applications')->where('status', 'won')->whereIn('case_id', $caseIds)->pluck('case_id')->flip();
+        return CaseBoard::wonFor($sid);
     }
 
     // 見る範囲を決める。全社（null）や、ほかの企業を指定できるのは管理者だけ
@@ -204,7 +204,7 @@ class ApplyBoard
         $pmSent = $interested->firstWhere('status', 'sent');
         $result = $marks->first(fn ($m) => $m->result !== null)?->result;
         $outcome = $marks->first(fn ($m) => $m->outcome !== null)?->outcome;
-        $handoff = $marks->first(fn ($m) => $m->mode === CaseSearch::MODE_PARTNER && $m->handoff_at)?->handoff_at;
+        $handoff = null; // v0.45.1 「提案の依頼」は無くなった（過去の印は、別の画面に履歴として出す）
         $appEvents = $app ? $events->get($app->id, collect()) : collect();
         // 応募の進み具合で「出した」と見る：書類通過より先なら、案内メールの有無にかかわらず。
         // 書類提出だけは、自社が見る案内メールが無いとき（古いデータ）に限る
@@ -222,12 +222,9 @@ class ApplyBoard
 
         [$reason, $by] = $state === 'declined' ? self::declineReason($e, $cm, $dropped ? $app : null, $appEvents) : [null, null];
 
-        // 操作できる立場：受注 SES（自社の今のエンジニア）／パートナー（自社から案内した人）／どちらでもない（管理者は見るだけなので、いつも無し）
+        // 操作できる立場：担当企業（自社の今のエンジニア。案件を振られた企業も同じ。v0.45.1）／それ以外（管理者は見るだけなので、いつも無し）
         $act = null;
-        if ($cm) {
-            if ($own && CaseMail::canSend($u, $c) && !($cm->mode === CaseSearch::MODE_PARTNER && !$cm->handoff_at)) $act = 'source';
-            elseif (PartnerTrack::canTrack($u, $cm)) $act = 'partner';
-        }
+        if ($cm && $own && $u->role === 'ses') $act = 'source';
 
         // やり取りは、管理者が企業を選んだときは、その企業の SES に見えるものと同じにする
         $viewer = $u->role === 'admin' && $sid !== null ? (object) ['role' => 'ses', 'ses_id' => $sid] : $u;
@@ -236,9 +233,9 @@ class ApplyBoard
         $questions = $pms->where('reply', 'question')->values();
         $egState = engineer_state($e, null);
 
-        // v0.44.0 上位調整の画面への入口（応募があるとき）と、受注企業・管理者の「伝え忘れ」の印
+        // v0.44.0 上位調整の画面への入口（応募があるとき）と、担当企業・管理者の「伝え忘れ」の印
         $marks44 = [];
-        if ($app && ($u->role === 'admin' || (int) ($c->source_ses_id ?? 0) === (int) $sid)) {
+        if ($app && ($u->role === 'admin' || $own)) {
             $marks44 = array_values(array_intersect(UpperFlow::flags([(int) $app->id])[(int) $app->id] ?? [], [UpperFlow::FLAG_NOTIFY, UpperFlow::FLAG_RELAY]));
         }
 

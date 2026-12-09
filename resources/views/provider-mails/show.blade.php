@@ -32,6 +32,7 @@ $mailState = ['saved' => '保存のみ（送信の設定が無い）', 'queued' 
 
 @if($pm->status === 'draft' && $canEdit)
 <x-card title="下書き（まだ送っていません）">
+@if($u->role === 'ses' && $pm->ses_id && (int) $pm->ses_id !== (int) $u->ses_id)<div class="flash warn"><p>受注企業が作った下書きです。［作り直す］で自社の名乗りにしてください。（このまま送ると、冒頭の名乗りは自動で自社にそろえ、最初の1通だけ「引き継ぎました」の一文を付けます。）</p></div>@endif
 @if($leaks)<div class="flash bad"><p>本文に、エンジニアの{{ implode('・', $leaks) }}が残っています。直すか、「このまま送る」に印を付けてください。</p></div>@endif
 <form method="post" action="{{ url('/provider-mails/'.$pm->id) }}">@csrf
 <x-field label="本人の意向" name="reply" type="select" :options="$intents" :value="$pm->reply" hint="意向を変えても、本文は変わりません。意向の文を変えたいときは［作り直す］を使ってください。" />

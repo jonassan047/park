@@ -25,7 +25,7 @@ class PipelineController extends Controller
     }
 
     // v0.44.0 上位調整で動いている応募は、受注企業ではない担当者には操作させない
-    const LOCKED = 'この応募は、受注企業の担当者が上位調整で進めます。';
+    const LOCKED = 'この応募は、担当企業の担当者が上位調整で進めます。';
 
     public function show(Request $r, int $id)
     {
@@ -33,7 +33,7 @@ class PipelineController extends Controller
         // この応募のもとになった案内メール（あれば）。受注 SES の担当者には、そこからプロバイダーへの返信を作るボタンを出す
         $cm = DB::table('case_mails')->where('case_id', $a->case_id)->where('engineer_id', $a->engineer_id)->orderByDesc('id')->first();
         $case = $cm ? DB::table('cases')->find($a->case_id) : null;
-        $canProvider = $cm && $case && \App\Services\CaseMail::canSend($r->user(), $case);
+        $canProvider = $cm && $case && \App\Services\UpperFlow::isHandler($r->user(), $a); // v0.45.1 プロバイダーへの返信を作れるのは担当企業の担当者
         // v0.44.0 エンジニアと、受注企業ではない担当者には、先方との内部の記録と、本人に伝える前の結果を出さない
         $u = $r->user();
         $uc = DB::table('cases')->find($a->case_id);
@@ -107,7 +107,7 @@ class PipelineController extends Controller
         [$iv, $a] = $this->iv($r, $id);
         if (!in_array($a->status, self::OPEN)) return $this->go("/interviews/$id", 'この応募は終わっています。', 'bad');
         if ($iv->result !== 'pending') return $this->go("/interviews/$id", '結果を記録した面談の日程は直せません。', 'bad');
-        if (UpperFlow::lockedFor($r->user(), $a)) return $this->go("/interviews/$id", 'この面談の日程は、受注企業の担当者が上位調整で進めます。', 'bad');
+        if (UpperFlow::lockedFor($r->user(), $a)) return $this->go("/interviews/$id", 'この面談の日程は、担当企業の担当者が上位調整で進めます。', 'bad');
         $res = W::updateInterview($id, $r->all(), $r->user());
         $back = $this->go("/interviews/$id", $res['msg'], $res['type']);
         return $res['type'] === 'bad' ? $back->withInput() : $back;
@@ -173,7 +173,7 @@ class PipelineController extends Controller
     public function result(Request $r, int $id)
     {
         [$iv, $a] = $this->iv($r, $id);
-        if (UpperFlow::lockedFor($r->user(), $a)) return $this->go("/interviews/$id", 'この面談の結果は、受注企業の担当者が上位調整で記録します。', 'bad');
+        if (UpperFlow::lockedFor($r->user(), $a)) return $this->go("/interviews/$id", 'この面談の結果は、担当企業の担当者が上位調整で記録します。', 'bad');
         W::interviewResult($id, $r->input('result') === 'fail' ? 'fail' : 'pass', str_in($r->input('feedback')), $r->user());
         return $this->go("/applications/{$iv->application_id}", '結果を記録しました。');
     }
@@ -182,10 +182,10 @@ class PipelineController extends Controller
     private function contractRow(Request $r, int $id)
     {
         $k = DB::table('contracts as k')->join('cases as c', 'c.id', '=', 'k.case_id')->join('engineers as e', 'e.id', '=', 'k.engineer_id')
-            ->join('ses_companies as s', 's.id', '=', 'k.ses_id')->where('k.id', $id)->select('k.*', 'c.title', 'c.code as case_code', 'e.name as eg_name', 'e.code as eg_code', 'e.initials', 'e.ses_id as eg_ses_id', 's.name as ses_name', 's.code as ses_code')->first();
+            ->join('ses_companies as s', 's.id', '=', 'k.ses_id')->where('k.id', $id)->select('k.*', 'c.title', 'c.code as case_code', 'c.source_ses_id as case_source_ses_id', 'e.name as eg_name', 'e.code as eg_code', 'e.initials', 'e.ses_id as eg_ses_id', 's.name as ses_name', 's.code as ses_code')->first();
         abort_unless($k, 404);
-        // v0.44.0 受注企業の担当者は、グループのエンジニアの契約も見られる（延長・終了などは今までどおりできない）
-        abort_unless(Perms::app($r->user(), $k) || UpperFlow::isSource($r->user(), DB::table('cases')->find($k->case_id)), 403);
+        // v0.45.1 契約を見られるのは、契約の企業（担当企業）・管理者・本人だけ。案件を振った企業は見られない
+        abort_unless(Perms::app($r->user(), $k), 403);
         return $k;
     }
 
@@ -193,8 +193,9 @@ class PipelineController extends Controller
     {
         $k = $this->contractRow($r, $id);
         $fus = DB::table('follow_ups as f')->leftJoin('users as u', 'u.id', '=', 'f.by_user')->where('contract_id', $id)->select('f.*', 'u.name')->orderByDesc('f.id')->get();
-        $source = UpperFlow::isSource($r->user(), DB::table('cases')->find($k->case_id));
-        $files = $source || $r->user()->role === 'admin' ? ContractFiles::listFor($id) : collect();
+        $source = $r->user()->role === 'ses'; // 契約の企業の担当者（上で Perms::app を通っている）
+        // v0.45.1 契約書は、添付した企業の担当者と管理者だけ
+        $files = $r->user()->role === 'admin' ? ContractFiles::listFor($id) : ($source ? ContractFiles::listFor($id, (int) $r->user()->ses_id) : collect());
         return view('pipeline.contract', compact('k', 'fus', 'source', 'files'));
     }
 

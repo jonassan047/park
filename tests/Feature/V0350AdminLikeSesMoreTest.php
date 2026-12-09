@@ -187,7 +187,7 @@ class V0350AdminLikeSesMoreTest extends TestCase
         $s = $w['sid'];
         $posts = ["/cases/$c/recommend", "/cases/$c/mail/preview", "/cases/$c/mail/send", "/cases/$c/keywords", "/cases/$c/referral/$stid/search", "/cases/$c/referral/$stid/decline",
             "/searches/$s", "/searches/$s/add", "/searches/$s/send", "/searches/$s/staff", "/searches/$s/compose", "/searches/$s/compose/proper", "/searches/$s/compose/draft",
-            "/case-mails/{$m->id}/reply", "/case-mails/{$m->id}/result", "/case-mails/{$m->id}/handoff", "/case-mails/{$m->id}/outcome", "/case-mails/{$m->id}/submitted",
+            "/case-mails/{$m->id}/reply", "/case-mails/{$m->id}/result", "/case-mails/{$m->id}/submitted",
             "/case-mails/{$m->id}/provider-draft", "/provider-mails/$pm", "/provider-mails/$pm/send", "/provider-mails/$pm/redraft", "/provider-mails/$pm/discard"];
         $got = [];
         foreach ($posts as $url) {
@@ -198,6 +198,8 @@ class V0350AdminLikeSesMoreTest extends TestCase
             $code = $this->get($url)->status();
             if ($code !== 403) $got['GET '.$url] = $code;
         }
+        // v0.45.1 ［受注 SES に提案を頼む］（handoff）と成約の報告（outcome）のルートは無くなった（404）
+        foreach (['handoff', 'outcome'] as $gone) $this->post("/case-mails/{$m->id}/$gone")->assertNotFound();
         $this->assertSame([], $got);
         $this->assertSame($before, $snap());
         // 読むだけの画面は開ける

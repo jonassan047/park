@@ -444,6 +444,7 @@ class V0440FlowTest extends TestCase
 
     public function test_partner_engineer_masking_hidden_result_and_old_operations(): void
     {
+        $this->markTestSkipped('v0.45.1 前提の流れが無くなった：受注企業（A）が他社（B）のエンジニアの提案メールを送り、B にプロバイダーの名前を伏せる形。新しい決まりでは B が自社のエンジニアについて先方へ直接出し（B にはプロバイダーの名前・担当者が見える）、A に B のエンジニアは見えない（PLAN-v0450.md 1・4章。新しい形は V0451 のテストで確かめる）');
         $this->w = $this->world();
         $eid = $this->w['b1'];
         $cid = $this->w['cid'];

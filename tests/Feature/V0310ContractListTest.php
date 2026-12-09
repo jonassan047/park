@@ -56,7 +56,7 @@ class V0310ContractListTest extends TestCase
         $k = $this->contract($c, $e);
         foreach ([self::SES1, self::AS2] as $who) {
             $h = $this->as($who)->get(self::URL)->assertOk()->getContent();
-            foreach (['<p>エンジニア契約状況一覧</p>', '契約期間中', '契約終了', 'v0.45.0'] as $x) $this->assertStringContainsString($x, $h);
+            foreach (['<p>エンジニア契約状況一覧</p>', '契約期間中', '契約終了', 'v0.45.1'] as $x) $this->assertStringContainsString($x, $h);
         }
         $t = $this->table_();
         preg_match_all('/<th\b[^>]*>(.*?)<\/th>/s', $t, $m);

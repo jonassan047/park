@@ -95,10 +95,12 @@ class V0170HideProviderTest extends TestCase
         $id = (int) DB::table('inbound_mails')->insertGetId(['source' => 'file', 'raw_hash' => hash('sha256', 'prov17'), 'fetched_at' => now_str(), 'received_at' => now_str(),
             'from_email' => 'prov17@example.test', 'from_name' => '架空 提供', 'subject' => 'PROVREPLY-17 ご返事', 'body_text' => 'PROVREPLY-17 本文', 'status' => 'linked', 'match_by' => 'manual',
             'case_mail_id' => $cm->id, 'case_id' => $w['cid'], 'ses_id' => $this->sesId(self::SES2), 'engineer_id' => $w['b1'], 'sender_kind' => 'provider']);
-        $this->as(self::BX)->get('/inbound')->assertOk()->assertDontSee('PROVREPLY-17');
-        $this->as(self::BX)->get("/inbound/$id")->assertNotFound();
-        $this->as(self::BY)->get("/inbound/$id")->assertNotFound();
-        $this->as(self::SES1)->get('/inbound')->assertOk()->assertSee('PROVREPLY-17');
+        // v0.45.1 先方の返事は、そのエンジニアの担当企業（B）だけが読む。受注企業（A）にはエンジニアの返事を見せない
+        $this->as(self::BX)->get('/inbound')->assertOk()->assertSee('PROVREPLY-17');
+        $this->as(self::BX)->get("/inbound/$id")->assertOk();
+        $this->as(self::BY)->get("/inbound/$id")->assertOk(); // BY は B 社の別の担当者（同じ会社）
+        $this->as(self::SES1)->get('/inbound')->assertOk()->assertDontSee('PROVREPLY-17');
+        $this->as(self::SES1)->get("/inbound/$id")->assertNotFound();
         $this->as(self::ADMIN)->get("/inbound/$id")->assertOk();
     }
 
@@ -138,7 +140,7 @@ class V0170HideProviderTest extends TestCase
     }
 
     // 手で紐付けたとき、差出人がその案件のプロバイダーなら、パートナーの案内でも受注 SES のプロバイダーの返事になる
-    public function test_t28d_manual_link_of_provider_reply_goes_to_source_ses(): void
+    public function test_t28d_manual_link_of_provider_reply_goes_to_handler_company(): void
     {
         $w = $this->world();
         $cm = $this->partnerMail($w);
@@ -148,9 +150,9 @@ class V0170HideProviderTest extends TestCase
         $this->assertSame('ok', \App\Services\Inbound::link($this->user(self::ADMIN), $id, (int) $cm->id)['type']);
         $row = DB::table('inbound_mails')->find($id);
         $this->assertSame('provider', $row->sender_kind);
-        $this->assertSame($this->sesId(self::SES1), (int) $row->ses_id);
-        $this->as(self::BX)->get('/inbound')->assertOk()->assertDontSee('PROVMANUAL-17');
-        $this->as(self::SES1)->get('/inbound')->assertOk()->assertSee('PROVMANUAL-17');
+        $this->assertSame($this->sesId(self::SES2), (int) $row->ses_id);
+        $this->as(self::BX)->get('/inbound')->assertOk()->assertSee('PROVMANUAL-17');
+        $this->as(self::SES1)->get('/inbound')->assertOk()->assertDontSee('PROVMANUAL-17');
         // 差出人がプロバイダーではない（エンジニアなど）ときは、今までどおりパートナーの行
         $id2 = $mk('other17@example.test', 'EGMANUAL-17');
         \App\Services\Inbound::link($this->user(self::ADMIN), $id2, (int) $cm->id);

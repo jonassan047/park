@@ -101,7 +101,7 @@ class V0280UpperBoardTest extends TestCase
             $this->assertStringContainsString('<summary>表の見方</summary>', $h);
             $this->assertStringContainsString('href="'.url(self::URL).'" class="tab on"', $h);
             $this->assertStringContainsString('href="'.url('/inbound').'"', $h);
-            $this->assertStringContainsString('v0.45.0', $h); // E1
+            $this->assertStringContainsString('v0.45.1', $h); // E1
         }
         $this->as(self::SES1)->get('/inbound')->assertOk()->assertSee('href="'.url(self::URL).'"', false);
     }
@@ -192,13 +192,13 @@ class V0280UpperBoardTest extends TestCase
         $e = $this->mkEng(self::SES1, '参加 四郎', 'S.S');
         $this->app_($c, $e);
         $q = $this->question($c, $e);
-        DB::table('inbound_mails')->insert(['source' => 'file', 'raw_hash' => str_repeat('b', 64), 'fetched_at' => now_str(), 'received_at' => now_str(),
+        $in = (int) DB::table('inbound_mails')->insertGetId(['source' => 'file', 'raw_hash' => str_repeat('b', 64), 'fetched_at' => now_str(), 'received_at' => now_str(),
             'status' => 'linked', 'sender_kind' => 'provider', 'case_id' => $c, 'engineer_id' => $e, 'ses_id' => $this->sesId(self::SES2)]);
+        // v0.45.1 先方の返事は、そのエンジニアの担当企業（A）に届く（案件を受けた B のものではない）。A の企業の名前で出した提案メールだけが A の記録
         $t = $this->table_($this->html());
         $this->assertStringContainsString('参加 四郎', $t);
-        $this->assertStringContainsString('まだ記録はありません。', $t);
-        $this->assertStringNotContainsString("/provider-mails/$q", $t);
-        $this->assertStringNotContainsString('問合せ履歴', $t);
+        $this->assertStringContainsString(url("/inbound/$in"), $t);
+        $this->assertStringNotContainsString("/provider-mails/$q", $t); // B が出した古い提案メール（A の記録ではない）
     }
 
     public function test_a7_ten_per_page(): void

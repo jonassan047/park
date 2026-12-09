@@ -37,7 +37,7 @@ class CaseMail
     // 受注 SES の人には、プロバイダーからの金額（無ければ「相談」）。プロバイダーからの金額は、受注 SES と管理者以外には出さない（v0.17.0）
     public static function priceForSes($u, object $c, string $fallback = self::PRICE_FROM_SOURCE): string
     {
-        if (self::canSend($u, $c)) return $c->price ? man($c->price) : '相談';
+        if (CaseHandler::canSeeMoney($u, $c)) return $c->price ? man($c->price) : '相談'; // v0.45.1 仮置き K3：紹介の依頼を受けた企業にも案件の金額
         return self::priceTextsForSes((int) $u->ses_id, [(int) $c->id])[(int) $c->id] ?? $fallback;
     }
 

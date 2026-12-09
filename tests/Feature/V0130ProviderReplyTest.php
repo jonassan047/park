@@ -154,12 +154,14 @@ class V0130ProviderReplyTest extends TestCase
         $this->assertTrue(collect(Todo::ses($this->sesId(self::SES1)))->contains(fn ($t) => str_contains($t['text'], 'プロバイダーへの返信の下書き')));
     }
 
-    // v0.45.0 他社のエンジニアの返信（前に直接送った案内）からは、下書きを作らない。取り出す文では、氏名と企業名を消す
+    // v0.45.1 他社のエンジニアの返信（前に直接送った案内）の下書きは、そのエンジニアの企業（B）のもの。受注企業（A）の下書きは作らない。取り出す文では、氏名と企業名を消す
     public function test_other_company_eg_reply_makes_no_draft(): void
     {
         $e = DB::table('engineers')->find($this->eg2);
         [, $iid] = $this->reply($this->eg2, "{$e->name} です。参画したいです。");
-        $this->assertNull($this->draft($iid));
+        $d = $this->draft($iid);
+        $this->assertNotNull($d);
+        $this->assertSame((int) $e->ses_id, (int) $d->ses_id); // 下書きは B のもの（A のものではない）
         $company = (string) DB::table('ses_companies')->where('id', $e->ses_id)->value('name');
         $text = ProviderReply::extract("{$e->name} です。{$company} から参画したいです。", $e);
         $this->assertStringNotContainsString($e->name, $text);
@@ -369,8 +371,11 @@ class V0130ProviderReplyTest extends TestCase
     public function test_result_for_other_company_eg_notifies_their_staff(): void
     {
         $cm = $this->sendMail(self::SES1, $this->eg2);
-        $this->as(self::SES1)->post("/case-mails/{$cm->id}/result", ['result' => 'failed'])->assertRedirect();
-        $this->assertSame(1, $this->notes(self::SES2, 'グループの案件の結果%'));
+        // v0.45.1 他社のエンジニアの結果は、そのエンジニアの企業（B）だけが登録する。受注企業（A）は 403
+        $this->as(self::SES1)->post("/case-mails/{$cm->id}/result", ['result' => 'failed'])->assertForbidden();
+        $this->assertNull(DB::table('case_mails')->find($cm->id)->result);
+        $this->as(self::SES2)->post("/case-mails/{$cm->id}/result", ['result' => 'failed'])->assertRedirect();
+        $this->assertSame(0, $this->notes(self::SES2, 'グループの案件の結果%')); // 自社の人なので、企業へのお知らせは要らない
         $this->assertSame(1, $this->notes(self::EG2, '今回は見送りとなりました%'));
     }
 

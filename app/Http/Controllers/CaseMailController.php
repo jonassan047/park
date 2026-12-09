@@ -9,7 +9,6 @@ use App\Services\CaseResult;
 use App\Services\EngineerDocs;
 use App\Services\Matcher;
 use App\Services\Notifier as N;
-use App\Services\PartnerTrack;
 use App\Services\ReplyCheck;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -42,7 +41,8 @@ class CaseMailController extends Controller
         $c = DB::table('cases')->find($m->case_id);
         abort_unless($c, 404);
         $isAdmin = $u->role === 'admin';
-        abort_unless($isAdmin || PartnerTrack::canTrack($u, $m) || (CM::canSend($u, $c) && $m->mode !== CaseSearch::MODE_PARTNER), 404);
+        // v0.45.1 送った企業の担当者（案件を振られた企業も、自社から案内した行を読める）。送り主が空の古い行は受注 SES
+        abort_unless($isAdmin || ($u->role === 'ses' && (int) $m->ses_id === (int) $u->ses_id) || (empty($m->ses_id) && CM::canSend($u, $c)), 404);
         $e = DB::table('engineers')->find($m->engineer_id);
         // 自社でないエンジニアの行（古い行・移った人）は開けない（氏名・メールアドレスを出さないため）
         abort_unless($e && ($isAdmin || (int) $e->ses_id === (int) $u->ses_id), 404);
@@ -119,11 +119,10 @@ class CaseMailController extends Controller
         abort_unless($m, 404);
         $c = DB::table('cases')->find($m->case_id);
         abort_unless($c, 404);
-        $track = PartnerTrack::canTrack($r->user(), $m);
-        abort_unless($track || (CM::canSend($r->user(), $c) && $this->ownEngineer($r, $m)), 403); // 受注 SES は自社のエンジニアの分だけ。パートナーは自社から案内した分
+        abort_unless($this->ownEngineer($r, $m), 403); // 自社のエンジニアの分だけ（案件を振られた企業も同じ。v0.45.1）
         CM::reply($c->id, $m->engineer_id, (string) $r->input('reply'), str_in($r->input('note')), 'ses', (int) $r->user()->id);
         N::audit($r->user()->id, 'case-mail-reply', "#$mid ".$r->input('reply'));
-        return $this->go($this->applyBack($r) ?? "/cases/{$c->id}".($track ? '#partner-mails' : '#mails'), '返事を記録しました。');
+        return $this->go($this->applyBack($r) ?? "/cases/{$c->id}#mails", '返事を記録しました。');
     }
 
     // 「エンジニア応募状況一覧」（back=apps）か、その詳細画面（back=apply）から送ったときの戻り先。許した値だけで組み直す。それ以外は null
@@ -159,37 +158,13 @@ class CaseMailController extends Controller
         return ($this->applyBack($r) ?? ApplyBoard::detailUrl($m->case_id, $m->engineer_id, [])).'#reply-check';
     }
 
-    // 受注 SES に提案を頼む（パートナーが、返事が「応募する」の人について。v0.17.0）。管理者・ほかの会社は 403
-    public function handoff(Request $r, int $mid)
-    {
-        $m = DB::table('case_mails')->find($mid);
-        abort_unless($m, 404);
-        abort_unless(PartnerTrack::canTrack($r->user(), $m), 403);
-        // v0.39.0 受注 SES に頼む前に、返信内容の精査（必須・問合せ・その他条件）を済ませる
-        if (!$m->handoff_at && ($why = ReplyCheck::gateHandoff($m))) return $this->go($this->applyBack($r) ?? ApplyBoard::detailUrl($m->case_id, $m->engineer_id, []), $why, 'bad');
-        $res = PartnerTrack::handoff($r->user(), $mid, is_string($r->input('note')) ? $r->input('note') : null);
-        return $this->go($this->applyBack($r) ?? "/cases/{$m->case_id}#partner-mails", $res['msg'], $res['type']);
-    }
-
-    // 最後の結果（成約・不成約）を記録する（パートナーが、自社から案内した人について。v0.17.0）
-    public function outcome(Request $r, int $mid)
-    {
-        $m = DB::table('case_mails')->find($mid);
-        abort_unless($m, 404);
-        abort_unless(PartnerTrack::canTrack($r->user(), $m), 403);
-        $res = PartnerTrack::outcome($r->user(), $mid, is_string($r->input('outcome')) ? $r->input('outcome') : '', is_string($r->input('note')) ? $r->input('note') : null);
-        return $this->go("/cases/{$m->case_id}#partner-mails", $res['msg'], $res['type']);
-    }
-
-    // 先方の結果（結果待ち・合格・不合格）とメモの登録（v0.13.0）。持ち込み元の担当者だけ（管理者・ほかの会社・エンジニアは 403）。
-    // 自社の エンジニアだけでなく、案内した他社の エンジニアの分も登録できる（ownEngineer は見ない）
+    // 先方の結果（結果待ち・合格・不合格）とメモの登録（v0.13.0）。そのエンジニアの担当企業の担当者だけ（管理者・ほかの会社・エンジニアは 403。v0.45.1）
     public function result(Request $r, int $mid)
     {
         $m = DB::table('case_mails')->find($mid);
         abort_unless($m, 404);
-        $c = $this->load($r, $m->case_id);
-        // パートナー経由の分は、パートナーが提案を頼んだ人（handoff_at がある人）だけ、受注 SES が結果を登録できる（v0.17.0）
-        abort_if($m->mode === CaseSearch::MODE_PARTNER && !$m->handoff_at, 403);
+        $c = DB::table('cases')->find($m->case_id);
+        abort_unless($c && \App\Services\CaseHandler::isHandler($r->user(), (int) $m->case_id, (int) $m->engineer_id), 403);
         $res = CaseResult::set($r->user(), $mid, (string) $r->input('result'), (string) $r->input('note'));
         return $this->go((string) $r->input('back') === 'inbound' && $r->input('inbound') ? '/inbound/'.(int) $r->input('inbound') : ((string) $r->input('back') === 'pm' && $r->input('pm') ? '/provider-mails/'.(int) $r->input('pm') : "/cases/{$c->id}#mails"), $res['msg'], $res['type']);
     }
@@ -199,8 +174,8 @@ class CaseMailController extends Controller
     {
         $m = DB::table('case_mails')->find($mid);
         abort_unless($m, 404);
-        $c = $this->load($r, $m->case_id);
-        abort_unless($this->ownEngineer($r, $m), 403);
+        $c = DB::table('cases')->find($m->case_id);
+        abort_unless($c && $this->ownEngineer($r, $m), 403); // 自社のエンジニアの分だけ（案件を振られた企業も同じ）
         $back = $this->applyBack($r);
         // v0.39.0 精査が済むまで、応募の記録はできない（案内済メールの［返信を精査する］から）
         // （プロバイダーへの返信をすでに送った組は、精査の前の古い記録なので止めない）
@@ -217,19 +192,13 @@ class CaseMailController extends Controller
         }
     }
 
-    // 6. 案件をくれた先へ返すための書類（最新の履歴書・業務経歴書）。グループのほかの SES の人は、名前を伏せた業務経歴書だけ
+    // 6. 案件をくれた先へ返すための書類（最新の履歴書・業務経歴書）。そのエンジニアの担当企業の担当者だけ（v0.45.1。ほかの企業のエンジニアの書類は出せない）
     public function doc(Request $r, int $mid, string $kind)
     {
         $m = DB::table('case_mails')->find($mid);
         abort_unless($m, 404);
-        $this->load($r, $m->case_id);
-        // パートナー経由の分は、提案を頼まれた人（handoff_at がある人）の名前を伏せた業務経歴書だけ（v0.17.0）
-        abort_if($m->mode === CaseSearch::MODE_PARTNER && (!$m->handoff_at || $kind !== 'careersheet-anon'), 403);
+        abort_unless(\App\Services\CaseHandler::isHandler($r->user(), (int) $m->case_id, (int) $m->engineer_id), 403);
         abort_unless(in_array($kind, ['resume', 'careersheet', 'careersheet-anon'], true), 404);
-        $foreign = $r->user()->role === 'ses' && (int) DB::table('engineers')->where('id', $m->engineer_id)->value('ses_id') !== (int) $r->user()->ses_id;
-        if ($m->route === 'group' || $foreign) {
-            abort_unless($kind === 'careersheet-anon' && $m->reply === 'interested', 403);
-        }
         $fid = EngineerDocs::generate($m->engineer_id, $kind === 'resume' ? 'resume' : 'careersheet', $r->user(), $kind === 'careersheet-anon');
         $f = DB::table('engineer_files')->find($fid);
         N::audit($r->user()->id, 'doc-download', $f->filename);

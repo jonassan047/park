@@ -1,9 +1,9 @@
 {{-- 送信済の画面（v0.40.0）の「案件提案先」：どのエンジニア・どの担当者に送ったかを、プロパーとグループの2つに分けて出す。
      プロパー＝自社のエンジニアへの案内（ID・氏名・メールアドレス・送信日）、グループ＝他社の担当者への紹介のお願い（SE-・企業名［CH-・担当者名］・メールアドレス・送信日）。
-     受注 SES は $mails・$staffReq・$extras、パートナー側（S社）は $partnerMails を使う。［開く］は送ったメールの本文（読むだけ） --}}
+     自社のエンジニアを扱う企業（受注 SES・案件を振られた企業）は $mails、受注 SES はさらに $staffReq・$extras を使う。［開く］は送ったメールの本文（読むだけ） --}}
 @php
 $sesId = (int) $u->ses_id;
-$proper = $canMail ? $mails : ($partnerMails ?? collect());
+$proper = $canHandle ? $mails : collect(); // v0.45.1 案件を振られた企業も、自社のエンジニアへの案内を同じ表に出す
 $state = fn ($m) => $m->eg_status === 'left' ? '（退会）' : ($m->eg_suspended_at ? '（停止中）' : '');
 @endphp
 <x-card title="案件提案先" id="sent-mails">

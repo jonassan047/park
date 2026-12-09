@@ -996,12 +996,8 @@ class Workflow
         if (DB::table('applications')->where('case_id', $caseId)->where('engineer_id', $engineerId)->exists()) throw new \RuntimeException('この案件には応募済みです');
         $code = Ids::next('AP');
         $tag = Ids::tag($code);
-        // 提示の金額の既定値：受注 SES のエンジニアは案件の金額。パートナーのエンジニアは、プロバイダーの金額を使わず、本人に届いた案内メールの単価の文から数字を読む（無ければ空）
-        $defaultPrice = $c->price;
-        if (!empty($c->source_ses_id) && (int) $c->source_ses_id !== (int) $e->ses_id) {
-            $text = (string) DB::table('case_mails')->where('case_id', $caseId)->where('engineer_id', $engineerId)->orderByDesc('id')->value('price_text');
-            $defaultPrice = preg_match('/\d+(?:\.\d+)?/', $text, $mm) ? (float) $mm[0] : null;
-        }
+        // 提示の金額の既定値：案件の金額（v0.45.1 仮置き K4。振られた企業も自社案件と同じ。止めるときは config の group_handler_sees_money）
+        $defaultPrice = CaseHandler::defaultPrice($c, $e);
         $appId = DB::table('applications')->insertGetId([
             'case_id' => $caseId, 'engineer_id' => $engineerId, 'ses_id' => $e->ses_id, 'status' => 'applied', 'code' => $code,
             'proposed_price' => num_or_null($d['proposed_price'] ?? null) ?? $defaultPrice,
@@ -1186,7 +1182,9 @@ class Workflow
             $start = str_in($d['start_date'] ?? '') ?? today_str();
             // 契約は3か月ごと（初めの契約の終わりは、開始から3か月目の月末）
             $end = str_in($d['end_date'] ?? '') ?? month_end($start, 2);
-            $price = num_or_null($d['price'] ?? null) ?? $a->proposed_price ?? $a->case_price;
+            // 案件の金額（プロバイダーの金額）を代わりに入れてよいのは、見られる企業だけ。振られた企業は、伝えられた単価（提示の金額）か入力のみ
+            $caseObj = (object) ['id' => $a->case_id, 'source_ses_id' => $a->case_source_ses_id];
+            $price = num_or_null($d['price'] ?? null) ?? $a->proposed_price ?? (CaseHandler::sesSeesMoney((int) $a->ses_id, $caseObj) ? $a->case_price : null);
             if (!$price) throw new \RuntimeException('契約の金額を入れてください');
             $code = Ids::next('CT');
             $kid = DB::table('contracts')->insertGetId(['application_id' => $appId, 'case_id' => $a->case_id, 'engineer_id' => $a->engineer_id, 'ses_id' => $a->ses_id, 'code' => $code,
@@ -1206,14 +1204,29 @@ class Workflow
         $wonBody = "{$a->eg_name} さんが「{$a->title}」に決まりました。\n契約：{$start}〜{$end}／".man($price)."\n成功報酬（初期費用）は、稼働開始の月の請求に含まれます。";
         $upper = !empty($opts['upper']);
         N::toSes($a->ses_id, $wonTitle, $wonBody, "/contracts/$kid", true, 'won', $upper ? (int) $actor->id : null);
-        if ($upper) {
-            // 登録した本人が所属企業と違う（グループの案件）ときは、エンジニアの氏名を控えに出さない
-            $own = (int) ($actor->ses_id ?? 0) === (int) $a->ses_id;
-            N::notify((int) $actor->id, $wonTitle, $own ? $wonBody : "契約を登録しました。\n契約：{$start}〜{$end}／".man($price), "/contracts/$kid", false, 'won', 'ses');
-        }
+        if ($upper) N::notify((int) $actor->id, $wonTitle, $wonBody, "/contracts/$kid", false, 'won', 'ses');
+        self::tellSourceWon($a);
         N::toAdmins($wonTitle, "契約を記録しました。\n契約：{$start}〜{$end}／".man($price), "/contracts/$kid", false, 'won', (int) $actor->id);
         N::audit($actor->id, 'contract', self::selfMark($actor, $a->engineer_id)."{$a->eg_name} / {$a->title} ".man($price));
         return $kid;
+    }
+
+    // v0.45.1 案件を振った企業（受注企業）に、振った先の企業が獲得したことだけを知らせる（AC15）。
+    // 企業・案件だけ。エンジニア・AP-・CT-・金額・開始日は入れない。紹介の依頼を送った人（使える担当者）に。いなければ受注企業の担当者の全員
+    private static function tellSourceWon(object $a): void
+    {
+        $case = DB::table('cases')->find($a->case_id);
+        $source = (int) ($case->source_ses_id ?? 0);
+        if (!$case || !$source || $source === (int) $a->ses_id) return;
+        $to = collect();
+        $by = DB::table('case_search_staff')->where('case_id', $case->id)->where('partner_ses_id', $a->ses_id)->whereNotNull('sent_at')->orderByDesc('id')->value('sent_by');
+        if ($by && EgStaff::usable($x = DB::table('users')->find($by), $source)) $to = collect([$x]);
+        if ($to->isEmpty()) $to = N::sesUsers($source);
+        $company = id_title($a->ses_code, $a->ses_name);
+        foreach ($to as $x) {
+            N::notify((int) $x->id, "グループの企業が案件を獲得しました：{$case->title}".Ids::tag($case->code ?? null),
+                "{$company} が、案件「{$case->title}」を獲得しました。", "/cases/{$case->id}", true, 'won', 'ses');
+        }
     }
 
     // 今の契約期間の始め。記録（term_start）が無い契約は、延長なしなら開始の月の1日、

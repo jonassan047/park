@@ -6,7 +6,7 @@
     $asAdmin = $asAdmin ?? false;
     $skills = implode('、', skill_items($c->required_skills));
     $threadUrl = url('/cases/'.$c->id.'/threads/'.$g->engineer_id);
-    $caseUrl = url('/cases/'.$c->id).($g->can_act === 'partner' ? '#partner-mails' : '');
+    $caseUrl = url('/cases/'.$c->id);
     // どのフォームにも入れる hidden（操作のあと、この画面に戻すための値）
     $hidden = '';
     foreach ($keep as $k => $v) foreach ((array) $v as $x) $hidden .= '<input type="hidden" name="'.e($k.(is_array($v) ? '[]' : '')).'" value="'.e($x).'">';
@@ -18,15 +18,14 @@
         'drafting' => '応募（またはプロバイダーへの提案のメール）を作っていて、まだ送っていません。',
         'applied' => 'プロバイダーへ出しました。その後の進み具合は下のとおりです。',
     ];
-    // v0.39.0 返信内容の精査：「応募したい」の返事で、まだ出していない組（応募依頼・応募作成）に出す。受注 SES の人には、S社の分（パートナー経由）は出さない（精査済の印だけ案件の画面に出る）
+    // v0.39.0 返信内容の精査：「応募したい」の返事で、まだ出していない組（応募依頼・応募作成）に出す。自社のエンジニアを扱う担当者（案件を振られた企業も。v0.45.1）と管理者に
     $RC = \App\Services\ReplyCheck::class;
     $showCheck = $g->cm && $RC::needed($g->cm) && $RC::applies($g->cm) && in_array($g->state, ['request', 'drafting'])
-        && ($asAdmin || $g->can_act === 'partner' || ($g->can_act === 'source' && $g->cm->mode !== \App\Services\CaseSearch::MODE_PARTNER));
+        && ($asAdmin || $g->can_act === 'source');
     $needCheckSource = $g->cm && $RC::gate($g->cm) !== null;   // 提案メールを作る前に精査が要る
-    $needCheckPartner = $g->cm && $RC::gateHandoff($g->cm) !== null; // 受注 SES に頼む前に精査が要る
     // ボタンの無い立場には、ボタンの名前を出さない
     if ($g->can_act !== 'source') {
-        $guides['request'] = $g->can_act === 'partner' ? '受注 SES に提案を頼むかどうかを検討します。' : '担当者がプロバイダーへの提出を検討します。';
+        $guides['request'] = '担当者がプロバイダーへの提出を検討します。';
         $guides['question'] = $g->can_act ? '問い合わせの答えが出たら、応募依頼か見送りを選んで［記録］します。問い合わせた中身は、下の問合せ履歴に残ります。' : '問い合わせの答えを待っています。問い合わせた中身は、下の問合せ履歴に残ります。';
     }
 @endphp
@@ -60,7 +59,7 @@
 <div class="apply-progress">
 @if($g->app)<a href="{{ url('/applications/'.$g->app->id) }}"><x-code :v="$g->app->code" /></a> {{ badge('appStatus', \App\Services\UpperFlow::statusFor(auth()->user(), $g->app)) }} <a href="{{ url('/applications/'.$g->app->id.'/upper') }}">上位調整</a>@endif
 @if($g->result)<span>先方の結果：{{ \App\Services\CaseResult::RESULTS[$g->result] ?? $g->result }}</span>@endif
-@if($g->outcome)<span>最後の結果：{{ \App\Services\PartnerTrack::OUTCOMES[$g->outcome] ?? $g->outcome }}</span>@endif
+@if($g->outcome)<span>最後の結果：{{ \App\Services\PartnerTrack::OUTCOMES[$g->outcome] ?? $g->outcome }}（前の版で記録）</span>@endif
 </div>
 </x-card>
 @endif
@@ -96,15 +95,6 @@
 @if($needCheckSource)<button class="btn small" disabled>提案メールを作る</button> <a href="#reply-check">先に返信内容の精査（必須・問合せ・その他条件）を済ませてください。</a>
 @else<form method="post" action="{{ url('/case-mails/'.$g->cm->id.'/provider-draft') }}" class="inline">@csrf{!! $hidden !!}<button class="btn small">提案メールを作る</button></form>@endif
 <form method="post" action="{{ url('/case-mails/'.$g->cm->id.'/provider-draft') }}" class="inline">@csrf{!! $hidden !!}<input type="hidden" name="intent" value="question"><button class="btn small ghost">PVに問い合わせる</button></form>
-@elseif($g->can_act === 'partner')
-@if($c->status === 'open' && $needCheckPartner)
-<button class="btn small" disabled>受注 SES に提案を頼む</button> <a href="#reply-check">先に返信内容の精査（必須・問合せ・その他条件）を済ませてください。</a>
-@elseif($c->status === 'open')
-<form method="post" action="{{ url('/case-mails/'.$g->cm->id.'/handoff') }}" class="inline">@csrf{!! $hidden !!}
-<input type="text" name="note" maxlength="{{ \App\Services\PartnerTrack::MAX_NOTE }}" placeholder="ひとこと（任意）" aria-label="受注 SES へのひとこと"><button class="btn small">受注 SES に提案を頼む</button></form>
-@else
-<span class="muted">募集を終えた案件では、提案を頼めません。</span>
-@endif
 @endif
 @endif
 
@@ -122,9 +112,7 @@
 @endif
 
 @if(in_array($g->state, ['request', 'question']))
-@if($g->can_act === 'partner')
-<span class="muted">プロバイダーへの問い合わせは受注 SES が行います。［受注 SES に提案を頼む］のひとことに書けます。</span>
-@elseif(!$g->can_act)
+@if(!$g->can_act)
 <span class="muted">返事は本人が PARK の画面で行います。</span>
 <a class="btn small ghost" href="{{ $caseUrl }}">案件を開く</a>
 @endif
@@ -133,11 +121,8 @@
 @if($g->state === 'drafting')
 @if($g->app)<a class="btn small" href="{{ url('/applications/'.$g->app->id) }}">応募を開く</a>@endif
 @if($g->pm_draft && $isSource)<a class="btn small" href="{{ url('/provider-mails/'.$g->pm_draft->id) }}">下書きを開く</a>@endif
-@if($g->can_act === 'partner' && $g->handoff_at)
-<span>受注 SES に提案を頼みました（{{ fmt_date($g->handoff_at) }}）</span>
-<a class="btn small ghost" href="{{ $caseUrl }}">案件を開く</a>
-@elseif(!$g->app && !($g->pm_draft && $isSource))
-<span class="muted">受注 SES が進めています。</span>
+@if(!$g->app && !($g->pm_draft && $isSource))
+<span class="muted">担当者が進めています。</span>
 @endif
 @endif
 
@@ -147,8 +132,7 @@
 <form method="post" action="{{ url('/case-mails/'.$g->cm->id.'/submitted') }}" class="inline">@csrf{!! $hidden !!}<button class="btn small">選考の記録を始める</button></form>
 @endif
 @if($g->pm_sent && $isSource)<a class="btn small ghost" href="{{ url('/provider-mails/'.$g->pm_sent->id) }}">送ったメール</a>@endif
-@if($g->can_act === 'partner' && !$g->outcome)<a class="btn small ghost" href="{{ $caseUrl }}">案件を開く</a>
-@elseif(!$g->app && !$g->can_act)<span class="muted">プロバイダーとのやり取りは受注 SES が行います。</span>
+@if(!$g->app && !$g->can_act)<span class="muted">プロバイダーとのやり取りは、担当企業の担当者が行います。</span>
 @endif
 @endif
 </div>

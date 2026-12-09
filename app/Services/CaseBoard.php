@@ -28,13 +28,13 @@ class CaseBoard
     }
 
     // 受注の決まった案件（案件の id => 'P'：自社が受注、'G'：自社が受注企業の案件を、ほかの企業が獲得した）。
-    // 自社の分は応募の成約（受注企業ではない案件は、担当者が合格を伝える前の分を数えない。v0.44.0）。
-    // v0.45.0 ほかの企業の分は、契約を登録したときだけ（それまでの応募・面談・合格では変わらない）
-    private static function wonFor(int $sid): \Illuminate\Support\Collection
+    // 自社の分は応募の成約（振られた企業の案件も、自社案件と同じ。v0.45.1）。
+    // v0.45.0 ほかの企業の分は、契約を登録したときだけ（それまでの応募・面談・合格では変わらない）。ApplyBoard も同じ数え方を使う
+    public static function wonFor(int $sid): \Illuminate\Support\Collection
     {
         $out = DB::table('contracts as t')->join('cases as c', 'c.id', '=', 't.case_id')->where('c.source_ses_id', $sid)->where('t.ses_id', '!=', $sid)
             ->pluck('t.case_id')->mapWithKeys(fn ($id) => [$id => 'G']);
-        $own = DB::table('applications')->where('status', 'won')->where('ses_id', $sid)->whereNotIn('id', UpperFlow::hiddenWonIds($sid))->pluck('case_id');
+        $own = DB::table('applications')->where('status', 'won')->where('ses_id', $sid)->pluck('case_id');
         foreach ($own as $id) $out[$id] = 'P';
         return $out;
     }

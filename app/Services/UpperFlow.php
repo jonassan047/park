@@ -8,11 +8,12 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 // v0.44.0 上位調整：プロバイダー（先方）の返事 → 面談の日程調整 → 面談の結果 → 契約。
-// 「受注担当者」＝受注 SES の担当者（先方へ提案メールを送った人）。「所属担当者」＝エンジニアの所属企業の担当者。自社案件では同じ企業。
+// v0.45.1 先方とのやり取りを扱うのは担当企業（エンジニアの企業）の担当者だけ。案件を振った企業（受注企業）は、振った先の応募に触れない。
 // お知らせとメールは、記録が確定（commit）したあとで送る（run() に積んだ順）。
 class UpperFlow
 {
     const KIND = 'upper-flow';
+    const HANDOVER = 'pv-handover'; // 引き継ぎの一文を付けた印（audit_log の action）
     const OPEN_STAGES = ['pv_offered', 'eg_answered', 'sent_pv', 'confirmed', 'notified'];
     const MAX_SLOTS = 7;      // 先方の候補
     const MAX_EXTRA = 3;      // エンジニアの別案・担当者が足す候補
@@ -33,34 +34,22 @@ class UpperFlow
     // 権限・人
     // ====================================================================
 
-    // 受注 SES の担当者（先方とのやり取りを操作できるのは、この人たちだけ。管理者は見るだけ）
-    public static function isSource($u, ?object $case): bool
-    {
-        return $u && $case && $u->role === 'ses' && !empty($u->ses_id) && (int) $case->source_ses_id === (int) $u->ses_id;
-    }
-
-    // 所属企業の担当者
-    public static function isHome($u, object $app): bool
+    // v0.45.1 担当企業の担当者（先方とのやり取りを操作できるのは、この人たちだけ。管理者は見るだけ）。
+    // 担当企業＝応募のエンジニアの企業。案件を振られた企業も、自社案件と同じ（受注企業は、振った先の応募に触れない）
+    public static function isHandler($u, object $app): bool
     {
         return $u && $u->role === 'ses' && !empty($u->ses_id) && (int) $app->ses_id === (int) $u->ses_id;
     }
 
-    public static function canView($u, object $app, object $case): bool
+    public static function canView($u, object $app, ?object $case = null): bool
     {
-        return $u && ($u->role === 'admin' || self::isSource($u, $case) || self::isHome($u, $app));
+        return $u && ($u->role === 'admin' || self::isHandler($u, $app));
     }
 
-    // 先方の原文を見せない相手（エンジニアと、受注 SES ではない担当者）
-    public static function isOutsider($u, object $case): bool
+    // 先方の原文を見せない相手（エンジニア本人）。担当企業の担当者には先方の原文を見せる
+    public static function isOutsider($u, ?object $case = null): bool
     {
-        if (!$u || $u->role === 'eg') return true;
-        return $u->role === 'ses' && (int) $u->ses_id !== (int) $case->source_ses_id;
-    }
-
-    // グループの案件（受注 SES と所属企業が違う）
-    public static function isPartner(object $app, object $case): bool
-    {
-        return (int) $app->ses_id !== (int) $case->source_ses_id;
+        return !$u || $u->role === 'eg';
     }
 
     // 上位調整で動いている応募か（段階のある面談・先方の返事・先方用のリンクのどれかがある）
@@ -71,35 +60,10 @@ class UpperFlow
             || DB::table('pv_links')->where('case_id', $app->case_id)->where('engineer_id', $app->engineer_id)->exists();
     }
 
-    // 上位調整で動いている応募は、受注企業ではない担当者には操作させない（管理者とエンジニア本人は今までどおり）
+    // 上位調整で動いている応募は、担当企業ではない担当者には操作させない（管理者とエンジニア本人は今までどおり）
     public static function lockedFor($u, object $app): bool
     {
-        return $u && $u->role === 'ses' && self::inFlow($app) && !self::isSource($u, DB::table('cases')->find($app->case_id));
-    }
-
-    // 先方の合格を担当者がまだ伝えていない応募のうち、$sid の企業が受注企業ではない案件のもの（その企業の画面では受注にしない）
-    public static function hiddenWonIds(int $sid): array
-    {
-        return DB::table('pv_replies as p')->join('cases as c', 'c.id', '=', 'p.case_id')
-            ->where('p.kind', 'result_ok')->where('p.relay_needed', 1)->whereNull('p.relayed_at')
-            ->where(fn ($q) => $q->whereNull('c.source_ses_id')->orWhere('c.source_ses_id', '!=', $sid))
-            ->pluck('p.application_id')->all();
-    }
-
-    // グループ（他社）のエンジニアの応募が見送り・辞退になったら、受注担当者にも知らせる（エンジニアはイニシャルだけ）
-    // $app は Workflow::loadApp の行。$detail は理由（本人・担当者が書いた文なので、氏名・連絡先は伏せる）
-    public static function tellSourceClosed(object $app, $actor, string $label, string $detail): void
-    {
-        $case = DB::table('cases')->find($app->case_id);
-        if (!$case || !$case->source_ses_id || !self::isPartner($app, $case)) return;
-        $e = DB::table('engineers')->find($app->engineer_id);
-        $who = $e->initials ?: 'エンジニア';
-        $detail = self::forSource($detail, $app, $case, $e);
-        $body = "{$who} さんの応募は「{$label}」になりました。".($detail !== '' ? "\n理由：{$detail}" : '');
-        foreach (self::sourceStaff($case, (int) $e->id) as $x) {
-            if ((int) $x->id === (int) ($actor->id ?? 0)) continue;
-            N::notify((int) $x->id, "{$who} さん {$label}：{$case->title}".Ids::tag($app->code), $body, self::upperUrl($app), true, 'status', 'ses');
-        }
+        return $u && $u->role === 'ses' && self::inFlow($app) && !self::isHandler($u, $app);
     }
 
     // 先方へ送った提案メール（新しい1通）
@@ -108,36 +72,10 @@ class UpperFlow
         return DB::table('provider_mails')->where('case_id', $caseId)->where('engineer_id', $engineerId)->where('status', 'sent')->where('reply', 'interested')->orderByDesc('id')->first();
     }
 
-    // 受注担当者：提案メールを送った人。使えなければ受注 SES の担当者の全員
-    public static function sourceStaff(object $case, int $engineerId): Collection
+    // 担当企業の担当者：提案メールを送った人 → エンジニアの担当者 → 企業の担当者の全員（CaseHandler::staff）
+    public static function staffFor(object $case, int $engineerId): Collection
     {
-        $sid = (int) $case->source_ses_id;
-        $pm = self::proposal((int) $case->id, $engineerId);
-        if ($pm && $pm->sent_by && EgStaff::usable($x = DB::table('users')->find($pm->sent_by), $sid)) return collect([$x]);
-        return $sid ? N::sesUsers($sid) : collect();
-    }
-
-    // 所属担当者：エンジニアの担当者。使えなければ所属企業の担当者の全員。自社案件なら空（受注担当者と同じ企業なので、重ねて知らせない）
-    public static function homeStaff(object $app, object $case, object $e): Collection
-    {
-        if (!self::isPartner($app, $case)) return collect();
-        $sid = (int) $app->ses_id;
-        if (!empty($e->staff_user_id) && EgStaff::usable($x = DB::table('users')->find($e->staff_user_id), $sid)) return collect([$x]);
-        return N::sesUsers($sid);
-    }
-
-    // 受注担当者に出すエンジニアの呼び名（他社の人はイニシャルだけ）
-    public static function egLabel(object $app, object $case, object $e): string
-    {
-        return self::isPartner($app, $case) ? ($e->initials ?: 'エンジニア') : id_title($e->code, $e->name);
-    }
-
-    // 受注担当者に出す、エンジニアが書いた文（他社の人の氏名・連絡先は伏せる）
-    public static function forSource(?string $text, object $app, object $case, object $e): string
-    {
-        $text = (string) $text;
-        if ($text === '' || !self::isPartner($app, $case)) return $text;
-        return Inbound::scrubEngineer($e, $text, $e->initials ?: 'エンジニア');
+        return CaseHandler::staff((int) $case->id, $engineerId);
     }
 
     // ====================================================================
@@ -275,10 +213,13 @@ class UpperFlow
     // 記録の前提（案件・エンジニア・誰が記録するか）。$link は先方がリンクから送ったとき
     public static function context(object $case, object $eg, ?object $link, $actor = null, ?string $counterpart = null): object
     {
-        $staff = $actor ?: ($link && $link->issued_by ? DB::table('users')->find($link->issued_by) : null);
-        $staff = $staff ?: self::sourceStaff($case, (int) $eg->id)->first();
+        // v0.45.1 名乗り・差出人は担当企業（リンクを出した企業が違っても、担当企業にする）
+        $sesId = (int) CaseHandler::sesFor((int) $case->id, (int) $eg->id);
+        $issuer = $link && $link->issued_by ? DB::table('users')->find($link->issued_by) : null;
+        $staff = $actor ?: ($issuer && EgStaff::usable($issuer, $sesId) ? $issuer : null);
+        $staff = $staff ?: self::staffFor($case, (int) $eg->id)->first();
         return (object) ['case' => $case, 'eg' => $eg, 'link' => $link, 'via' => $link ? 'link' : 'staff', 'actor' => $actor, 'counterpart' => $counterpart,
-            'staff' => $staff, 'sesId' => (int) ($link->ses_id ?? $case->source_ses_id)];
+            'staff' => $staff, 'sesId' => $sesId];
     }
 
     private static function replyRow(object $x, string $kind, object $app, ?int $ivId, ?string $body, array $data = [], bool $relay = false, ?int $outbox = null): int
@@ -299,9 +240,25 @@ class UpperFlow
 
     private static function mail(object $x, array &$after, string $kind, string $subject, string $main): ?int
     {
-        $id = PvMail::queue($x->case, (int) $x->eg->id, $x->sesId, $x->staff, $kind, $subject, $main);
-        if ($id) $after[] = fn () => PvMail::deliver($id);
+        $note = self::handoverNote($x);
+        $id = PvMail::queue($x->case, (int) $x->eg->id, $x->sesId, $x->staff, $kind, $subject, $note.$main);
+        if ($id) {
+            if ($note !== '') N::audit($x->staff->id ?? null, self::HANDOVER, $x->case->id.'-'.$x->eg->id); // 引き継ぎの一文は、最初の1通だけ
+            $after[] = fn () => PvMail::deliver($id);
+        }
         return $id;
+    }
+
+    // v0.45.1 K5：前に別の企業（案件を振った企業）が出したリンク・提案メールの続きを担当企業が操作するとき、最初の1通だけ付ける一文
+    private static function handoverNote(object $x): string
+    {
+        $pm = self::proposal((int) $x->case->id, (int) $x->eg->id);
+        $from = (int) ($x->link->ses_id ?? $pm->ses_id ?? 0);
+        if (!$from || $from === (int) $x->sesId) return '';
+        if (DB::table('audit_log')->where('action', self::HANDOVER)->where('detail', $x->case->id.'-'.$x->eg->id)->exists()) return '';
+        $name = (string) DB::table('ses_companies')->where('id', $x->sesId)->value('name');
+        $old = (string) DB::table('ses_companies')->where('id', $from)->value('name');
+        return "本件は、今後 {$name} の ".($x->staff->name ?? '担当者')." がご連絡いたします（{$old} から引き継ぎました）。\n\n";
     }
 
     private static function linkData(object $x, object $app, ?int $ivId): array
@@ -317,11 +274,7 @@ class UpperFlow
         $a = DB::table('applications')->where('case_id', $case->id)->where('engineer_id', $e->id)->first();
         if (!$a) {
             // 提示の金額の決め方は Workflow::apply と同じ
-            $price = $case->price;
-            if (!empty($case->source_ses_id) && (int) $case->source_ses_id !== (int) $e->ses_id) {
-                $text = (string) DB::table('case_mails')->where('case_id', $case->id)->where('engineer_id', $e->id)->orderByDesc('id')->value('price_text');
-                $price = preg_match('/\d+(?:\.\d+)?/', $text, $m) ? (float) $m[0] : null;
-            }
+            $price = CaseHandler::defaultPrice($case, $e);
             $id = DB::table('applications')->insertGetId([
                 'case_id' => $case->id, 'engineer_id' => $e->id, 'ses_id' => $e->ses_id, 'status' => 'applied', 'code' => Ids::next('AP'), 'proposed_price' => $price,
                 'start_ok' => null, 'price_ok' => null, 'style_ok' => null, 'applied_by' => $by, 'applied_at' => now_str(), 'updated_at' => now_str(),
@@ -642,12 +595,11 @@ class UpperFlow
 
         $title = self::title($reoffer ? '面談の候補が出し直されました' : '面談の依頼が来ました', $case, $app, $round);
         $link = self::upperUrl($app);
-        $body = "エンジニア：".self::egLabel($app, $case, $e)."\n".self::lines($summary);
-        // 所属担当者・エンジニアには、先方の名前を消し、場所・URL は出さない
+        $body = "エンジニア：".id_title($e->code, $e->name)."\n".self::lines($summary);
+        // エンジニアには、先方の名前を消し、場所・URL は出さない
         $safe = self::scrubForHome(self::lines([['面談の候補', $list], ['形式', $style], ['中心的な議題', (string) $d['agenda']]]), $case);
         if ($x->via === 'staff') self::memo($after, $actor, $title, $body, $link);
-        else self::tell($after, self::sourceStaff($case, (int) $e->id), $title, $body, $link);
-        self::tell($after, self::homeStaff($app, $case, $e), $title, $safe, $link, !$reoffer, $actor->id ?? null);
+        else self::tell($after, self::staffFor($case, (int) $e->id), $title, $body, $link);
         self::tellEg($after, (int) $e->id, $title, $safe."\n\nご都合を回答してください。", "/eg/interviews/{$ivId}/answer");
 
         self::ack($x, $after, 'pv-ack', "【受付】{$case->title}", "次の内容を承りました。\n\n".self::lines($summary)."\n\nエンジニアの都合を確かめて、改めてご連絡いたします。");
@@ -664,7 +616,7 @@ class UpperFlow
         self::replyRow($x, 'question', $app, $iv->id ?? null, $d['body'], ['reply_by' => $d['reply_by'] ?? null]);
         $title = self::title('先方から確認事項が届きました', $x->case, $app);
         if ($x->via === 'staff') self::memo($after, $x->actor, $title, self::lines($summary), self::upperUrl($app));
-        else self::tell($after, self::sourceStaff($x->case, (int) $x->eg->id), $title, self::lines($summary), self::upperUrl($app));
+        else self::tell($after, self::staffFor($x->case, (int) $x->eg->id), $title, self::lines($summary), self::upperUrl($app));
         self::ack($x, $after, 'pv-ack', "【受付】{$x->case->title}", "次の内容を承りました。\n\n".self::lines($summary)."\n\n確かめて、改めてご回答いたします。");
         return ['summary' => $summary, 'next' => null];
     }
@@ -691,7 +643,7 @@ class UpperFlow
         $title = self::title('今回は見送りとなりました', $x->case, $app);
         $body = $detail."\n\n本人へはまだ伝えていません。上位調整の画面の［本人に伝える］から伝えてください。";
         if ($x->via === 'staff') self::memo($after, $x->actor, $title, $body, self::upperUrl($app));
-        else self::tell($after, self::sourceStaff($x->case, (int) $x->eg->id), $title, $body, self::upperUrl($app));
+        else self::tell($after, self::staffFor($x->case, (int) $x->eg->id), $title, $body, self::upperUrl($app));
         self::tellAdmins($after, $title, '先方が見送りとしました。', self::upperUrl($app), $x->actor->id ?? null);
     }
 
@@ -708,7 +660,7 @@ class UpperFlow
         if ($d['note'] ?? null) $summary[] = ['ひとこと', $d['note']];
         self::replyRow($x, 'confirm', $app, (int) $iv->id, $d['note'] ?? null, ['date' => $d['date'], 'from' => $d['from'], 'to' => $d['to'], 'slot' => $d['slot'] ?? null]);
         $title = self::title('先方が面談の日時を確定しました', $case, $app, (int) $iv->round);
-        self::tell($after, self::sourceStaff($case, (int) $x->eg->id), $title, self::lines($summary)."\n\n本人へ通達してください。", self::upperUrl($app));
+        self::tell($after, self::staffFor($case, (int) $x->eg->id), $title, self::lines($summary)."\n\n本人へ通達してください。", self::upperUrl($app));
         self::confirmedMail($x, $app, $iv, $summary, $after, $d['date']);
         return ['summary' => $summary, 'next' => null];
     }
@@ -741,7 +693,7 @@ class UpperFlow
             'result' => ['ok' => 'pass', 'next' => 'pass', 'hold' => 'hold', 'decline' => 'fail'][$r]];
         DB::table('interviews')->where('id', $iv->id)->update($ivUpd);
         PvLinks::revoke((int) $case->id, (int) $e->id);
-        $source = self::sourceStaff($case, (int) $e->id);
+        $source = self::staffFor($case, (int) $e->id);
         $notice = function (string $title, string $body) use (&$after, $x, $source, $link) {
             if ($x->via === 'staff') self::memo($after, $x->actor, $title, $body, $link);
             else self::tell($after, $source, $title, $body, $link);
@@ -761,7 +713,9 @@ class UpperFlow
             self::replyRow($x, 'result_ok', $app, (int) $iv->id, $d['remarks'], ['price' => $d['price'], 'start_date' => $d['start_date'], 'end_date' => $end,
                 'settle_low' => $d['settle_low'], 'settle_high' => $d['settle_high'], 'workplace' => $d['workplace']], true);
             $title = self::title('先方から合格の連絡がありました', $case, $app);
-            $notice($title, self::lines($summary)."\n\n本人へはまだ伝えていません。上位調整の画面から伝えて、契約を登録してください。");
+            // 先方（プロバイダー）の単価は、案件を振られた企業には見せない（2026-12-09 TEZZO）。受注企業・管理者だけ
+            $shownSummary = CaseHandler::sesSeesMoney((int) $app->ses_id, $case) ? $summary : array_values(array_filter($summary, fn ($row) => $row[0] !== '単価'));
+            $notice($title, self::lines($shownSummary)."\n\n本人へはまだ伝えていません。上位調整の画面から伝えて、契約を登録してください。");
             self::tellAdmins($after, $title, '先方から合格の連絡がありました。', $link, $x->actor->id ?? null);
             W::refreshEngineerStatus((int) $e->id);
         } elseif ($r === 'next') {
@@ -832,8 +786,7 @@ class UpperFlow
                 .self::slotText($s).($s->eg_note ? '（'.$s->eg_note.'）' : ''))->implode("\n");
             $body = self::lines([['回答', $answer], ['ひとこと', (string) $comment]]);
             $title = self::title('エンジニアが面談の日程を回答しました', $case, $app, (int) $iv->round);
-            self::tell($after, self::sourceStaff($case, (int) $e->id), $title, 'エンジニア：'.self::egLabel($app, $case, $e)."\n".self::forSource($body, $app, $case, $e), self::upperUrl($app), true, $u->id);
-            self::tell($after, self::homeStaff($app, $case, $e), $title, self::scrubForHome($body, $case), self::upperUrl($app), false, $u->id);
+            self::tell($after, self::staffFor($case, (int) $e->id), $title, 'エンジニア：'.id_title($e->code, $e->name)."\n".$body, self::upperUrl($app), true, $u->id);
             self::tellEg($after, (int) $e->id, self::title('日程の回答を受け付けました', $case, $app, (int) $iv->round), self::scrubForHome($body, $case), "/eg/interviews/{$iv->id}/answer", false);
             N::audit($u->id, 'upper-eg-answer', $app->code.($proxy ? '（代理）' : ''));
             return ['type' => 'ok', 'msg' => $proxy ? 'エンジニアの回答を記録しました。' : 'ご都合を回答しました。担当者に知らせます。'];
@@ -943,7 +896,7 @@ class UpperFlow
             if ($out) DB::table('pv_links')->where('id', $linkId)->update(['outbox_id' => $out]);
             self::replyRow($x, 'staff_to_pv', $app, (int) $iv->id, $comment, ['slots' => $list], false, $out);
             // 控えは自分の画面に出るので、他社のエンジニアの時刻の希望は、氏名・連絡先を伏せる
-            self::memo($after, $u, self::title('面談の日程を先方へ送りました', $case, $app, (int) $iv->round), self::forSource($list, $app, $case, $e), self::upperUrl($app));
+            self::memo($after, $u, self::title('面談の日程を先方へ送りました', $case, $app, (int) $iv->round), $list, self::upperUrl($app));
             N::audit($u->id, 'upper-send-pv', $app->code);
             return ['type' => 'ok', 'msg' => '先方へ日程を'.(N::canSend() ? '送りました。' : '送る準備をしました（送信の設定が無いため、保存だけしました）。')];
         });
@@ -1029,10 +982,9 @@ class UpperFlow
             DB::table('applications')->where('id', $app->id)->update(['updated_at' => now_str()]);
             $title = self::title('面談が決まりました', $case, $app, (int) $iv->round);
             self::tellEg($after, (int) $e->id, $title, $body."\n\n面談の前に「面談対策の Q&A」に目を通してください。", "/interviews/{$iv->id}");
-            self::tell($after, self::homeStaff($app, $case, $e), $title, $body, self::upperUrl($app), true, $u->id);
             self::memo($after, $u, $title, $body, self::upperUrl($app));
             N::audit($u->id, 'upper-notify', $app->code);
-            return ['type' => 'ok', 'msg' => '本人'.(self::isPartner($app, $case) ? 'と所属担当者' : '').'に、面談の日時を知らせました。'];
+            return ['type' => 'ok', 'msg' => '本人に、面談の日時を知らせました。'];
         });
     }
 
@@ -1056,7 +1008,6 @@ class UpperFlow
             }
             $title = self::title($head, $case, $app);
             self::tellEg($after, (int) $e->id, $title, $text, "/applications/{$app->id}");
-            self::tell($after, self::homeStaff($app, $case, $e), $title, $text, self::upperUrl($app), true, $u->id);
             self::memo($after, $u, $title, $text, self::upperUrl($app));
             N::audit($u->id, 'upper-relay', $app->code);
             return ['type' => 'ok', 'msg' => '本人に伝えました。'];
@@ -1118,7 +1069,7 @@ class UpperFlow
         $start = self::date($in, 'start_date', '開始日', $errors, true);
         $end = self::date($in, 'end_date', '契約の終わり', $errors);
         if ($start && $end && $end < $start) $errors[] = '契約の終わりは、開始日より後にしてください。';
-        $more = self::termsInput($in, $errors);
+        $more = self::termsInput($in, $errors, CaseHandler::sesSeesMoney((int) $app->ses_id, (object) ['id' => $app->case_id, 'source_ses_id' => DB::table('cases')->where('id', $app->case_id)->value('source_ses_id')]) || ($u && $u->role === 'admin'));
         $label = is_string($in['label'] ?? null) ? $in['label'] : '';
         if ($why = ContractFiles::check($files, $label, null)) $errors[] = $why;
         if ($errors) return ['type' => 'bad', 'msg' => implode(' ', $errors)];
@@ -1133,10 +1084,13 @@ class UpperFlow
     }
 
     // 契約内容・精算幅・先方の単価
-    public static function termsInput(array $in, array &$errors): array
+    // $withPv が偽（案件を振られた企業）のときは、先方の単価を受け取らない（入力欄も出さない。今ある値も変えない）
+    public static function termsInput(array $in, array &$errors, bool $withPv = true): array
     {
-        return ['terms' => self::text($in, 'terms', '契約内容', 4000, $errors), 'settle_low' => self::number($in, 'settle_low', '精算幅の下限', 999, $errors),
-            'settle_high' => self::number($in, 'settle_high', '精算幅の上限', 999, $errors), 'pv_price' => self::number($in, 'pv_price', '先方の単価', 9999, $errors)];
+        $v = ['terms' => self::text($in, 'terms', '契約内容', 4000, $errors), 'settle_low' => self::number($in, 'settle_low', '精算幅の下限', 999, $errors),
+            'settle_high' => self::number($in, 'settle_high', '精算幅の上限', 999, $errors)];
+        if ($withPv) $v['pv_price'] = self::number($in, 'pv_price', '先方の単価', 9999, $errors);
+        return $v;
     }
 
     // ====================================================================
@@ -1181,20 +1135,20 @@ class UpperFlow
         return $out;
     }
 
-    // 担当者の「今やること」：受注担当者の分と、所属担当者の「エンジニアの日程の回答待ち」
+    // 担当企業の担当者の「今やること」（自社のエンジニアの応募だけ。ほかの企業の応募は出さない）
     public static function todos(int $sesId): array
     {
         $ids = DB::table('pv_replies')->pluck('application_id')
             ->merge(DB::table('interviews')->whereNotNull('stage')->pluck('application_id'))
             ->merge(DB::table('pv_links')->whereNotNull('application_id')->pluck('application_id'))->filter()->unique()->values()->all();
         $apps = DB::table('applications as a')->join('cases as c', 'c.id', '=', 'a.case_id')->join('engineers as e', 'e.id', '=', 'a.engineer_id')
-            ->whereIn('a.id', $ids)->where(fn ($q) => $q->where('c.source_ses_id', $sesId)->orWhere('a.ses_id', $sesId))
-            ->get(['a.id', 'a.ses_id', 'a.status', 'c.title', 'c.source_ses_id', 'e.code as eg_code', 'e.name as eg_name', 'e.initials']);
-        $flags = self::flags($apps->where('source_ses_id', $sesId)->pluck('id')->all());
-        $offered = DB::table('interviews')->whereIn('application_id', $apps->where('ses_id', $sesId)->pluck('id')->all())->where('stage', 'pv_offered')->pluck('application_id')->flip();
+            ->whereIn('a.id', $ids)->where('a.ses_id', $sesId)
+            ->get(['a.id', 'a.ses_id', 'a.status', 'c.title', 'e.code as eg_code', 'e.name as eg_name']);
+        $flags = self::flags($apps->pluck('id')->all());
+        $offered = DB::table('interviews')->whereIn('application_id', $apps->pluck('id')->all())->where('stage', 'pv_offered')->pluck('application_id')->flip();
         $out = [];
         foreach ($apps as $a) {
-            $who = (int) $a->ses_id === $sesId ? id_title($a->eg_code, $a->eg_name) : ($a->initials ?: 'エンジニア');
+            $who = id_title($a->eg_code, $a->eg_name);
             $url = "/applications/{$a->id}/upper";
             foreach ($flags[(int) $a->id] ?? [] as $f) $out[] = ['text' => "{$who} さん「{$a->title}」：{$f}", 'do' => '上位調整の画面で進める', 'url' => $url];
             if (isset($offered[$a->id]) && !in_array($a->status, ['rejected', 'withdrawn'], true)) {

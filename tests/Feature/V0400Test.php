@@ -180,7 +180,8 @@ class V0400Test extends TestCase
         $row['sent_at'] = now_str();
         $oid = DB::table('case_mails')->insertGetId($row);
         $h = $this->as(self::SES1)->get("/cases/{$w['cid']}")->assertOk()->getContent();
-        $this->assertStringContainsString('B.B', $h);
+        // v0.45.1 受注 SES には、他社（B）のエンジニアは、イニシャルも出ない（B が自社案件と同じに扱う）
+        $this->assertStringNotContainsString('B.B', $h);
         $this->assertStringNotContainsString('他社 花子', $h);
         $this->assertStringNotContainsString($this->egCode($w['b1']), $h);
         $this->assertStringNotContainsString("eg{$w['b1']}@example.test", $h);

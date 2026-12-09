@@ -398,9 +398,9 @@ class V0160PartnerComposeTest extends TestCase
         // B 社の担当者は見られる。お知らせも届く
         $this->as(self::BX)->get('/inbound/'.$r['id'])->assertOk()->assertSee('興味があります。');
         $this->assertTrue(DB::table('app_notifications')->where('user_id', $this->user(self::BX)->id)->where('title', 'like', '%案内メールへの返信%')->exists());
-        // 受注 SES（A 社）は見られない。プロバイダー宛の下書きもできない
+        // 受注 SES（A 社）は見られない。プロバイダー宛の下書きは B 社のもの（v0.45.1。A 社のものはできない）
         $this->as(self::SES1)->get('/inbound/'.$r['id'])->assertNotFound();
-        $this->assertFalse(DB::table('provider_mails')->where('inbound_mail_id', $r['id'])->exists());
+        $this->assertFalse(DB::table('provider_mails')->where('inbound_mail_id', $r['id'])->where('ses_id', $this->sesId(self::SES1))->exists());
         // 案件の画面：案内済メールには partner の行が出ず、「担当者への依頼」に出る
         $page = $this->as(self::SES1)->get("/cases/{$w['cid']}")->assertOk();
         $page->assertSee('担当者への依頼')->assertSee('あおぞらテック［', false)->assertDontSee('興味があります。');
@@ -496,7 +496,7 @@ class V0160PartnerComposeTest extends TestCase
         $this->assertStringNotContainsString('他社 花子', $a);
         $this->assertStringNotContainsString('B.B', $a);
         $b = implode("\n", $texts($this->sesId(self::SES2)));
-        $this->assertStringContainsString('他社 花子 さんが「応募する」', $b, '自社の EG なので氏名で出る');
+        $this->assertStringContainsString('他社 花子 さんが「応募したい」', $b, '自社の EG なので氏名で出る');
         $this->assertSame('partner', $cm->mode);
     }
 
@@ -604,7 +604,7 @@ class V0160PartnerComposeTest extends TestCase
 
     public function test_version(): void
     {
-        $this->assertSame('v0.45.0', config('park.version'));
-        $this->get('/login')->assertOk()->assertSee('v0.45.0');
+        $this->assertSame('v0.45.1', config('park.version'));
+        $this->get('/login')->assertOk()->assertSee('v0.45.1');
     }
 }

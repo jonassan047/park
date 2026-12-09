@@ -26,7 +26,7 @@ class ProviderReply
 
     // ---------- 見える・直せる ----------
 
-    // 見えるか：管理者は全社、SES・担当者は案件の今の持ち込み元が自社のとき。エンジニアは見えない
+    // 見えるか：管理者は全社、SES・担当者は担当企業のとき（v0.45.1）。エンジニアは見えない
     public static function canView($u, object $pm): bool
     {
         if (!$u) return false;
@@ -34,12 +34,13 @@ class ProviderReply
         return self::canEdit($u, $pm);
     }
 
-    // 直す・送る・取りやめるのは、案件の今の持ち込み元の担当者だけ。管理者は読むだけ（担当者を兼ねた管理者は、担当者の立場で）
+    // 直す・送る・取りやめるのは、担当企業の担当者だけ（エンジニアのいる行は、そのエンジニアの担当企業。いない行は、作った企業）。
+    // 管理者は読むだけ（担当者を兼ねた管理者は、担当者の立場で）。案件を振った企業は、振った先のエンジニアの分に触れない
     public static function canEdit($u, object $pm): bool
     {
         if (!$u || $u->role !== 'ses' || empty($u->ses_id)) return false;
-        $source = DB::table('cases')->where('id', $pm->case_id)->value('source_ses_id');
-        return $source && (int) $source === (int) $u->ses_id;
+        if ($pm->engineer_id) return CaseHandler::isHandler($u, (int) $pm->case_id, (int) $pm->engineer_id);
+        return (int) $pm->ses_id === (int) $u->ses_id;
     }
 
     // ---------- 文面 ----------
@@ -144,10 +145,9 @@ class ProviderReply
         if (DB::table('provider_mails')->where('inbound_mail_id', $inboundId)->exists()) return null;
 
         $cm = $m->case_mail_id ? DB::table('case_mails')->find($m->case_mail_id) : null;
-        // パートナーの担当者が送った案内への返信は、下書きを作らない（プロバイダーとやり取りするのは受注 SES で、パートナーの会社は直せないため。v0.16.0）
-        if ($cm && $cm->mode === CaseSearch::MODE_PARTNER) return null;
+        // v0.45.1 パートナーの担当者が送った案内への返信も、担当企業（案内を送った企業）が先方へ直接返すので、下書きを作る
         $e = $m->engineer_id ? DB::table('engineers')->find($m->engineer_id) : null;
-        // v0.45.0 ほかの企業のエンジニアの返信（前に直接送った案内）は、下書きを作らない（送った企業に中身を見せない）
+        // ほかの企業のエンジニアの返信（前に直接送った案内）は、下書きを作らない（送った企業に中身を見せない）
         if ($e && CaseHandler::sesFor((int) $case->id, (int) $e->id) !== (int) $m->ses_id) return null;
         $reply = self::intentOf($cm);
         $text = self::compose($case, self::providerOf($case), self::sesName((int) $m->ses_id), $e, $reply, self::extract((string) $m->body_text, $e, $m));
@@ -284,7 +284,19 @@ class ProviderReply
                     'provider_mail_id' => $id, 'provider_id' => $pv->id, 'issued_by' => $u->id]);
                 $block = "\n\n".PvLinks::block('reply', $linkToken, $expires);
             }
-            $body = rtrim($pm->body)."\n\n{$sesName}\n{$u->name}".$block
+            // v0.45.1 別の企業（案件を振った企業）が作った下書きを送るときは、冒頭の名のりを送る企業にそろえ、最初の1通だけ「引き継ぎました」の一文を付ける
+            $draftBody = rtrim($pm->body);
+            $note = '';
+            if ($pm->ses_id && (int) $pm->ses_id !== (int) $u->ses_id) {
+                $old = self::sesName((int) $pm->ses_id);
+                if ($old !== '') $draftBody = str_replace("いつもお世話になっております。{$old}です。", "いつもお世話になっております。{$sesName}です。", $draftBody);
+                $key = $pm->case_id.'-'.($pm->engineer_id ?? 0);
+                if (!DB::table('audit_log')->where('action', UpperFlow::HANDOVER)->where('detail', $key)->exists()) {
+                    $note = "本件は、今後 {$sesName} の {$u->name} がご連絡いたします（{$old} から引き継ぎました）。\n\n";
+                    N::audit($u->id, UpperFlow::HANDOVER, $key);
+                }
+            }
+            $body = $note.$draftBody."\n\n{$sesName}\n{$u->name}".$block
                 ."\n\n――――――――――\nお問い合わせ番号：No.{$tag}\n（ご返信の際は、件名の番号を消さないでください）";
             $outbox = N::queueMail($pv->email, trim($pv->sei.($pv->mei ?? '')), $subject, $body, self::KIND, $replyTo, staff_label($u), true, false); // 実際の送信は、commit のあと（途中で失敗して巻き戻っても、二重に送らないため）
             if ($linkId) DB::table('pv_links')->where('id', $linkId)->update(['outbox_id' => $outbox]);

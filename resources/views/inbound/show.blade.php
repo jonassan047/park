@@ -37,7 +37,7 @@
 <x-card title="プロバイダーへの返信">
 @if($pm)<p>{{ \App\Services\ProviderReply::STATUSES[$pm->status] ?? $pm->status }}：<a class="btn small" href="{{ url('/provider-mails/'.$pm->id) }}">開く</a></p>
 @elseif($canResult)<p class="muted">この返信の下書きは、まだありません。</p><x-post :action="'/inbound/'.$m->id.'/provider-draft'" label="下書きを作る" cls="small" />
-@else<p class="muted">下書きはありません。作れるのは、持ち込み元の担当者だけです。</p>@endif
+@else<p class="muted">下書きはありません。作れるのは、そのエンジニアの担当企業の担当者だけです。</p>@endif
 </x-card>
 @endif
 @endif

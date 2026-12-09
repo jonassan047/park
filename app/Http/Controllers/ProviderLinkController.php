@@ -69,7 +69,10 @@ class ProviderLinkController extends Controller
         $case = DB::table('cases')->find($link->case_id);
         $eg = DB::table('engineers')->find($link->engineer_id);
         $staff = $link->issued_by ? DB::table('users')->find($link->issued_by) : null;
-        $ses = (string) DB::table('ses_companies')->where('id', $link->ses_id)->value('name');
+        // v0.45.1 見せるのは担当企業（受注企業が前に出したリンクでも、エンジニアの企業と担当者）
+        $sid = \App\Services\CaseHandler::sesFor((int) $link->case_id, (int) $link->engineer_id) ?: (int) $link->ses_id;
+        if ($staff && (int) $staff->ses_id !== $sid) $staff = \App\Services\CaseHandler::staff((int) $link->case_id, (int) $link->engineer_id)->first();
+        $ses = (string) DB::table('ses_companies')->where('id', $sid)->value('name');
         $tag = (string) DB::table('provider_mails as p')->join('reply_tokens as t', 't.id', '=', 'p.reply_token_id')
             ->where('p.case_id', $link->case_id)->where('p.engineer_id', $link->engineer_id)->where('p.status', 'sent')->orderByDesc('p.id')->value('t.token');
         $iv = $link->interview_id ? DB::table('interviews')->find($link->interview_id) : null;

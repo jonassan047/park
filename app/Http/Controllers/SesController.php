@@ -24,16 +24,15 @@ class SesController extends Controller
 
     // 「稼働状況」の6つの数（SES と管理者のダッシュボードで同じ数え方）。$ses が null なら PARK 全体
     // 所属エンジニア・稼働中・提案可・選考中・直近実績（今月）・年度累計（年度は4月から）
-    // $viewer＝見ている企業。先方の合格を担当者がまだ伝えていない分は、受注企業でない会社の画面では選考中のまま（v0.44.0）
+    // $viewer＝見ている企業（v0.45.1 から、数え方は変わらない。振られた企業の合格も、自社案件と同じに数える）
     public static function workCounts(?int $ses, ?int $viewer = null): array
     {
-        $hidden = $viewer ? \App\Services\UpperFlow::hiddenWonIds($viewer) : [];
         $fy = (int) date('n') >= 4 ? date('Y').'-04-01' : (date('Y') - 1).'-04-01';
         $e = fn () => DB::table('engineers')->where('status', '!=', 'left')->when($ses, fn ($q) => $q->where('ses_id', $ses));
         $c = fn () => DB::table('contracts')->when($ses, fn ($q) => $q->where('ses_id', $ses));
         return [
             $e()->count(), $e()->where('status', 'working')->count(), $e()->whereIn('status', ['available', 'proposing'])->count(),
-            DB::table('applications')->where(fn ($q) => $q->whereIn('status', PipelineController::OPEN)->orWhereIn('id', $hidden))->when($ses, fn ($q) => $q->where('ses_id', $ses))->count(),
+            DB::table('applications')->whereIn('status', PipelineController::OPEN)->when($ses, fn ($q) => $q->where('ses_id', $ses))->count(),
             $c()->where('created_at', '>=', date('Y-m-01'))->count(), $c()->where('created_at', '>=', $fy)->count(),
         ];
     }
@@ -118,7 +117,7 @@ class SesController extends Controller
     // 一覧の金額の列（v0.17.0）：自社が受注 SES の案件はプロバイダーからの金額。ほかは、自社あての紹介の依頼で伝えられた単価の文、無ければ「—」
     public static function priceDisp($u, object $c, array $texts): string
     {
-        return \App\Services\CaseMail::canSend($u, $c) ? man($c->price) : ($texts[(int) $c->id] ?? '—');
+        return \App\Services\CaseHandler::canSeeMoney($u, $c) ? man($c->price) : ($texts[(int) $c->id] ?? '—'); // v0.45.1 仮置き K3：紹介の依頼を受けた企業も案件の金額
     }
 
     public function applications(Request $r)
@@ -141,7 +140,7 @@ class SesController extends Controller
         $q = \App\Services\ApplyBoard::query($r->query());
         return view('ses.application', [
             'c' => $pair['case'], 'g' => $pair['eg'], 'q' => $q,
-            'isSource' => \App\Services\CaseMail::canSend($r->user(), $pair['case']), // プロバイダーへの返信を開けるのは、受注 SES だけ
+            'isSource' => $r->user()->role === 'ses' && $pair['eg']->own, // プロバイダーへの返信を開けるのは、そのエンジニアの担当企業（自社のエンジニア。v0.45.1）
             'back' => \App\Services\ApplyBoard::listUrl($q),
             'keep' => ['back' => 'apply', 'case' => $case, 'eg' => $eg] + $q, // 操作のあと、この画面に戻すための値
         ]);

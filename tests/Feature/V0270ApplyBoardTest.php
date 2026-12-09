@@ -45,7 +45,7 @@ class V0270ApplyBoardTest extends TestCase
             $this->assertStringContainsString('進捗案件', $h);
             $this->assertStringContainsString('終了案件', $h);
             $this->assertSame(2, preg_match_all('/name="state\[\]" value="(progress|ended)" +checked/', $h));
-            $this->assertStringContainsString('v0.45.0', $h); // E1
+            $this->assertStringContainsString('v0.45.1', $h); // E1
         }
     }
 
@@ -205,16 +205,19 @@ class V0270ApplyBoardTest extends TestCase
         DB::table('cases')->where('id', $closed)->update(['status' => 'closed']);
 
         $ids = fn (array $st) => $this->board(state: $st)['rows']->pluck('id')->all();
-        $this->assertSame([$open], $ids(['progress']));
-        $this->assertSame([$closed, $won], $ids(['ended']));
+        // v0.45.0 他社のエンジニアの先方の合格（won）では、案件は終了に移らない（獲得が分かるのは、他社が契約を登録したときだけ）
+        $this->assertSame([$won, $open], $ids(['progress']));
+        $this->assertSame([$closed], $ids(['ended']));
         $this->assertSame([], $ids([]));
 
         $h = $this->html(query: '?f=1&state[]=ended');
         $this->assertStringContainsString('絞込終了', $h);
         $this->assertStringNotContainsString('絞込募集中', $h);
+        $this->assertStringNotContainsString('絞込他社受注', $h);
         $h = $this->html(query: '?f=1&state[]=progress');
         $this->assertStringContainsString('絞込募集中', $h);
-        $this->assertStringNotContainsString('絞込他社受注', $h);
+        $this->assertStringContainsString('絞込他社受注', $h);
+        $this->assertStringNotContainsString('絞込終了', $h);
         $this->assertStringContainsString(self::EMPTY_TEXT, $this->html(query: '?f=1'));
         // おかしな値でも落ちない
         $this->html(query: '?f=1&state=zzz&page=-5');
@@ -261,7 +264,8 @@ class V0270ApplyBoardTest extends TestCase
         $this->pm($cid, $other, $om);
 
         foreach ([self::SES1, self::AS2] as $who) {
-            $h = $this->html($who, '?f=1&state[]=ended');
+            // v0.45.0 他社のエンジニアの合格では終了に移らないので、進捗の表で確かめる
+            $h = $this->html($who, '?f=1&state[]=progress');
             $this->assertStringContainsString('自社 だけ', $h);
             foreach (['秘匿 花子', '秘匿 次郎', 'QX.ZW', 'QY.ZV', 'ホカシャ秘匿企業', '他社の要点ヒミツ', $this->code('engineers', $other), $this->code('engineers', $other2),
                 '987654', '987,654', '876543', '765432', '654321', '543210', '543,210', self::PROV_NAME, '@example.test', '架空 提供', self::PROV_TEL] as $s) {
@@ -366,42 +370,17 @@ class V0270ApplyBoardTest extends TestCase
         $e = $this->mkEng(self::SES2, '協力 六郎', 'K.R');
         $m = $this->mail($cid, $e, 'interested', ['ses_id' => $this->b(), 'route' => 'own', 'mode' => 'partner']);
         $this->passCheck($m); // v0.39.0 S社の精査が済んだ組（頼む前に精査が要る）
+        // v0.45.1 ［受注 SES に提案を頼む］は無くなった。振られた企業（B）が、自社のエンジニアについて自社の案件と同じに先方へ提案する
         $row = $this->ops($cid, $e, self::SES2);
-        foreach (["/case-mails/$m/handoff", '受注 SES に提案を頼む', 'プロバイダーへの問い合わせは受注 SES が行います。', 'name="back" value="apply"'] as $s) $this->assertStringContainsString($s, $row);
-        foreach (['provider-draft', 'PVに問い合わせる</button>', '提案メールを作る'] as $s) $this->assertStringNotContainsString($s, $row);
-        // 受注 SES（A 社）の画面には出ない
+        foreach (["/case-mails/$m/provider-draft", 'PVに問い合わせる', 'name="back" value="apply"'] as $s) $this->assertStringContainsString($s, $row);
+        foreach (["/case-mails/$m/handoff", '受注 SES に提案を頼む', 'プロバイダーへの問い合わせは受注 SES が行います。'] as $s) $this->assertStringNotContainsString($s, $row);
+        // 受注 SES（A 社）の画面には、B のエンジニアが出ない
         $this->assertStringNotContainsString('協力 六郎', $this->html());
-        // handoff なしの partner 行は、PV の下書きを作れない
-        $this->as(self::SES1)->post("/case-mails/$m/provider-draft", ['intent' => 'question'])->assertForbidden();
-        // 他社・受注 SES・管理者は頼めない
-        foreach ([self::SES1, self::SES3, self::ADMIN] as $who) $this->as($who)->post("/case-mails/$m/handoff", ['back' => 'apps'])->assertForbidden();
-
-        // 募集を終えた案件は、頼むボタンを出さない
-        DB::table('cases')->where('id', $cid)->update(['status' => 'closed']);
-        $row = $this->ops($cid, $e, self::SES2);
-        $this->assertStringNotContainsString('/handoff', $row);
-        $this->assertStringContainsString('募集を終えた案件では、提案を頼めません。', $row);
-        DB::table('cases')->where('id', $cid)->update(['status' => 'open']);
-
-        // 一覧から頼むと一覧へ戻り、状態は応募作成。二度押しても1回
-        $this->as(self::SES2)->post("/case-mails/$m/handoff", ['back' => 'apps', 'f' => '1', 'state' => ['progress']])
-            ->assertRedirect(self::URL.'?'.http_build_query(['f' => 1, 'state' => ['progress']]));
-        $first = DB::table('case_mails')->where('id', $m)->value('handoff_at');
-        $this->assertNotNull($first);
-        $this->as(self::SES2)->post("/case-mails/$m/handoff", ['back' => 'apps'])->assertRedirect(self::URL);
-        $this->assertSame(1, DB::table('audit_log')->where('action', 'partner-handoff')->count());
-        $row = $this->detail($cid, $e, self::SES2);
-        $this->assertStringContainsString('>応募作成</span>', $row);
-        $this->assertStringContainsString('受注 SES に提案を頼みました（', $row);
-        $this->assertStringContainsString('/cases/'.$cid.'#partner-mails', $row);
-
-        // 受注 SES が PV へ送った印が付くと「応募」。最後の結果は未記録なら案件を開く
-        DB::table('case_mails')->where('id', $m)->update(['result' => 'passed', 'outcome' => null]);
-        $row = $this->detail($cid, $e, self::SES2);
-        foreach (['>応募</span>', '先方の結果：合格', '案件を開く'] as $s) $this->assertStringContainsString($s, $row);
-        $this->assertStringNotContainsString('/submitted', $row);
-        DB::table('case_mails')->where('id', $m)->update(['outcome' => 'won']);
-        $this->assertStringContainsString('最後の結果：成約', $this->detail($cid, $e, self::SES2));
+        $this->assertSame([], $this->board()['rows']->pluck('id')->all());
+        // A 社・他社は、B のエンジニアの提案メールを作れない。頼むルートは無い
+        foreach ([self::SES1, self::SES3] as $who) $this->as($who)->post("/case-mails/$m/provider-draft", ['intent' => 'question'])->assertForbidden();
+        foreach ([self::SES1, self::SES2, self::SES3, self::ADMIN] as $who) $this->as($who)->post("/case-mails/$m/handoff", ['back' => 'apps'])->assertNotFound();
+        $this->assertNull(DB::table('case_mails')->where('id', $m)->value('handoff_at'));
     }
 
     public function test_c2_neither_side_has_no_operation(): void
@@ -411,17 +390,16 @@ class V0270ApplyBoardTest extends TestCase
         $q = $this->mkEng(self::SES2, '本人 質問', 'H.Q');
         $mr = $this->mail($cid, $r, 'interested', ['reply_via' => 'app']);
         $this->mail($cid, $q, 'question', ['reply_via' => 'link']);
-        foreach ([$r, $q] as $e) {
-            $row = $this->detail($cid, $e, self::SES2);
-            $this->assertStringContainsString('返事は本人が PARK の画面で行います。', $row);
-            $this->assertStringContainsString('案件を開く', $row);
-            $this->assertStringNotContainsString('<form', $row);
-        }
-        // 画面で隠すだけでなく、サーバーも断る
-        $this->as(self::SES2)->post("/case-mails/$mr/reply", ['reply' => 'declined', 'back' => 'apps'])->assertForbidden();
-        $this->as(self::SES2)->post("/case-mails/$mr/provider-draft", ['intent' => 'question'])->assertForbidden();
-        $this->as(self::SES2)->post("/case-mails/$mr/handoff")->assertForbidden();
-        $this->as(self::SES2)->post("/case-mails/$mr/submitted")->assertForbidden();
+        // v0.45.1 受注企業（A）が案内を送った他社（B）のエンジニアも、B が自社の案件と同じに扱う（B に操作が出る）。A には何も出ない
+        $row = $this->detail($cid, $r, self::SES2);
+        $this->assertStringContainsString("/case-mails/$mr/provider-draft", $row);
+        $this->assertStringNotContainsString('返事は本人が PARK の画面で行います。', $row);
+        $this->assertSame([], $this->board()['rows']->pluck('id')->all());
+        // A 社の担当者は、サーバーも断る（B のエンジニアの分は触れない）
+        $this->as(self::SES1)->post("/case-mails/$mr/reply", ['reply' => 'declined', 'back' => 'apps'])->assertForbidden();
+        $this->as(self::SES1)->post("/case-mails/$mr/provider-draft", ['intent' => 'question'])->assertForbidden();
+        $this->as(self::SES1)->post("/case-mails/$mr/submitted")->assertForbidden();
+        $this->as(self::SES2)->post("/case-mails/$mr/handoff")->assertNotFound();
         $this->assertSame('interested', DB::table('case_mails')->where('id', $mr)->value('reply'));
     }
 

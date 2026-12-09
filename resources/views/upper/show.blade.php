@@ -22,11 +22,8 @@
 <dt>案件</dt><dd><x-code :v="$a->case_code" />　<a href="{{ url('/cases/'.$a->case_id) }}">{{ $a->title }}</a></dd>
 <dt>エンジニア</dt><dd>@if ($showName)<x-code :v="$a->eg_code" />　<a href="{{ url('/engineers/'.$a->engineer_id) }}">{{ $a->eg_name }}</a>@else{{ $eg->initials ?: '—' }}@endif</dd>
 <dt>受注企業</dt><dd>@if ($sourceSes)<x-code :v="$sourceSes->code" />　{{ $sourceSes->name }}@else—@endif</dd>
-<dt>受注担当者</dt><dd>@forelse ($sourceStaff as $x)<div><x-code :v="$x->staff_code ?: $x->admin_code" />　{{ $x->name }}</div>@empty—@endforelse</dd>
-@if ($partner)
-<dt>所属企業</dt><dd><x-code :v="$a->ses_code" />　{{ $a->ses_name }}</dd>
-<dt>所属担当者</dt><dd>@forelse ($homeStaff as $x)<div><x-code :v="$x->staff_code ?: $x->admin_code" />　{{ $x->name }}</div>@empty—@endforelse</dd>
-@endif
+<dt>担当企業</dt><dd><x-code :v="$a->ses_code" />　{{ $a->ses_name }}</dd>
+<dt>担当者</dt><dd>@forelse ($sourceStaff as $x)<div><x-code :v="$x->staff_code ?: $x->admin_code" />　{{ $x->name }}</div>@empty—@endforelse</dd>
 @if ($pv)
 <dt>プロバイダー</dt><dd><x-code :v="$pv->code" />　{{ $pv->name }}　{{ $pv->sei }} {{ $pv->mei }} 様</dd>
 @endif
@@ -141,13 +138,13 @@
 @elseif ($status === 'won' && $source && !$noContract)
 <x-card title="契約を登録">
 <form method="post" action="{{ url('/applications/'.$a->id.'/upper/contract') }}" enctype="multipart/form-data" class="narrow form-wide" onsubmit="return confirm('契約として記録し、本人と企業に知らせます。よろしいですか？')">@csrf
-<div class="grid3"><x-field label="契約の金額（万円／月）" name="price" type="number" step="0.1" :value="num_disp($a->proposed_price ?: ($okData['price'] ?? null))" required />
+<div class="grid3"><x-field label="契約の金額（万円／月）" name="price" type="number" step="0.1" :value="num_disp($a->proposed_price ?: ($seesPv ? ($okData['price'] ?? null) : null))" required />
 <x-field label="開始日" name="start_date" type="date" :value="$okData['start_date'] ?? $a->case_start" required />
 <x-field label="契約の終わり（空なら3か月）" name="end_date" type="date" :value="$okData['end_date'] ?? null" /></div>
 <x-field label="契約内容（任意）" name="terms" type="textarea" rows="4" />
 <div class="grid3"><x-field label="精算幅の下限（h）" name="settle_low" type="number" step="0.5" :value="$okData['settle_low'] ?? null" />
 <x-field label="精算幅の上限（h）" name="settle_high" type="number" step="0.5" :value="$okData['settle_high'] ?? null" />
-<x-field label="先方の単価（万円。受注企業と管理者だけが見ます）" name="pv_price" type="number" step="0.1" :value="$okData['price'] ?? null" /></div>
+@if($seesPv)<x-field label="先方の単価（万円。案件を受けた企業と管理者だけが見ます）" name="pv_price" type="number" step="0.1" :value="$okData['price'] ?? null" />@endif</div>
 <label class="field"><span>契約書（任意。{{ implode('・', \App\Services\ContractFiles::EXTS) }}、1つ 10MB まで）</span><input type="file" name="files[]" multiple></label>
 <x-field label="契約書のラベル（ファイルを付けるときは必須。例：初回 2027-01〜2027-03）" name="label" maxlength="100" />
 <button class="btn">契約を登録する</button>
@@ -200,7 +197,7 @@
 <form method="post" action="{{ url('/applications/'.$a->id.'/upper/record') }}" class="narrow form-wide">@csrf<input type="hidden" name="kind" value="result">
 <x-field label="結果" name="result" type="select" blank="選んでください" :options="UpperFlow::RESULTS" required />
 <p class="muted">OK のとき</p>
-<div class="grid3"><x-field label="単価（万円）" name="price" type="number" step="0.1" /><x-field label="開始日（OK のとき必須）" name="start_date" type="date" /><x-field label="終了日（空なら3か月）" name="end_date" type="date" /></div>
+<div class="grid3">@if($seesPv)<x-field label="単価（万円）" name="price" type="number" step="0.1" />@endif<x-field label="開始日（OK のとき必須）" name="start_date" type="date" /><x-field label="終了日（空なら3か月）" name="end_date" type="date" /></div>
 <div class="grid2"><x-field label="精算幅の下限（h）" name="settle_low" type="number" step="0.5" /><x-field label="精算幅の上限（h）" name="settle_high" type="number" step="0.5" /></div>
 <x-field label="勤務形態・場所" name="workplace" maxlength="255" />
 <x-field label="備考" name="remarks" type="textarea" rows="2" />
@@ -235,7 +232,7 @@
         if (!empty($d['style'])) $lines[] = '形式：'.lbl('ivStyle', $d['style']);
         if (!empty($d['date'])) $lines[] = '日時：'.trim($d['date'].' '.($d['from'] ?? '').(!empty($d['to']) ? '〜'.$d['to'] : ''));
         if (!empty($d['reason'])) $lines[] = '理由：'.lbl('pvDeclineReason', $d['reason']);
-        if (!empty($d['start_date'])) $lines[] = '開始：'.$d['start_date'].'　終了：'.($d['end_date'] ?? '—').($full && isset($d['price']) ? '　単価：'.man($d['price']) : '');
+        if (!empty($d['start_date'])) $lines[] = '開始：'.$d['start_date'].'　終了：'.($d['end_date'] ?? '—').($full && $seesPv && isset($d['price']) ? '　単価：'.man($d['price']) : '');
         if (!empty($d['workplace'])) $lines[] = '勤務形態・場所：'.$d['workplace'];
         if (!empty($d['no_contract'])) $lines[] = '契約に至りませんでした。';
         if ($p->body) $lines[] = $p->body;

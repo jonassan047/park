@@ -243,6 +243,7 @@ class Inbound
             $eid = (int) ($token->engineer_id ?: ($pm->engineer_id ?? 0)) ?: null;
             $case = DB::table('cases')->find($caseId);
             $ses = $token->ses_id ?: ($pm->ses_id ?? null) ?: ($case->source_ses_id ?? null);
+            if ($eid) $ses = CaseHandler::sesFor($caseId, $eid) ?: $ses; // v0.45.1 担当企業の記録にする
             return [
                 'status' => 'linked', 'match_by' => $by, 'reply_token_id' => $token->id, 'case_mail_id' => $pm->case_mail_id ?? null,
                 'case_id' => $caseId, 'ses_id' => $ses ? (int) $ses : null, 'engineer_id' => $eid, 'sender_kind' => 'provider', 'provider_mail_id' => $token->provider_mail_id,
@@ -267,6 +268,7 @@ class Inbound
         $eid = (int) ($cm->engineer_id ?? $token->engineer_id ?? 0) ?: null;
         $case = DB::table('cases')->find($caseId);
         $ses = ($cm->ses_id ?? null) ?: ($token->ses_id ?? null) ?: ($case->source_ses_id ?? null);
+        if ($eid && !(($cm->route ?? null) === 'own' && $cm->ses_id)) $ses = CaseHandler::sesFor($caseId, $eid) ?: $ses;
         return [
             'status' => 'linked', 'match_by' => $by, 'reply_token_id' => $token->id ?? null, 'case_mail_id' => $cm->id ?? ($token->case_mail_id ?? null),
             'case_id' => $caseId, 'ses_id' => $ses ? (int) $ses : null, 'engineer_id' => $eid,
@@ -363,8 +365,9 @@ class Inbound
             // エンジニアからの返信は、そのエンジニアの担当企業だけ（v0.45.0。受注企業には、他社のエンジニアの返信を見せない）
             $me = (int) $u->ses_id;
             $q->leftJoin('case_mails as cm', 'cm.id', '=', 'i.case_mail_id')->where('i.status', 'linked')->where(function ($w) use ($me) {
-                $w->where(fn ($a) => $a->where('c.source_ses_id', $me)->where(fn ($b) => $b->whereIn('i.sender_kind', ['provider', 'extra'])->orWhereNull('i.engineer_id')))
-                  ->orWhere(fn ($a) => $a->whereNotNull('i.engineer_id')->where(fn ($k) => $k->whereNull('i.sender_kind')->orWhereNotIn('i.sender_kind', ['provider', 'extra']))
+                // v0.45.1 プロバイダーの返事も、エンジニアが分かれば担当企業だけが見る（エンジニアが無いものは受注企業）
+                $w->where(fn ($a) => $a->where('c.source_ses_id', $me)->where(fn ($b) => $b->where('i.sender_kind', 'extra')->orWhereNull('i.engineer_id')))
+                  ->orWhere(fn ($a) => $a->whereNotNull('i.engineer_id')->where(fn ($k) => $k->whereNull('i.sender_kind')->orWhere('i.sender_kind', '!=', 'extra'))
                       ->whereRaw(CaseHandler::inboundSql().' = ?', [$me]));
             });
         } elseif (!$u || $u->role !== 'admin') $q->whereRaw('1 = 0');
@@ -563,7 +566,8 @@ class Inbound
         // パートナーの案内（や、前に他社の人へ直接送った案内）に手で紐付けても、差出人がその案件のプロバイダーのアドレスなら、
         // プロバイダーの返事として受注 SES に出す（エンジニアの企業の受信箱・お知らせには出さない）
         if (($cm->mode === CaseSearch::MODE_PARTNER || $cm->route === 'group') && !empty($case->source_ses_id) && self::fromIsCaseProvider($case, (string) $m->from_email)) {
-            $ses = $case->source_ses_id;
+            // v0.45.1 エンジニアが分かれば担当企業（先方とは担当企業が直接やり取りする）。分からなければ受注企業
+            $ses = ($cm->engineer_id ? CaseHandler::sesFor((int) $cm->case_id, (int) $cm->engineer_id) : null) ?: $case->source_ses_id;
             $fields = ['sender_kind' => 'provider', 'from_mismatch' => false];
         }
         // 同時に 2 回押されても、1 回だけ紐付く

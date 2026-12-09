@@ -20,10 +20,21 @@ class ContractFiles
     const MAX_PER_CONTRACT = 50;
     const LABEL_MAX = 100;
 
-    public static function listFor(int $contractId): Collection
+    // $sesId を渡すと、その企業の担当者が添付した契約書だけ（v0.45.1。案件を振った企業が前に添付した契約書を、担当企業に見せない）。null は管理者（全部）
+    public static function listFor(int $contractId, ?int $sesId = null): Collection
     {
-        return DB::table('contract_files as f')->leftJoin('users as u', 'u.id', '=', 'f.uploaded_by')->where('f.contract_id', $contractId)->whereNull('f.removed_at')
-            ->orderBy('f.id')->get(['f.*', 'u.name as by_name', 'u.staff_code as by_code', 'u.admin_code as by_admin_code']);
+        $q = DB::table('contract_files as f')->leftJoin('users as u', 'u.id', '=', 'f.uploaded_by')->where('f.contract_id', $contractId)->whereNull('f.removed_at');
+        if ($sesId !== null) $q->where('u.ses_id', $sesId);
+        return $q->orderBy('f.id')->get(['f.*', 'u.name as by_name', 'u.staff_code as by_code', 'u.admin_code as by_admin_code']);
+    }
+
+    // この人が、この契約書を見られるか：管理者と、契約書を添付した企業の担当者
+    public static function canView($u, object $row): bool
+    {
+        if (!$u) return false;
+        if ($u->role === 'admin') return true;
+        if ($u->role !== 'ses' || empty($u->ses_id)) return false;
+        return (int) DB::table('users')->where('id', $row->uploaded_by)->value('ses_id') === (int) $u->ses_id;
     }
 
     // 検査。問題があれば文を返す。$contractId が null なら、まだ契約が無い（登録と同時の添付）

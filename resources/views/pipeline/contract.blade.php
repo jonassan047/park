@@ -1,8 +1,10 @@
 @php
     $u = auth()->user(); $base = $k->price * 10000;
-    // v0.44.0 受注企業の担当者（$source）。グループの案件で、他社のエンジニアの契約を見ているとき（$sourceOnly）は、イニシャルだけ
-    $sourceOnly = $source && (int) $k->ses_id !== (int) $u->ses_id;
+    // v0.45.1 契約の企業の担当者（$source）。ほかの企業の契約は開けない（$sourceOnly は常に偽）
+    $sourceOnly = false;
     $full = $source || $u->role === 'admin';
+    // 先方（プロバイダー）の単価は、案件を振られた企業には見せない（2026-12-09 TEZZO）
+    $seesPv = \App\Services\CaseHandler::canSeeMoney($u, (object) ['id' => $k->case_id, 'source_ses_id' => $k->case_source_ses_id]);
 @endphp
 @extends('layouts.app', ['title' => '契約：'.id_title($k->code, id_title($k->case_code, $k->title)), 'wide' => true, 'ttlBand' => '契約　'.id_title($k->code, id_title($k->case_code, $k->title))])
 @section('content')
@@ -21,7 +23,7 @@
 <dl class="dl">
 <dt>契約内容</dt><dd>{!! nl2br(e($k->terms)) ?: '—' !!}</dd>
 <dt>精算幅</dt><dd>{{ $k->settle_low !== null || $k->settle_high !== null ? num_disp($k->settle_low).'〜'.num_disp($k->settle_high).' h' : '—' }}</dd>
-<dt>先方の単価</dt><dd>{{ man($k->pv_price) }}</dd>
+@if($seesPv)<dt>先方の単価</dt><dd>{{ man($k->pv_price) }}</dd>@endif
 </dl>
 <x-table :head="['ラベル', 'ファイル', '添付した人', '']" :count="$files->count()" empty="契約書はまだ添付されていません。">
 @foreach($files as $f)<tr><td>{{ $f->label }}</td><td><a href="{{ url('/contracts/'.$k->id.'/files/'.$f->id) }}">{{ $f->filename }}</a></td><td><x-code :v="$f->by_code ?: $f->by_admin_code" />　{{ $f->by_name }}<br><small>{{ fmt_dt($f->created_at) }}</small></td>
@@ -38,7 +40,7 @@
 <form method="post" action="{{ url('/contracts/'.$k->id.'/terms') }}" class="narrow">@csrf
 <x-field label="契約内容" name="terms" type="textarea" rows="4" :value="$k->terms" />
 <div class="grid2"><x-field label="精算幅の下限（h）" name="settle_low" type="number" step="0.5" :value="num_disp($k->settle_low)" /><x-field label="精算幅の上限（h）" name="settle_high" type="number" step="0.5" :value="num_disp($k->settle_high)" /></div>
-<x-field label="先方の単価（万円）" name="pv_price" type="number" step="0.1" :value="num_disp($k->pv_price)" />
+@if($seesPv)<x-field label="先方の単価（万円）" name="pv_price" type="number" step="0.1" :value="num_disp($k->pv_price)" />@endif
 <button class="btn">保存</button></form>
 </details>
 @endif

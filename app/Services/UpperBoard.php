@@ -19,14 +19,12 @@ class UpperBoard
     {
         if ($u->role !== 'admin' || $sid === ApplyBoard::OWN) $sid = (int) $u->ses_id;
         // 今の状態か、これまでの出来事のどれかが書類通過より先の、自社の応募
-        // v0.44.0 自社が受注した案件の応募（グループのエンジニアはイニシャルだけ）と、先方の返事がある応募も出す
-        $own = $sid === null ? null : DB::table('cases')->where('source_ses_id', $sid)->pluck('id')->all();
-        $apps = DB::table('applications')->when($sid !== null, fn ($q) => $q->where(fn ($o) => $o->where('ses_id', $sid)->orWhereIn('case_id', $own)))
+        // v0.45.1 自社の応募だけ（案件を振った先の応募は、受注企業に出さない。振られた企業は自社案件と同じに出る）。先方の返事がある応募も出す
+        $apps = DB::table('applications')->when($sid !== null, fn ($q) => $q->where('ses_id', $sid))
             ->where(fn ($w) => $w->whereIn('status', CaseBoard::UPPER)
                 ->orWhereExists(fn ($q) => $q->select(DB::raw(1))->from('application_events as ev')
                     ->whereColumn('ev.application_id', 'applications.id')->whereIn('ev.status', CaseBoard::UPPER))
-                ->orWhere(fn ($p) => $p->when($own !== null, fn ($q) => $q->whereIn('case_id', $own))
-                    ->whereExists(fn ($q) => $q->select(DB::raw(1))->from('pv_replies as pr')->whereColumn('pr.application_id', 'applications.id'))))
+                ->orWhereExists(fn ($q) => $q->select(DB::raw(1))->from('pv_replies as pr')->whereColumn('pr.application_id', 'applications.id')))
             ->get(['id', 'code', 'case_id', 'engineer_id', 'ses_id', 'status']);
         $cases = DB::table('cases')->whereIn('id', $apps->pluck('case_id')->unique()->values()->all())
             ->orderByDesc('id')->get(['id', 'code', 'title', 'required_skills', 'start_date', 'source_ses_id', 'provider_id']);
@@ -118,25 +116,10 @@ class UpperBoard
                 if (!$e) continue;
                 $k = $c->id.'-'.$app->engineer_id;
                 $contract = $contracts->get($app->id);
-                // v0.44.0 partner：受注した案件の、グループのエンジニア（イニシャルだけ）／full：先方の原文を見られる（管理者・受注企業）
-                $partner = !$admin && (int) $app->ses_id !== (int) $sid;
-                $full = $admin || (int) $c->source_ses_id === (int) $sid;
+                // v0.45.1 見られるのは自社の応募だけ（担当企業）なので、先方の原文も、氏名も、いつも見える（partner・full の区別は無くなった）
+                $partner = false;
+                $full = true;
                 $mine = $ivs->get($app->id, collect());
-                if (!$full) {
-                    $wait = $pending->get($app->id, collect());
-                    $mine = $mine->map(fn ($iv) => UpperFlow::hideUnrelayed(UpperFlow::maskInterview($iv, $c), $wait));
-                    // 合格を伝える前は、状態も「面談済み」のまま
-                    if ($app->status === 'won' && $wait->contains('kind', 'result_ok')) {
-                        $app = clone $app;
-                        $app->status = 'interviewed';
-                    }
-                } elseif ($partner) {
-                    $mine = $mine->map(function ($iv) use ($app, $c, $e) {
-                        $o = clone $iv;
-                        foreach (['title', 'cand1', 'cand2', 'cand3', 'request_note', 'place', 'feedback'] as $col) if (!empty($o->$col)) $o->$col = UpperFlow::forSource($o->$col, $app, $c, $e);
-                        return $o;
-                    });
-                }
                 $records = self::records($mine, $sent->get($k, collect()), $received->get($k, collect()), $contract);
                 if ($full) {
                     foreach ($pvRows->get($app->id, collect()) as $q) {

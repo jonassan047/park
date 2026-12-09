@@ -193,9 +193,7 @@ Route::middleware('role:admin,ses')->group(function () {
     Route::get('/engineers/{id}/intro', [Eng::class, 'intro']);
     Route::post('/engineers/{id}/intro', [Eng::class, 'saveIntro'])->middleware('throttle:20,1');
     Route::post('/engineers/{id}/intro/delete', [Eng::class, 'deleteIntro'])->middleware('throttle:20,1');
-    // パートナー側の追跡（v0.17.0）：受注 SES に提案を頼む・最後の結果を記録する。権限は PartnerTrack::canTrack（管理者は 403）
-    Route::post('/case-mails/{id}/handoff', [CMail::class, 'handoff'])->middleware('throttle:20,1');
-    Route::post('/case-mails/{id}/outcome', [CMail::class, 'outcome'])->middleware('throttle:20,1');
+    // v0.45.1 ［受注 SES に提案を頼む］・最後の結果の記録は無くなった（案件を振られた企業が、先方へ直接出す）。ルートも無い（POST は 404）
     // 担当者の停止・再開・退会（管理者はどの会社でも、SES は自社の担当者だけ。中で確かめる）
     Route::post('/admin/ses/{id}/users/{uid}/suspend', [Adm::class, 'sesUserSuspend'])->where('uid', '[0-9]+');
     Route::post('/admin/ses/{id}/users/{uid}/resume', [Adm::class, 'sesUserResume'])->where('uid', '[0-9]+');
