@@ -24,7 +24,7 @@ class ApplyBoard
         $sid = self::scope($u, $sid);
         $ids = self::caseIds($sid);
         $cases = self::cases($sid, $ids);
-        $won = DB::table('applications')->where('status', 'won')->whereIn('case_id', $ids)->pluck('case_id')->flip();
+        $won = self::wonCases($u, $sid, $ids);
         $list = $cases->filter(function ($c) use ($won, $state) {
             $c->ended = CaseBoard::ended($c, $won);
             return in_array($c->ended ? 'ended' : 'progress', $state);
@@ -44,10 +44,18 @@ class ApplyBoard
         if (!in_array($caseId, array_map('intval', self::caseIds($sid)), true)) return null;
         $c = self::cases($sid, [$caseId])->first();
         if (!$c) return null;
-        $c->ended = CaseBoard::ended($c, DB::table('applications')->where('status', 'won')->where('case_id', $caseId)->pluck('case_id')->flip());
+        $c->ended = CaseBoard::ended($c, self::wonCases($u, $sid, [$caseId]));
         self::fill($u, collect([$c]), $sid);
         $g = $c->egs->firstWhere('engineer_id', $egId);
         return $g ? ['case' => $c, 'eg' => $g] : null;
+    }
+
+    // 受注のある案件（案件の id がキー）。受注企業ではない担当者には、合格を伝える前の分を数えない（v0.44.0）
+    private static function wonCases($u, ?int $sid, array $caseIds): Collection
+    {
+        return DB::table('applications')->where('status', 'won')->whereIn('case_id', $caseIds)
+            ->when($u->role !== 'admin', fn ($q) => $q->whereNotIn('id', UpperFlow::hiddenWonIds((int) $sid)))
+            ->pluck('case_id')->flip();
     }
 
     // 見る範囲を決める。全社（null）や、ほかの企業を指定できるのは管理者だけ
@@ -228,7 +236,14 @@ class ApplyBoard
         $questions = $pms->where('reply', 'question')->values();
         $egState = engineer_state($e, null);
 
+        // v0.44.0 上位調整の画面への入口（応募があるとき）と、受注企業・管理者の「伝え忘れ」の印
+        $marks44 = [];
+        if ($app && ($u->role === 'admin' || (int) ($c->source_ses_id ?? 0) === (int) $sid)) {
+            $marks44 = array_values(array_intersect(UpperFlow::flags([(int) $app->id])[(int) $app->id] ?? [], [UpperFlow::FLAG_NOTIFY, UpperFlow::FLAG_RELAY]));
+        }
+
         return (object) [
+            'upper_url' => $app ? "/applications/{$app->id}/upper" : null, 'upper_marks' => $marks44,
             'id' => (int) $e->id, 'engineer_id' => (int) $e->id, 'eg_code' => $e->code, 'eg_name' => $e->name, 'own' => $own,
             'eg_state' => $own && in_array($egState, [PARK_ST_LEFT, PARK_ST_SUSPENDED]) ? $egState : null,
             'state' => $state, 'cm' => $cm, 'app' => $app, 'pm_draft' => $pmDraft, 'pm_sent' => $pmSent, 'pm_questions' => $questions,

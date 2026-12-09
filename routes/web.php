@@ -11,7 +11,9 @@ use App\Http\Controllers\DirectMailController as DMail;
 use App\Http\Controllers\EgController as Eg;
 use App\Http\Controllers\EngineerController as Eng;
 use App\Http\Controllers\ProviderController as Prov;
+use App\Http\Controllers\ProviderLinkController as PvL;
 use App\Http\Controllers\ProviderMailController as PMail;
+use App\Http\Controllers\UpperFlowController as Upper;
 use App\Http\Controllers\FindController as Find;
 use App\Http\Controllers\InboundController as Inb;
 use App\Http\Controllers\ManualController as Man;
@@ -51,6 +53,9 @@ Route::post('/ai/worker/{id}/result', [Ai::class, 'result'])->middleware('thrott
 // 案内メールの返事のリンク（v0.43.0：ログインが要る。本人のエンジニアだけ。確かめるのは ReplyController）
 Route::get('/r/{token}/{answer}', [Rep::class, 'form'])->where('token', '[0-9a-f]{32}')->middleware('role');
 Route::post('/r/{token}', [Rep::class, 'save'])->where('token', '[0-9a-f]{32}')->middleware(['role', 'throttle:20,1']);
+// v0.44.0 プロバイダー（先方）がログインなしで開くリンク（1回だけ・期限つき。確かめるのは ProviderLinkController）
+Route::get('/p/{token}/{action}', [PvL::class, 'form'])->where(['token' => '[0-9a-f]{48}', 'action' => '[a-z]+'])->middleware('throttle:60,1,pvget');
+Route::post('/p/{token}/{action}', [PvL::class, 'save'])->where(['token' => '[0-9a-f]{48}', 'action' => '[a-z]+'])->middleware('throttle:20,1,pvpost');
 Route::get('/manual', [Man::class, 'index']);
 Route::get('/manual/{kind}', [Man::class, 'show']);
 // 区切りのページ「ここからは SES／エンジニアの作業です」（ログインしなくても開ける）
@@ -204,6 +209,22 @@ Route::middleware('role:admin,ses')->group(function () {
     Route::post('/interviews/{id}/regen', [Pip::class, 'regen']);
     Route::post('/interviews/{id}/result', [Pip::class, 'result']);
     Route::post('/interviews/{id}/schedule', [Pip::class, 'schedule']); // 日程・候補の直し（v0.28.0）
+    // v0.44.0 上位調整（見るのは管理者・受注担当者・所属担当者、操作は受注担当者。権限は UpperFlowController）
+    Route::get('/applications/{id}/upper', [Upper::class, 'show']);
+    Route::post('/applications/{id}/upper/answer', [Upper::class, 'answer'])->middleware('throttle:20,1');
+    Route::post('/applications/{id}/upper/record', [Upper::class, 'record']);
+    Route::post('/applications/{id}/upper/relay', [Upper::class, 'relay']);
+    Route::post('/applications/{id}/upper/relink', [Upper::class, 'relink'])->middleware('throttle:20,1');
+    Route::post('/applications/{id}/upper/contract', [Upper::class, 'contract']);
+    Route::post('/applications/{id}/upper/no-contract', [Upper::class, 'noContract']);
+    Route::post('/interviews/{id}/upper/eg-answer', [Upper::class, 'egAnswer']);
+    Route::post('/interviews/{id}/upper/send-pv', [Upper::class, 'sendPv'])->middleware('throttle:20,1');
+    Route::post('/interviews/{id}/upper/notify', [Upper::class, 'notify']);
+    // 契約書・契約内容（読むのは管理者と受注担当者、足す・直すのは受注担当者）
+    Route::post('/contracts/{id}/files', [Upper::class, 'addFiles']);
+    Route::get('/contracts/{id}/files/{fid}', [Upper::class, 'file'])->whereNumber('fid');
+    Route::post('/contracts/{id}/files/{fid}/remove', [Upper::class, 'removeFile'])->whereNumber('fid');
+    Route::post('/contracts/{id}/terms', [Upper::class, 'terms']);
     Route::post('/case-mails/{id}/submitted', [CMail::class, 'submitted']);
     Route::post('/interviews/{id}/ai', [Ai::class, 'queueScript']);
     Route::post('/ai-jobs/{id}/apply', [Ai::class, 'apply']);
@@ -344,6 +365,9 @@ Route::middleware('role:eg')->group(function () {
     Route::get('/eg/offers/{case}/question', [Eg::class, 'questionForm'])->whereNumber('case');
     Route::get('/eg/offers/{case}/decline', [Eg::class, 'declineForm'])->whereNumber('case');
     Route::get('/eg/applications', [Eg::class, 'applications']);
+    // v0.44.0 面談の日程の回答（本人の分だけ）
+    Route::get('/eg/interviews/{id}/answer', [Eg::class, 'answerForm']);
+    Route::post('/eg/interviews/{id}/answer', [Eg::class, 'answer']);
     Route::post('/cases/{id}/decline', [Cas::class, 'decline']);
     Route::post('/interviews/{id}/memo', [Pip::class, 'memo']);
     Route::get('/eg/profile', fn () => redirect('/engineers/'.auth()->user()->engineer_id));

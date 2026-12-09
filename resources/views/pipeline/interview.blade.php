@@ -9,9 +9,12 @@
 <dt>形式</dt><dd>{{ $iv->style ? lbl('ivStyle', $iv->style) : '未定' }}</dd>
 <dt>主旨</dt><dd>{!! nl2br(e($iv->request_note)) ?: '—' !!}</dd>
 <dt>日時</dt><dd>{{ fmt_dt($iv->scheduled_at) }}</dd><dt>場所</dt><dd>{{ $iv->place ?: '—' }}</dd>
+@if(!empty($iv->stage))<dt>段階</dt><dd>{{ badge('ivStage', $iv->stage) }}@if($upperLink)　<a href="{{ url('/applications/'.$a->id.'/upper') }}">上位調整を開く</a>@endif</dd>
+@if($iv->online_info)<dt>オンラインの方法・URL</dt><dd>{{ $iv->online_info }}</dd>@endif
+@if($iv->notified_at)<dt>本人に知らせた日時</dt><dd>{{ fmt_dt($iv->notified_at) }}</dd>@endif @endif
 <dt>結果</dt><dd>{{ badge('ivResult', $iv->result) }}</dd><dt>感想・フィードバック</dt><dd>{!! nl2br(e($iv->feedback)) ?: '—' !!}</dd>
 </dl></x-card>
-@if($staff && $iv->result === 'pending' && in_array($a->status, \App\Http\Controllers\PipelineController::OPEN))
+@if($staff && !$homeOnly && $iv->result === 'pending' && ($iv->stage ?? null) !== 'canceled' && in_array($a->status, \App\Http\Controllers\PipelineController::OPEN))
 <x-card title="日程・候補"><form method="post" action="{{ url('/interviews/'.$iv->id.'/schedule') }}">@csrf
 @include('partials.iv-fields', ['iv' => $iv])
 <x-field label="主旨（先方が確かめたいこと）" name="request_note" type="textarea" rows="3" :value="$iv->request_note" />
@@ -54,7 +57,7 @@
 @elseif($u->role === 'admin' && $iv->eg_memo)
 <x-card title="本人のメモ"><p>{!! nl2br(e($iv->eg_memo)) !!}</p></x-card>
 @endif
-@if($staff && $iv->result === 'pending')
+@if($staff && !$homeOnly && $iv->result === 'pending' && ($iv->stage ?? null) !== 'canceled')
 <x-card title="結果を記録"><form method="post" action="{{ url('/interviews/'.$iv->id.'/result') }}">@csrf
 <x-field label="結果" name="result" type="select" :options="['pass' => '通過', 'fail' => '見送り']" value="pass" />
 <x-field label="結果（例：調整可能）・先方の印象" name="feedback" type="textarea" rows="3" /><button class="btn">記録する</button></form></x-card>

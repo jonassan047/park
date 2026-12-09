@@ -20,6 +20,7 @@ class Notifier
     {
         if (!self::canSend()) return $text;
         $text = CaseMail::hideReplyLinks($text);
+        $text = PvLinks::hide($text); // 先方用のリンク（v0.44.0）
         $text = preg_replace('#https?://\S+/(?:invite|reset)/[0-9A-Za-z]+\S*#', '（本人用のリンク）', $text) ?? $text;
         return $kind === '2fa' ? (preg_replace('/\d{6}/', '******', $text) ?? $text) : $text;
     }

@@ -26,13 +26,19 @@ class CaseBoard
         return ($c->phase ?? null) === 'search' && $c->status === 'open' && empty($c->ended);
     }
 
+    // 受注のある応募（案件の id ごと）。受注企業ではない案件は、担当者が合格を伝える前の分を数えない（v0.44.0）
+    private static function wonFor(int $sid): \Illuminate\Support\Collection
+    {
+        return DB::table('applications')->where('status', 'won')->whereNotIn('id', UpperFlow::hiddenWonIds($sid))->get(['case_id', 'ses_id'])->groupBy('case_id');
+    }
+
     // v0.39.0 提案メールを送ったあとの行き先：ダッシュボードの案件一覧と同じ範囲・同じ並びで、最初の新規案件（$exceptId は除く）
     public static function nextNew($u, int $exceptId): ?object
     {
         $sid = (int) $u->ses_id;
         $cases = DB::table('cases')->where('id', '!=', $exceptId)->where(fn ($q) => $q->where('status', '!=', 'draft')->orWhere('source_ses_id', $sid))
             ->where('status', 'open')->orderByDesc('id')->get(['id', 'code', 'title', 'status', 'source_ses_id']);
-        $won = DB::table('applications')->where('status', 'won')->get(['case_id', 'ses_id'])->groupBy('case_id');
+        $won = self::wonFor($sid);
         $asked = DB::table('case_search_staff')->where('partner_ses_id', $sid)->whereNotNull('sent_at')->pluck('case_id')->flip();
         foreach ($cases as $c) {
             if ((int) $c->source_ses_id !== $sid && !isset($asked[$c->id])) continue;
@@ -51,7 +57,7 @@ class CaseBoard
         // 下書きは自社のものだけ（Perms::caseView と同じ）
         $cases = DB::table('cases')->where(fn ($q) => $q->where('status', '!=', 'draft')->orWhere('source_ses_id', $sid))
             ->orderByDesc('id')->get(['id', 'code', 'title', 'required_skills', 'created_at', 'deadline', 'start_date', 'status', 'source_ses_id']);
-        $won = DB::table('applications')->where('status', 'won')->get(['case_id', 'ses_id'])->groupBy('case_id');
+        $won = self::wonFor($sid);
         // v0.38.10 他社の案件は、自社に紹介の依頼が届いたものだけ出す。届く前は行ごと出さない（01_Rules/ダッシュボードの表示.md の3章 No.3、2026-12-05 TEZZO）
         $asked = DB::table('case_search_staff')->where('partner_ses_id', $sid)->whereNotNull('sent_at')->pluck('case_id')->flip();
         $list = $cases->filter(function ($c) use ($sid, $won, $state, $owner, $asked) {

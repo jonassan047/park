@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\ContractFiles;
 use App\Services\Notifier as N;
 use App\Services\Qa;
+use App\Services\UpperFlow;
 use App\Services\Workflow as W;
 use App\Support\Perms;
 use Illuminate\Http\Request;
@@ -22,6 +24,9 @@ class PipelineController extends Controller
         return $a;
     }
 
+    // v0.44.0 上位調整で動いている応募は、受注企業ではない担当者には操作させない
+    const LOCKED = 'この応募は、受注企業の担当者が上位調整で進めます。';
+
     public function show(Request $r, int $id)
     {
         $a = $this->app($r, $id);
@@ -29,14 +34,26 @@ class PipelineController extends Controller
         $cm = DB::table('case_mails')->where('case_id', $a->case_id)->where('engineer_id', $a->engineer_id)->orderByDesc('id')->first();
         $case = $cm ? DB::table('cases')->find($a->case_id) : null;
         $canProvider = $cm && $case && \App\Services\CaseMail::canSend($r->user(), $case);
+        // v0.44.0 エンジニアと、受注企業ではない担当者には、先方との内部の記録と、本人に伝える前の結果を出さない
+        $u = $r->user();
+        $uc = DB::table('cases')->find($a->case_id);
+        $outsider = UpperFlow::isOutsider($u, $uc);
+        $pending = UpperFlow::pendingRelay([$id])->get($id, collect());
+        // 次の手順・取り下げの欄は、見えている状態で決める（欄が消えると、伝える前の合格に気づけてしまう。v0.44.0）
+        $open = in_array(UpperFlow::statusFor($u, $a), self::OPEN);
+        if ($outsider) $a->status = UpperFlow::statusFor($u, $a);
+        $hidden = $outsider ? ['pv_question', 'pv_answer', 'pv_decline', 'pv_ok'] : [];
+        if ($outsider && $pending->isNotEmpty()) $hidden[] = 'interviewed';
         return view('pipeline.application', [
             'cm' => $canProvider ? $cm : null,
             'pm' => $canProvider ? DB::table('provider_mails')->where('case_mail_id', $cm->id)->orderByDesc('id')->first() : null,
-            'a' => $a, 'open' => in_array($a->status, self::OPEN),
+            'a' => $a, 'open' => $open, 'locked' => UpperFlow::lockedFor($u, $a),
+            'upperLink' => $u->role !== 'eg' && UpperFlow::canView($u, $a, $uc),
             'events' => DB::table('application_events as ev')->leftJoin('users as u', 'u.id', '=', 'ev.user_id')->where('application_id', $id)
-                ->when($r->user()->role === 'eg', fn ($q) => $q->where('ev.status', '!=', 'note')) // 担当者のメモは本人に出さない
+                ->when($u->role === 'eg', fn ($q) => $q->where('ev.status', '!=', 'note')) // 担当者のメモは本人に出さない
+                ->whereNotIn('ev.status', $hidden)
                 ->select('ev.*', 'u.name')->orderBy('ev.id')->get(),
-            'ivs' => DB::table('interviews')->where('application_id', $id)->orderBy('round')->get(),
+            'ivs' => DB::table('interviews')->where('application_id', $id)->orderBy('round')->get()->map(fn ($iv) => UpperFlow::viewInterview($u, $iv, $uc, $pending)),
             'contract' => DB::table('contracts')->where('application_id', $id)->first(),
             'sheetUrl' => url("/engineers/{$a->engineer_id}/sheet?case={$a->case_id}&anon=1"),
         ]);
@@ -44,9 +61,10 @@ class PipelineController extends Controller
 
     public function status(Request $r, int $id)
     {
-        $this->app($r, $id);
+        $a = $this->app($r, $id);
         $st = (string) $r->input('status');
         if (!in_array($st, ['submitted', 'doc_passed', 'rejected'])) return redirect("/applications/$id");
+        if (UpperFlow::lockedFor($r->user(), $a)) return $this->go("/applications/$id", self::LOCKED, 'bad');
         W::setStatus($id, $st, $r->user(), (string) $r->input('reason'), (string) $r->input('note'));
         return $this->go("/applications/$id", '「'.lbl('appStatus', $st).'」にしました。');
     }
@@ -54,7 +72,12 @@ class PipelineController extends Controller
     public function withdraw(Request $r, int $id)
     {
         $a = $this->app($r, $id);
-        if (in_array($a->status, self::OPEN)) W::setStatus($id, 'withdrawn', $r->user(), '', (string) $r->input('note'));
+        if (UpperFlow::lockedFor($r->user(), $a)) return $this->go("/applications/$id", self::LOCKED, 'bad'); // エンジニア本人の取り下げは今までどおり
+        // 本人に伝える前の合格は、本人には選考中。契約の登録が無ければ取り下げられ、未伝達の合格は伝えなくてよい扱いにする（v0.44.0）
+        if (in_array(UpperFlow::statusFor($r->user(), $a), self::OPEN) && !DB::table('contracts')->where('application_id', $id)->exists()) {
+            W::setStatus($id, 'withdrawn', $r->user(), '', (string) $r->input('note'));
+            DB::table('pv_replies')->where('application_id', $id)->where('kind', 'result_ok')->whereNull('relayed_at')->update(['relay_needed' => 0]);
+        }
         return $this->go("/applications/$id", '取り下げました。');
     }
 
@@ -69,6 +92,7 @@ class PipelineController extends Controller
     {
         $a = $this->app($r, $id);
         if (!in_array($a->status, ['applied', 'submitted', 'doc_passed', 'interview', 'interviewed'])) return $this->go("/applications/$id", 'この応募は終わっています。', 'bad');
+        if (UpperFlow::lockedFor($r->user(), $a)) return $this->go("/applications/$id", self::LOCKED, 'bad');
         try {
             $ivId = W::scheduleInterview($id, $r->all(), $r->user());
         } catch (\RuntimeException $e) {
@@ -83,6 +107,7 @@ class PipelineController extends Controller
         [$iv, $a] = $this->iv($r, $id);
         if (!in_array($a->status, self::OPEN)) return $this->go("/interviews/$id", 'この応募は終わっています。', 'bad');
         if ($iv->result !== 'pending') return $this->go("/interviews/$id", '結果を記録した面談の日程は直せません。', 'bad');
+        if (UpperFlow::lockedFor($r->user(), $a)) return $this->go("/interviews/$id", 'この面談の日程は、受注企業の担当者が上位調整で進めます。', 'bad');
         $res = W::updateInterview($id, $r->all(), $r->user());
         $back = $this->go("/interviews/$id", $res['msg'], $res['type']);
         return $res['type'] === 'bad' ? $back->withInput() : $back;
@@ -90,7 +115,8 @@ class PipelineController extends Controller
 
     public function contract(Request $r, int $id)
     {
-        $this->app($r, $id);
+        $a = $this->app($r, $id);
+        if (UpperFlow::lockedFor($r->user(), $a)) return $this->go("/applications/$id", self::LOCKED, 'bad');
         try {
             $kid = W::makeContract($id, $r->all(), $r->user());
             return $this->go("/contracts/$kid", '契約を記録しました。おめでとうございます。');
@@ -110,7 +136,12 @@ class PipelineController extends Controller
     public function interviewShow(Request $r, int $id)
     {
         [$iv, $a] = $this->iv($r, $id);
-        return view('pipeline.interview', ['iv' => $iv, 'a' => $a, 'qa' => json_decode($iv->qa_json ?: '[]', true)]);
+        $qa = json_decode($iv->qa_json ?: '[]', true);
+        $homeOnly = UpperFlow::lockedFor($r->user(), $a);
+        $pending = UpperFlow::pendingRelay([$a->id])->get($a->id, collect());
+        $iv = UpperFlow::viewInterview($r->user(), $iv, DB::table('cases')->find($a->case_id), $pending);
+        $upperLink = $r->user()->role !== 'eg';
+        return view('pipeline.interview', compact('iv', 'a', 'qa', 'homeOnly', 'upperLink'));
     }
 
     public function qa(Request $r, int $id)
@@ -126,7 +157,9 @@ class PipelineController extends Controller
     public function regen(Request $r, int $id)
     {
         [$iv, $a] = $this->iv($r, $id);
-        DB::table('interviews')->where('id', $id)->update(['qa_json' => json_encode(Qa::generate($a->case_id, $a->engineer_id, $iv->request_note), JSON_UNESCAPED_UNICODE)]);
+        // v0.44.0 想定質問は本人と所属企業も読むので、上位調整の面談は先方の名前を消した議題から作る
+        $note = empty($iv->stage) ? $iv->request_note : UpperFlow::scrubForHome($iv->request_note, DB::table('cases')->find($a->case_id));
+        DB::table('interviews')->where('id', $id)->update(['qa_json' => json_encode(Qa::generate($a->case_id, $a->engineer_id, $note), JSON_UNESCAPED_UNICODE)]);
         return $this->go("/interviews/$id", '作り直しました。');
     }
 
@@ -139,7 +172,8 @@ class PipelineController extends Controller
 
     public function result(Request $r, int $id)
     {
-        [$iv] = $this->iv($r, $id);
+        [$iv, $a] = $this->iv($r, $id);
+        if (UpperFlow::lockedFor($r->user(), $a)) return $this->go("/interviews/$id", 'この面談の結果は、受注企業の担当者が上位調整で記録します。', 'bad');
         W::interviewResult($id, $r->input('result') === 'fail' ? 'fail' : 'pass', str_in($r->input('feedback')), $r->user());
         return $this->go("/applications/{$iv->application_id}", '結果を記録しました。');
     }
@@ -148,9 +182,10 @@ class PipelineController extends Controller
     private function contractRow(Request $r, int $id)
     {
         $k = DB::table('contracts as k')->join('cases as c', 'c.id', '=', 'k.case_id')->join('engineers as e', 'e.id', '=', 'k.engineer_id')
-            ->join('ses_companies as s', 's.id', '=', 'k.ses_id')->where('k.id', $id)->select('k.*', 'c.title', 'c.code as case_code', 'e.name as eg_name', 'e.code as eg_code', 'e.ses_id as eg_ses_id', 's.name as ses_name', 's.code as ses_code')->first();
+            ->join('ses_companies as s', 's.id', '=', 'k.ses_id')->where('k.id', $id)->select('k.*', 'c.title', 'c.code as case_code', 'e.name as eg_name', 'e.code as eg_code', 'e.initials', 'e.ses_id as eg_ses_id', 's.name as ses_name', 's.code as ses_code')->first();
         abort_unless($k, 404);
-        abort_unless(Perms::app($r->user(), $k), 403);
+        // v0.44.0 受注企業の担当者は、グループのエンジニアの契約も見られる（延長・終了などは今までどおりできない）
+        abort_unless(Perms::app($r->user(), $k) || UpperFlow::isSource($r->user(), DB::table('cases')->find($k->case_id)), 403);
         return $k;
     }
 
@@ -158,7 +193,9 @@ class PipelineController extends Controller
     {
         $k = $this->contractRow($r, $id);
         $fus = DB::table('follow_ups as f')->leftJoin('users as u', 'u.id', '=', 'f.by_user')->where('contract_id', $id)->select('f.*', 'u.name')->orderByDesc('f.id')->get();
-        return view('pipeline.contract', compact('k', 'fus'));
+        $source = UpperFlow::isSource($r->user(), DB::table('cases')->find($k->case_id));
+        $files = $source || $r->user()->role === 'admin' ? ContractFiles::listFor($id) : collect();
+        return view('pipeline.contract', compact('k', 'fus', 'source', 'files'));
     }
 
     public function extend(Request $r, int $id)

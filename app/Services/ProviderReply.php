@@ -273,9 +273,19 @@ class ProviderReply
             // 返信先：PARK（トークン）と、送った担当者。受信が使えないときは担当者だけ
             $replyTo = Inbound::enabled() ? Inbound::replyAddress($token).', '.$u->email : $u->email;
             $subject = rtrim($pm->subject).' '.ReplyTokens::providerMark($token);
-            $body = rtrim($pm->body)."\n\n{$sesName}\n{$u->name}"
+            // v0.44.0 提案（応募したい）のメールには、先方がご返事できるリンクを付ける。下書きの本文（provider_mails）には URL を残さない
+            $linkId = null;
+            $block = '';
+            if ($pm->reply === 'interested' && $e) {
+                [$linkId, $linkToken, $expires] = PvLinks::issue('reply', ['case_id' => $case->id, 'engineer_id' => $e->id, 'ses_id' => (int) $u->ses_id,
+                    'application_id' => DB::table('applications')->where('case_id', $case->id)->where('engineer_id', $e->id)->value('id'),
+                    'provider_mail_id' => $id, 'provider_id' => $pv->id, 'issued_by' => $u->id]);
+                $block = "\n\n".PvLinks::block('reply', $linkToken, $expires);
+            }
+            $body = rtrim($pm->body)."\n\n{$sesName}\n{$u->name}".$block
                 ."\n\n――――――――――\nお問い合わせ番号：No.{$tag}\n（ご返信の際は、件名の番号を消さないでください）";
             $outbox = N::queueMail($pv->email, trim($pv->sei.($pv->mei ?? '')), $subject, $body, self::KIND, $replyTo, staff_label($u), true, false); // 実際の送信は、commit のあと（途中で失敗して巻き戻っても、二重に送らないため）
+            if ($linkId) DB::table('pv_links')->where('id', $linkId)->update(['outbox_id' => $outbox]);
             $now = now_str();
             DB::table('provider_mails')->where('id', $id)->update(['ses_id' => (int) $u->ses_id, 'provider_id' => $pv->id, 'status' => 'sent', 'to_email' => $pv->email,
                 'to_name' => $pv->name.' '.trim($pv->sei.($pv->mei ?? '')).' 様', 'sent_by' => $u->id, 'sent_at' => $now, 'outbox_id' => $outbox, 'reply_token_id' => $tokenId, 'updated_at' => $now]);

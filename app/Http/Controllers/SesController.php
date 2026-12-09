@@ -24,14 +24,16 @@ class SesController extends Controller
 
     // 「稼働状況」の6つの数（SES と管理者のダッシュボードで同じ数え方）。$ses が null なら PARK 全体
     // 所属エンジニア・稼働中・提案可・選考中・直近実績（今月）・年度累計（年度は4月から）
-    public static function workCounts(?int $ses): array
+    // $viewer＝見ている企業。先方の合格を担当者がまだ伝えていない分は、受注企業でない会社の画面では選考中のまま（v0.44.0）
+    public static function workCounts(?int $ses, ?int $viewer = null): array
     {
+        $hidden = $viewer ? \App\Services\UpperFlow::hiddenWonIds($viewer) : [];
         $fy = (int) date('n') >= 4 ? date('Y').'-04-01' : (date('Y') - 1).'-04-01';
         $e = fn () => DB::table('engineers')->where('status', '!=', 'left')->when($ses, fn ($q) => $q->where('ses_id', $ses));
         $c = fn () => DB::table('contracts')->when($ses, fn ($q) => $q->where('ses_id', $ses));
         return [
             $e()->count(), $e()->where('status', 'working')->count(), $e()->whereIn('status', ['available', 'proposing'])->count(),
-            DB::table('applications')->whereIn('status', PipelineController::OPEN)->when($ses, fn ($q) => $q->where('ses_id', $ses))->count(),
+            DB::table('applications')->where(fn ($q) => $q->whereIn('status', PipelineController::OPEN)->orWhereIn('id', $hidden))->when($ses, fn ($q) => $q->where('ses_id', $ses))->count(),
             $c()->where('created_at', '>=', date('Y-m-01'))->count(), $c()->where('created_at', '>=', $fy)->count(),
         ];
     }
@@ -48,7 +50,7 @@ class SesController extends Controller
         $owner = $filtered ? array_values(array_intersect(['own', 'group'], (array) $r->query('owner', []))) : ['own', 'group'];
         return view('ses.dashboard', [
             's' => DB::table('ses_companies')->find($sid), 'engs' => $engs,
-            'rows' => ['企業内' => self::workCounts($sid), 'グループ内' => self::workCounts(null)],
+            'rows' => ['企業内' => self::workCounts($sid, $sid), 'グループ内' => self::workCounts(null, $sid)],
             'state' => $state, 'owner' => $owner, 'filtered' => $filtered,
             'board' => \App\Services\CaseBoard::page($r->user(), $state, $owner, (int) $r->query('page', 1)),
         ]);

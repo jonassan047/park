@@ -61,6 +61,9 @@
     if (($u->role ?? '') === 'admin' && str_starts_with($path, '/inbound')) $current = '/admin/inbound';
     if (($u->role ?? '') === 'eg' && str_starts_with($path, '/engineers/')) $current = str_ends_with($path, '/sheet') ? '/eg/sheet' : (str_ends_with($path, '/messages') ? '/eg/messages' : '/eg/profile');
     if (str_starts_with($path, '/ses/')) $current = $path;
+    // v0.44.0 応募ごとの上位調整と、エンジニアの日程の回答は「上位調整」を選択中にする
+    if (preg_match('#^/applications/\d+/upper$#', $path)) $current = ($u->role ?? '') === 'admin' ? '/admin/upper' : '/ses/upper';
+    if (str_starts_with($path, '/eg/interviews/')) $current = '/eg/applications';
     // プロバイダーへの返信の画面は「上位調整」（SES は下の段の「返信メール」）を選択中にする
     if (str_starts_with($path, '/provider-mails')) $current = ($u->role ?? '') === 'admin' ? '/admin/inbound' : '/inbound';
     // 選択中の画面と、それを含むタブ

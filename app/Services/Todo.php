@@ -33,7 +33,8 @@ class Todo
         }
         $now = now_str();
         $ivs = DB::table('interviews as iv')->joinSub((clone $q)->select('a.id', 'c.title', 'e.name as eg_name'), 'x', 'x.id', '=', 'iv.application_id')
-            ->where('iv.result', 'pending')->whereNotNull('iv.scheduled_at')->where('iv.scheduled_at', '<', $now)->select('iv.id', 'x.title', 'x.eg_name')->get();
+            ->where('iv.result', 'pending')->whereNull('iv.stage') // 上位調整の面談は、上位調整の「やること」で出す（v0.44.0）
+            ->whereNotNull('iv.scheduled_at')->where('iv.scheduled_at', '<', $now)->select('iv.id', 'x.title', 'x.eg_name')->get();
         foreach ($ivs as $iv) $out[] = self::item("{$iv->eg_name} さん「{$iv->title}」：面談が終わりました", '結果を記録する', "/interviews/{$iv->id}");
         return $out;
     }
@@ -123,6 +124,8 @@ class Todo
         $drafts = DB::table('provider_mails as p')->join('cases as c', 'c.id', '=', 'p.case_id')->leftJoin('engineers as e', 'e.id', '=', 'p.engineer_id')
             ->where('c.source_ses_id', $sesId)->where('p.status', 'draft')->orderBy('p.id')->select('p.id', 'c.title', 'e.initials')->get();
         foreach ($drafts as $d) $out[] = self::item("プロバイダーへの返信の下書き：{$d->title}（".($d->initials ?: 'エンジニア').'）', '確かめて、送るか取りやめる', "/provider-mails/{$d->id}");
+        // 上位調整（先方の返事・面談の日程・結果・契約。v0.44.0）
+        foreach (UpperFlow::todos($sesId) as $t) $out[] = $t;
         $out = array_merge($out, self::pipeline(self::apps()->where('a.ses_id', $sesId)));
         foreach (DB::table('engineers')->where('ses_id', $sesId)->whereNotNull('registered_at')->whereNull('self_confirmed_at')->get() as $e) {
             $out[] = self::item("{$e->name} さんの本人の確認がまだ", 'ご本人に声をかける（確認するまで応募できません）', "/engineers/{$e->id}");
@@ -145,8 +148,13 @@ class Todo
         foreach (CaseThread::unreadForEg($engineerId) as $t) $out[] = self::item("担当者から返事「{$t->title}」", '読んで返事をする', "/cases/{$t->case_id}#thread");
         $ivs = DB::table('interviews as iv')->join('applications as a', 'a.id', '=', 'iv.application_id')->join('cases as c', 'c.id', '=', 'a.case_id')
             ->where('a.engineer_id', $engineerId)->where('iv.result', 'pending')->where(fn ($q) => $q->whereNull('iv.scheduled_at')->orWhere('iv.scheduled_at', '>=', now_str()))
-            ->select('iv.id', 'iv.scheduled_at', 'c.title')->get();
-        foreach ($ivs as $iv) $out[] = self::item("面談「{$iv->title}」".($iv->scheduled_at ? '（'.fmt_dt($iv->scheduled_at).'）' : ''), '面談スクリプトを読んで、答えを練習する', "/interviews/{$iv->id}");
+            ->whereNotIn('a.status', ['rejected', 'withdrawn'])
+            ->select('iv.id', 'iv.scheduled_at', 'iv.stage', 'c.title')->get();
+        foreach ($ivs as $iv) {
+            // 上位調整の面談：日程の回答待ちと、通達のあとの準備だけを出す（v0.44.0）
+            if ($iv->stage === 'pv_offered') $out[] = self::item("面談の日程の回答「{$iv->title}」", '候補を見て、ご都合を回答する', "/eg/interviews/{$iv->id}/answer");
+            elseif (!$iv->stage || $iv->stage === 'notified') $out[] = self::item("面談「{$iv->title}」".($iv->scheduled_at ? '（'.fmt_dt($iv->scheduled_at).'）' : ''), '面談スクリプトを読んで、答えを練習する', "/interviews/{$iv->id}");
+        }
         foreach (Workflow::historyTodo($engineerId) as $k) $out[] = self::item("経歴の更新「{$k->title}」", $k->status === 'ended' ? '終わった案件の経歴を書く' : '経験票に追加する', "/engineers/{$engineerId}/projects/new?contract={$k->id}");
         return $out;
     }

@@ -12,17 +12,24 @@ class UpperBoard
 {
     const PER_PAGE = 10;
     const NO_DATE = 'ー';
+    const IV_COLUMNS = ['id', 'application_id', 'round', 'title', 'cand1', 'cand2', 'cand3', 'style', 'request_note', 'scheduled_at', 'place', 'result', 'feedback', 'created_at',
+        'stage', 'notified_at', 'online_info', 'pv_note'];
 
     public static function page($u, int $page, ?int $sid = ApplyBoard::OWN): array
     {
         if ($u->role !== 'admin' || $sid === ApplyBoard::OWN) $sid = (int) $u->ses_id;
         // 今の状態か、これまでの出来事のどれかが書類通過より先の、自社の応募
-        $apps = DB::table('applications')->when($sid !== null, fn ($q) => $q->where('ses_id', $sid))->where(fn ($w) => $w->whereIn('status', CaseBoard::UPPER)
-            ->orWhereExists(fn ($q) => $q->select(DB::raw(1))->from('application_events as ev')
-                ->whereColumn('ev.application_id', 'applications.id')->whereIn('ev.status', CaseBoard::UPPER)))
+        // v0.44.0 自社が受注した案件の応募（グループのエンジニアはイニシャルだけ）と、先方の返事がある応募も出す
+        $own = $sid === null ? null : DB::table('cases')->where('source_ses_id', $sid)->pluck('id')->all();
+        $apps = DB::table('applications')->when($sid !== null, fn ($q) => $q->where(fn ($o) => $o->where('ses_id', $sid)->orWhereIn('case_id', $own)))
+            ->where(fn ($w) => $w->whereIn('status', CaseBoard::UPPER)
+                ->orWhereExists(fn ($q) => $q->select(DB::raw(1))->from('application_events as ev')
+                    ->whereColumn('ev.application_id', 'applications.id')->whereIn('ev.status', CaseBoard::UPPER))
+                ->orWhere(fn ($p) => $p->when($own !== null, fn ($q) => $q->whereIn('case_id', $own))
+                    ->whereExists(fn ($q) => $q->select(DB::raw(1))->from('pv_replies as pr')->whereColumn('pr.application_id', 'applications.id'))))
             ->get(['id', 'code', 'case_id', 'engineer_id', 'ses_id', 'status']);
         $cases = DB::table('cases')->whereIn('id', $apps->pluck('case_id')->unique()->values()->all())
-            ->orderByDesc('id')->get(['id', 'code', 'title', 'required_skills', 'start_date']);
+            ->orderByDesc('id')->get(['id', 'code', 'title', 'required_skills', 'start_date', 'source_ses_id', 'provider_id']);
         $total = $cases->count();
         $pages = max(1, (int) ceil($total / self::PER_PAGE));
         $page = min(max(1, $page), $pages);
@@ -39,12 +46,21 @@ class UpperBoard
             ->orderByDesc('a.updated_at')->orderByDesc('a.id')
             ->get(['a.id', 'a.code', 'a.status', 'a.applied_at', 'a.updated_at', 'c.id as case_id', 'c.code as case_code', 'c.title', 'c.start_date']);
         $ids = $apps->pluck('id')->all();
-        $ivs = DB::table('interviews')->whereIn('application_id', $ids)
-            ->get(['id', 'application_id', 'round', 'title', 'cand1', 'cand2', 'cand3', 'style', 'request_note', 'scheduled_at', 'place', 'result', 'feedback', 'created_at'])
-            ->groupBy('application_id');
+        $ivs = DB::table('interviews')->whereIn('application_id', $ids)->get(self::IV_COLUMNS)->groupBy('application_id');
         $contracts = DB::table('contracts')->whereIn('application_id', $ids)
             ->get(['id', 'code', 'application_id', 'start_date', 'end_date', 'status', 'created_at'])->keyBy('application_id');
-        foreach ($apps as $a) $a->records = self::records($ivs->get($a->id, collect()), collect(), collect(), $contracts->get($a->id));
+        // v0.44.0 先方の名前は消し、担当者が本人に伝える前の結果は出さない
+        $pending = UpperFlow::pendingRelay($ids);
+        $cases = DB::table('cases')->whereIn('id', $apps->pluck('case_id')->unique()->values()->all())->get(['id', 'provider_id'])->keyBy('id');
+        foreach ($apps as $a) {
+            $wait = $pending->get($a->id, collect());
+            if ($a->status === 'won' && $wait->contains('kind', 'result_ok')) $a->status = 'interviewed';
+            $mine = $ivs->get($a->id, collect())->map(fn ($iv) => UpperFlow::hideUnrelayed(UpperFlow::maskInterview($iv, $cases->get($a->case_id)), $wait));
+            $a->records = self::records($mine, collect(), collect(), $contracts->get($a->id));
+            $latest = $mine->sortByDesc('round')->first();
+            $a->stage = $latest->stage ?? null;
+            $a->answer_id = $latest && in_array($latest->stage, ['pv_offered', 'eg_answered'], true) ? (int) $latest->id : null; // 回答のあとも直せる
+        }
         return $apps;
     }
 
@@ -52,6 +68,7 @@ class UpperBoard
     public static function ivKind(object $iv): string
     {
         $n = [1 => '一次', 2 => '二次', 3 => '三次'][(int) $iv->round] ?? $iv->round.' 次';
+        if (($iv->stage ?? null) === 'canceled') return $n.'面談（取りやめ）';
         return $n.'面談'.(!$iv->scheduled_at && $iv->result === 'pending' ? '依頼' : '');
     }
 
@@ -75,10 +92,12 @@ class UpperBoard
         $appIds = $apps->pluck('id')->all();
         $key = fn ($r) => $r->case_id.'-'.$r->engineer_id;
 
-        $engs = DB::table('engineers')->whereIn('id', $egIds)->get(['id', 'code', 'name', 'ses_id'])->keyBy('id');
-        $ivs = DB::table('interviews')->whereIn('application_id', $appIds)
-            ->get(['id', 'application_id', 'round', 'title', 'cand1', 'cand2', 'cand3', 'style', 'request_note', 'scheduled_at', 'place', 'result', 'feedback', 'created_at'])
-            ->groupBy('application_id');
+        $engs = DB::table('engineers')->whereIn('id', $egIds)->get()->keyBy('id');
+        $ivs = DB::table('interviews')->whereIn('application_id', $appIds)->get(self::IV_COLUMNS)->groupBy('application_id');
+        $pending = UpperFlow::pendingRelay($appIds);
+        $flags = UpperFlow::flags($appIds);
+        $pvRows = DB::table('pv_replies')->whereIn('application_id', $appIds)->whereIn('kind', ['question', 'result_hold', 'staff_answer'])
+            ->get(['id', 'application_id', 'created_at'])->groupBy('application_id');
         $contracts = DB::table('contracts')->whereIn('application_id', $appIds)
             ->get(['id', 'code', 'application_id', 'start_date', 'end_date', 'status', 'created_at'])->keyBy('application_id');
         // 問合せ：自社が送ったプロバイダーへの問い合わせと、自社に見えるプロバイダーからの受信メール
@@ -99,13 +118,44 @@ class UpperBoard
                 if (!$e) continue;
                 $k = $c->id.'-'.$app->engineer_id;
                 $contract = $contracts->get($app->id);
+                // v0.44.0 partner：受注した案件の、グループのエンジニア（イニシャルだけ）／full：先方の原文を見られる（管理者・受注企業）
+                $partner = !$admin && (int) $app->ses_id !== (int) $sid;
+                $full = $admin || (int) $c->source_ses_id === (int) $sid;
+                $mine = $ivs->get($app->id, collect());
+                if (!$full) {
+                    $wait = $pending->get($app->id, collect());
+                    $mine = $mine->map(fn ($iv) => UpperFlow::hideUnrelayed(UpperFlow::maskInterview($iv, $c), $wait));
+                    // 合格を伝える前は、状態も「面談済み」のまま
+                    if ($app->status === 'won' && $wait->contains('kind', 'result_ok')) {
+                        $app = clone $app;
+                        $app->status = 'interviewed';
+                    }
+                } elseif ($partner) {
+                    $mine = $mine->map(function ($iv) use ($app, $c, $e) {
+                        $o = clone $iv;
+                        foreach (['title', 'cand1', 'cand2', 'cand3', 'request_note', 'place', 'feedback'] as $col) if (!empty($o->$col)) $o->$col = UpperFlow::forSource($o->$col, $app, $c, $e);
+                        return $o;
+                    });
+                }
+                $records = self::records($mine, $sent->get($k, collect()), $received->get($k, collect()), $contract);
+                if ($full) {
+                    foreach ($pvRows->get($app->id, collect()) as $q) {
+                        $records[] = ['kind' => '問合せ', 'date' => fmt_date($q->created_at), 'lines' => [[self::NO_DATE, '']], 'at' => (string) $q->created_at, 'rank' => 0,
+                            'id' => (int) $q->id, 'link' => '/applications/'.$app->id.'/upper', 'contract' => null];
+                    }
+                    usort($records, fn ($a, $b) => [$b['at'], $b['rank'], $b['id']] <=> [$a['at'], $a['rank'], $a['id']]);
+                }
+                $latest = $mine->sortByDesc('round')->first();
                 $egs->push((object) [
-                    'id' => (int) $e->id, 'engineer_id' => (int) $e->id, 'eg_code' => $e->code, 'eg_name' => $e->name,
-                    'own' => $sid === null || (int) $e->ses_id === $sid, // ほかの企業へ移った人は、詳細へのリンクを出さない
+                    'id' => (int) $e->id, 'engineer_id' => (int) $e->id, 'eg_code' => $partner ? null : $e->code, 'eg_name' => $partner ? ($e->initials ?: '—') : $e->name,
+                    'own' => !$partner && ($sid === null || (int) $e->ses_id === $sid), // ほかの企業へ移った人は、詳細へのリンクを出さない
+                    'partner' => $partner,
                     'ses_code' => $companies->get($app->ses_id)?->code, 'ses_name' => $companies->get($app->ses_id)?->name,
                     'app' => $app, 'contract' => $contract,
-                    'ivs' => $ivs->get($app->id, collect())->sortByDesc('round')->values(),
-                    'records' => self::records($ivs->get($app->id, collect()), $sent->get($k, collect()), $received->get($k, collect()), $contract),
+                    'stage' => $latest->stage ?? null,
+                    'flags' => $full ? ($flags[(int) $app->id] ?? []) : [],
+                    'ivs' => $mine->sortByDesc('round')->values(),
+                    'records' => $records,
                 ]);
             }
             $c->egs = sort_reg($egs, 'eg_code');

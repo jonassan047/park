@@ -161,7 +161,9 @@ class CaseController extends Controller
         if ($u->role === 'ses') $apps->where('a.ses_id', $u->ses_id);
         if ($u->role === 'eg') $apps->where('a.engineer_id', $u->engineer_id);
         // 案内メールの記録：受注 SES の担当者は操作もでき、管理者は読むだけ（v0.11.0）
-        $data = ['c' => $c, 'apps' => $apps->get(), 'canMail' => CM::canSend($u, $c)];
+        $appRows = $apps->get();
+        foreach ($appRows as $a) $a->status = \App\Services\UpperFlow::statusFor($u, $a); // 合格を伝える前は、所属企業には出さない（v0.44.0）
+        $data = ['c' => $c, 'apps' => $appRows, 'canMail' => CM::canSend($u, $c)];
         $data['canSeeMails'] = $data['canMail'] || $u->role === 'admin';
         $data['phase'] = \App\Services\CaseSearch::openPhase($u, $c); // v0.38.8 絞込み／送信済（01_Rules/ダッシュボードの表示.md の3章）
         if ($data['canSeeMails']) {

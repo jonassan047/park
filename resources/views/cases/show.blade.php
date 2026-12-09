@@ -127,7 +127,7 @@ $partnerSearch = $newLayout && !$canMail;
   <x-card title="あなたとの相性"><x-score :n="$fit['score']" /><p><b>合う点：</b>{{ implode('、', $fit['reasons']) ?: '—' }}</p>
   @if($fit['missing'])<p class="bad-text"><b>足りない点：</b>{{ implode('、', $fit['missing']) }}</p>@endif</x-card>
   @if($myApp)
-    <x-card title="応募済み"><p>{{ badge('appStatus', $myApp->status) }}</p><p><a class="btn" href="{{ url('/applications/'.$myApp->id) }}">選考の状況を見る</a></p></x-card>
+    <x-card title="応募済み"><p>{{ badge('appStatus', \App\Services\UpperFlow::statusFor(auth()->user(), $myApp)) }}</p><p><a class="btn" href="{{ url('/applications/'.$myApp->id) }}">選考の状況を見る</a></p></x-card>
   @elseif($c->status !== 'open')
     <x-card><p class="muted">この案件は募集を終えました。</p></x-card>
   @elseif($offer && $offer->status === 'declined')

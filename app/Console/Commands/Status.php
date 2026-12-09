@@ -122,7 +122,8 @@ class Status extends Command
             '案内メール：応募したいのに応募になっていない' => DB::table('case_mails as m')->where('m.reply', 'interested')
                 ->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from('applications as a')->whereColumn('a.case_id', 'm.case_id')->whereColumn('a.engineer_id', 'm.engineer_id'))->count(),
             '選考：応募メールを送って3日以上' => DB::table('applications')->where('status', 'submitted')->where('updated_at', '<', $ago('-3 days'))->count(),
-            '選考：面談が終わったのに結果がない' => DB::table('interviews')->where('result', 'pending')->whereNotNull('scheduled_at')->where('scheduled_at', '<', now_str())->count(),
+            '選考：面談が終わったのに結果がない' => DB::table('interviews')->where('result', 'pending')->whereNotNull('scheduled_at')->where('scheduled_at', '<', now_str())
+                ->where(fn ($q) => $q->whereNull('stage')->orWhere('stage', '!=', 'canceled'))->count(),
             '契約：1か月以内に終わる' => DB::table('contracts')->where('status', 'active')->where('end_date', '<=', date('Y-m-d', strtotime('+31 days')))->count(),
             '経歴の更新待ち（成約した案件）' => DB::table('contracts')->whereNull('history_updated_at')->count(),
             '技術マスタ：確かめ待ち' => DB::table('skill_terms')->where('reviewed', false)->count(),

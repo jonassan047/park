@@ -320,10 +320,10 @@ class Inbound
         if (($m->sender_kind ?? 'eg') === 'provider') {
             // プロバイダーの返事：返信先に担当者のアドレスもあるので、お知らせだけ（メールなし）
             $who = $e ? ($e->initials ?: 'エンジニア') : 'エンジニア';
-            N::toSes((int) $m->ses_id, "プロバイダーから返信：".($case->title ?? '案件').Ids::tag($case->code ?? null)."（{$who}）", mb_substr(trim((string) $m->body_text), 0, self::PREVIEW_LEN), "/inbound/$id", false, self::KIND);
+            N::toSes((int) $m->ses_id, "プロバイダーから返信：".($case->title ?? '案件').Ids::tag($case->code ?? null)."（{$who}）", mb_substr(trim(PvLinks::hide((string) $m->body_text)), 0, self::PREVIEW_LEN), "/inbound/$id", false, self::KIND);
         } elseif (self::fromStaff((string) $m->from_email, (int) $m->ses_id)) {
             // 差出人がその会社の担当者（担当者が エンジニアへの案内に「全員に返信」して、返信先が残った）：エンジニアからの返信ではないので、題を変える
-            N::toSes((int) $m->ses_id, '担当者から案内メールへの返信'.$tail, mb_substr(trim((string) $m->body_text), 0, self::PREVIEW_LEN), "/inbound/$id", false, self::KIND);
+            N::toSes((int) $m->ses_id, '担当者から案内メールへの返信'.$tail, mb_substr(trim(PvLinks::hide((string) $m->body_text)), 0, self::PREVIEW_LEN), "/inbound/$id", false, self::KIND);
         } elseif (($m->sender_kind ?? 'eg') === 'extra') {
             // 追加の宛先（PARK に登録していない人）の返事：返信先に担当者のアドレスもあるので、お知らせだけ（メールなし）
             N::toSes((int) $m->ses_id, '追加の宛先から案内メールへの返信'.$tail, mb_substr(trim((string) $m->body_text), 0, self::PREVIEW_LEN), "/inbound/$id", false, self::KIND);
@@ -398,6 +398,7 @@ class Inbound
         $out->masked = false;
         $out->sender = self::senderLabel($u, $row);
         $out->files = json_decode((string) $row->attachments, true) ?: [];
+        $out->body_text = PvLinks::hide((string) $row->body_text); // 引用に残った先方用のリンクは、画面に出さない（v0.44.0）
         if (!$u || $u->role !== 'ses') return $out;
         // 追加の宛先は、自社が入れた宛先（エンジニアではない）。伏せない（見えるのは受注 SES と管理者だけ）
         // ただし、宛先と違うアドレスから届いた返信（第三者かもしれない）は、エンジニアと同じに伏せる
@@ -419,7 +420,7 @@ class Inbound
         }
         uksort($pairs, fn ($a, $b) => strlen($b) <=> strlen($a));
         $out->subject = self::scrub((string) $row->subject, $pairs);
-        $out->body_text = self::scrub((string) $row->body_text, $pairs);
+        $out->body_text = self::scrub((string) $out->body_text, $pairs);
         foreach ($out->files as &$f) $f['name'] = self::scrub((string) ($f['name'] ?? ''), $pairs);
         unset($f);
         if (!$provider) {

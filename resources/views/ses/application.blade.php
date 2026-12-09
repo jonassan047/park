@@ -58,7 +58,7 @@
 @if($g->state === 'applied' && ($g->app || $g->result || $g->outcome))
 <x-card title="進み具合">
 <div class="apply-progress">
-@if($g->app)<a href="{{ url('/applications/'.$g->app->id) }}"><x-code :v="$g->app->code" /></a> {{ badge('appStatus', $g->app->status) }}@endif
+@if($g->app)<a href="{{ url('/applications/'.$g->app->id) }}"><x-code :v="$g->app->code" /></a> {{ badge('appStatus', \App\Services\UpperFlow::statusFor(auth()->user(), $g->app)) }} <a href="{{ url('/applications/'.$g->app->id.'/upper') }}">上位調整</a>@endif
 @if($g->result)<span>先方の結果：{{ \App\Services\CaseResult::RESULTS[$g->result] ?? $g->result }}</span>@endif
 @if($g->outcome)<span>最後の結果：{{ \App\Services\PartnerTrack::OUTCOMES[$g->outcome] ?? $g->outcome }}</span>@endif
 </div>

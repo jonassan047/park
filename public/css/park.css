@@ -676,6 +676,7 @@ table.upper-board { table-layout: fixed; width: 100%; min-width: 1100px; }
 .upper-board tr.upper-case td.cut { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .upper-board td.date, .upper-board td.none { text-align: center; }
 .upper-state { display: block; font-size: 11px; color: var(--sub); }
+.upper-state .badge { white-space: normal; line-height: 1.4; text-align: center; }
 
 /* =====================================================================
    画面の決まり（2026-12-01 TEZZO「全体のデザインを統一」。基本は SES のダッシュボード）

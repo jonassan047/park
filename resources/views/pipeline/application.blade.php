@@ -7,7 +7,7 @@
 <dt>ID</dt><dd><x-code :v="$a->code" /></dd>
 <dt>案件</dt><dd><a href="{{ url('/cases/'.$a->case_id) }}">{{ $a->title }}</a> <x-code :v="$a->case_code" /></dd>
 <dt>エンジニア</dt><dd><a href="{{ url('/engineers/'.$a->engineer_id) }}">{{ $a->eg_name }}</a> <x-code :v="($u->role !== 'ses' || (int) $a->eg_ses_id === (int) $u->ses_id) ? $a->eg_code : null" />@if($u->role === 'admin' && base_role() === 'admin' && (int) $u->engineer_id === (int) $a->engineer_id) <span class="badge warn">管理者ご本人の応募</span>@endif</dd>
-<dt>SES</dt><dd><x-code :v="$a->ses_code ?? null" />　{{ $a->ses_name }}</dd><dt>状態</dt><dd>{{ badge('appStatus', $a->status) }}</dd>
+<dt>SES</dt><dd><x-code :v="$a->ses_code ?? null" />　{{ $a->ses_name }}</dd><dt>状態</dt><dd>{{ badge('appStatus', $a->status) }}@if($upperLink)　<a href="{{ url('/applications/'.$a->id.'/upper') }}">上位調整を開く（先方の返事・日程調整）</a>@endif</dd>
 @php $caseRow = (object) ['id' => $a->case_id, 'price' => $a->case_price, 'source_ses_id' => $a->case_source_ses_id]; $showPrice = $u->role === 'admin' || \App\Services\CaseMail::canSend($u, $caseRow); @endphp
 <dt>提示の金額</dt><dd>{{ $u->role === 'eg' ? \App\Services\CaseMail::priceFor($caseRow, (int) $a->engineer_id) : ($showPrice ? man($a->proposed_price) : \App\Services\CaseMail::priceForSes($u, $caseRow)) }}</dd><dt>応募日</dt><dd>{{ fmt_dt($a->applied_at) }}</dd>
 @if($a->start_ok !== null)<dt>開始に間に合う</dt><dd>{{ $yes($a->start_ok) }}</dd><dt>金額</dt><dd>{{ $yes($a->price_ok) }}</dd><dt>働き方・場所</dt><dd>{{ $yes($a->style_ok) }}</dd>@endif
@@ -42,10 +42,13 @@
 
 @if($confirmed)
 <x-card title="面談"><x-table :head="['回', '日時', '場所', '結果', '']" :count="$ivs->count()" empty="まだ面談はありません。">
-@foreach($ivs as $iv)<tr><td>{{ $iv->round }}回目</td><td>{{ fmt_dt($iv->scheduled_at) }}</td><td>{{ $iv->place }}</td><td>{{ badge('ivResult', $iv->result) }}</td><td><a href="{{ url('/interviews/'.$iv->id) }}">Q&A・結果</a></td></tr>@endforeach
+@foreach($ivs as $iv)<tr><td>{{ $iv->round }}回目</td><td>{{ fmt_dt($iv->scheduled_at) }}</td><td>{{ $iv->place }}</td><td>{{ badge('ivResult', $iv->result) }}@if(!empty($iv->stage)) {{ badge('ivStage', $iv->stage) }}@endif</td><td>@if($u->role === 'eg' && ($iv->stage ?? null) === 'pv_offered')<a class="btn small" href="{{ url('/eg/interviews/'.$iv->id.'/answer') }}">日程を回答する</a> @elseif($u->role === 'eg' && ($iv->stage ?? null) === 'eg_answered')<a class="btn ghost small" href="{{ url('/eg/interviews/'.$iv->id.'/answer') }}">回答を直す</a> @endif<a href="{{ url('/interviews/'.$iv->id) }}">Q&A・結果</a></td></tr>@endforeach
 </x-table></x-card>
 
-@if($staff && $open)
+@if($staff && $open && $locked)
+<x-card title="次の手順"><p>この応募は、受注企業の担当者が上位調整で進めています。</p>
+@if($upperLink)<a class="btn small" href="{{ url('/applications/'.$a->id.'/upper') }}">上位調整を開く</a>@endif</x-card>
+@elseif($staff && $open)
 <x-card title="次の手順">
 @if($a->status === 'applied')
   <p>1. 案件に合わせたスキルシート（<a href="{{ $sheetUrl }}" target="_blank">名前を伏せた版</a>）を確かめて、元請けに提出します。</p>

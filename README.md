@@ -93,6 +93,13 @@ git pull --ff-only
 - 帯の下は、大きな内容を1つ置くか、中項目を左右に分けて置く。幅を抑える入力欄は中央に置く。
 - 画面を足すときは、`@extends` に `ttlName`（①。省くとログインしている側）と `ttlBand`（②。省くと画面名。`false` で帯なし）を渡す。
 
+### 先方の返事 → 面談の日程調整 → 結果 → 契約（v0.44.0。2026-12-09）
+
+- **先方（プロバイダー）用のリンク** `/p/{token}/{action}`：ログインなし。48 字の乱数（DB はハッシュだけ）、期限 30 日、回答は 1 回。GET は表示だけで、記録は POST。ログイン中の人は答えられない。先方の画面（`layouts/pv.blade.php`）に PARK の名前と ID を出さない。「応募したい」の返信メール（`ProviderReply::send`）に 3 択のリンクが付く（`app/Services/PvLinks.php`・`PvMail.php`・`ProviderLinkController`）。
+- **上位調整の画面** `/applications/{id}/upper`：見るのは管理者・受注企業の担当者・所属企業の担当者、先方とのやり取りの操作は受注企業の担当者だけ。流れは `app/Services/UpperFlow.php`。面談の段階（`interviews.stage`）は `pv_offered → eg_answered → sent_pv → confirmed → notified → done／canceled`（手で作った面談は空のまま）。合格・見送りは、担当者が「本人に伝える」まで、エンジニアと所属企業に出さない。
+- **エンジニアの回答** `/eg/interviews/{id}/answer`。**契約書** `/contracts/{id}/files`（`storage/app/private`。受注企業の担当者と管理者だけが読める。取り消しは印だけ）。
+- **テーブル**（`2026_12_09_000001_upper_flow`）：`pv_links`・`pv_replies`・`interview_slots`・`contract_files` を足し、`interviews`・`contracts` に列を足した。反映には `php artisan migrate` が必要。
+
 ### メールのリンクは宛先の人・立場だけ（v0.43.0。2026-12-08）
 
 - 返事のリンク `/r/{token}`：ログインが必要。案内を受け取ったエンジニア本人が、エンジニアの立場のときだけ開ける（SES・管理者・ほかのエンジニアは 403。案件名も出さない。v0.43.0 より前に送ったメールのリンクも同じ）。

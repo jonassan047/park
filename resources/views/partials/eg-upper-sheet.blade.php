@@ -8,7 +8,8 @@
 <tr class="upper-case" data-app="{{ $a->id }}">
 <td><a class="apply-link" href="{{ url('/applications/'.$a->id) }}"><x-code :v="$a->code" /></a></td>
 <td colspan="3"><a href="{{ url('/cases/'.$a->case_id) }}"><x-code :v="$a->case_code" />　{{ $a->title }}</a></td>
-<td>{{ badge('appStatus', $a->status) }}</td>
+<td>{{ badge('appStatus', $a->status) }}@if($a->stage) {{ badge('ivStage', $a->stage) }}@endif
+@if($a->answer_id)<br><a class="btn small {{ $a->stage === 'eg_answered' ? 'ghost' : '' }}" href="{{ url('/eg/interviews/'.$a->answer_id.'/answer') }}">{{ $a->stage === 'eg_answered' ? '回答を直す' : '日程を回答する' }}</a>@endif</td>
 <td class="date">{{ fmt_date($a->applied_at) }}</td>
 <td class="date">{{ $a->start_date ? fmt_date($a->start_date) : 'ー' }}</td>
 </tr>

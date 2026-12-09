@@ -10,10 +10,16 @@ const PARK_LABELS = [
     'engStatus' => ['available' => '待機中', 'proposing' => '提案中', 'working' => '稼働中', 'unavailable' => '休止中', 'left' => '退会済み'],
     'caseStatus' => ['draft' => '下書き', 'open' => '募集中', 'filled' => '充足', 'closed' => '終了'],
     'offerStatus' => ['sent' => '配信済み', 'viewed' => '既読', 'declined' => '見送り', 'applied' => '応募'],
-    'appStatus' => ['applied' => '応募', 'submitted' => '書類提出', 'doc_passed' => '書類通過', 'interview' => '面談調整', 'interviewed' => '面談済み', 'won' => '成約', 'rejected' => '見送り', 'withdrawn' => '辞退', 'note' => 'メモ'],
+    'appStatus' => ['applied' => '応募', 'submitted' => '書類提出', 'doc_passed' => '書類通過', 'interview' => '面談調整', 'interviewed' => '面談済み', 'won' => '成約', 'rejected' => '見送り', 'withdrawn' => '辞退', 'note' => 'メモ',
+        // v0.44.0 先方とのやり取りの出来事（状態ではなく、経過に残すだけ）
+        'pv_question' => '先方の問合せ', 'pv_answer' => '先方へ回答', 'pv_decline' => '先方見合わせ', 'pv_ok' => '先方採用'],
     'workStyle' => ['any' => 'どちらでも', 'remote' => 'リモート', 'hybrid' => '一部リモート', 'onsite' => '出社（常駐）'],
-    'ivResult' => ['pending' => '結果待ち', 'pass' => '通過', 'fail' => '見送り'],
-    'ivStyle' => ['online' => 'オンライン', 'onsite' => '実地'],
+    'ivResult' => ['pending' => '結果待ち', 'pass' => '通過', 'fail' => '見送り', 'hold' => '保留（問合せ）'],
+    'ivStyle' => ['online' => 'オンライン', 'onsite' => '対面', 'either' => 'どちらでも'],
+    // v0.44.0 面談の段階（interviews.stage）・候補の時間帯・先方の見送りの理由
+    'ivStage' => ['pv_offered' => '日程の回答待ち', 'eg_answered' => '先方へ未送付', 'sent_pv' => '先方の確定待ち', 'confirmed' => '決定（本人へ未通達）', 'notified' => '決定', 'done' => '結果', 'canceled' => '取りやめ'],
+    'slotPart' => ['am' => '午前', 'pm' => '午後', 'evening' => '夕方以降', 'allday' => '終日'],
+    'pvDeclineReason' => ['skill' => 'スキル・経験が合わない', 'price' => '単価が合わない', 'timing' => '時期が合わない', 'filled' => 'ほかの方で決まった', 'canceled' => '案件の中止・変更', 'other' => 'その他'],
     'contractStatus' => ['active' => '稼働中', 'ended' => '終了'],
     'invoiceStatus' => ['draft' => '下書き', 'issued' => '発行済み', 'paid' => '入金済み'],
     'mailStatus' => ['queued' => '送信待ち', 'sent' => '送信済み', 'failed' => '失敗', 'saved' => '保存のみ'],
@@ -28,6 +34,7 @@ const PARK_TONE = [
     'draft' => 'mute', 'open' => 'ok', 'filled' => 'strong', 'closed' => 'mute', 'sent' => 'info', 'viewed' => 'info', 'declined' => 'mute',
     'applied' => 'info', 'submitted' => 'info', 'doc_passed' => 'ok', 'interview' => 'warn', 'interviewed' => 'warn', 'won' => 'strong', 'rejected' => 'mute', 'withdrawn' => 'mute',
     'pass' => 'ok', 'fail' => 'mute', 'ended' => 'mute', 'issued' => 'warn', 'paid' => 'ok', 'queued' => 'warn', 'failed' => 'bad', 'saved' => 'mute',
+    'hold' => 'warn', 'pv_offered' => 'warn', 'eg_answered' => 'warn', 'sent_pv' => 'info', 'confirmed' => 'warn', 'notified' => 'ok', 'done' => 'strong', 'canceled' => 'mute',
 ];
 
 // 設定（管理者の「設定」画面で変えられる。率は仮）
@@ -569,6 +576,8 @@ function back_target(string $path)
     if (preg_match('#^/engineers/(\d+)/messages$#', $path, $m)) return $role === 'eg' ? '/eg' : '/engineers/'.$m[1];
     if (preg_match('#^/engineers/(\d+)/(edit|skills|projects/.+|profile|intro)$#', $path, $m)) return '/engineers/'.$m[1];
     // 選考・契約
+    if (preg_match('#^/applications/\d+/upper$#', $path)) return $role === 'admin' ? '/admin/upper' : '/ses/upper';
+    if (preg_match('#^/eg/interviews/\d+/answer$#', $path)) return '/eg/applications';
     if (preg_match('#^/applications/\d+$#', $path)) return list_url('applications');
     if (preg_match('#^/interviews/(\d+)$#', $path, $m)) {
         $aid = DB::table('interviews')->where('id', $m[1])->value('application_id');
@@ -652,6 +661,7 @@ function notice_head(string $title): array
         '/^'.$who.'書類提出：/u' => '提案',
         '/^'.$who.'書類通過：/u' => '上位',
         '/^(面談が決まりました|面談の依頼が来ました|面談を通過しました|面談通過)：/u' => '上位',
+        '/^(エンジニアが面談の日程を回答しました|面談の日程を先方へ送りました|先方が面談の日時を確定しました|面談の候補が出し直されました)：/u' => '上位', // v0.44.0
         '/^(成約の報告|成約しました|成約おめでとうございます|先方から合格の連絡がありました)：/u' => '受注',
         '/^(不成約の連絡|今回は見送りとなりました)：/u' => '失注',
     ];

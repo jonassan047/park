@@ -111,7 +111,7 @@ $egState = engineer_state($e, $eu);
 @if($u->role !== 'ses')<p><a href="{{ url('/engineers/'.$e->id.'/messages') }}">管理者とのやり取り（スキルシートの相談）</a></p>@endif
 </x-card>
 <x-card title="応募・選考"><x-table :head="['ID', '案件', '状態', '']" :count="$apps->count()">
-@foreach($apps as $a)<tr><td><x-code :v="$a->code" /></td><td>{{ $a->title }} <x-code :v="$a->case_code" /></td><td>{{ badge('appStatus', $a->status) }}</td><td><a class="btn small" href="{{ url('/applications/'.$a->id) }}">詳細</a></td></tr>@endforeach
+@foreach($apps as $a)<tr><td><x-code :v="$a->code" /></td><td>{{ $a->title }} <x-code :v="$a->case_code" /></td><td>{{ badge('appStatus', \App\Services\UpperFlow::statusFor(auth()->user(), $a)) }}</td><td><a class="btn small" href="{{ url('/applications/'.$a->id) }}">詳細</a></td></tr>@endforeach
 </x-table></x-card>
 </div></div>
 {{-- 推薦文を入れずに登録した直後だけ（セッションのフラッシュ。1回だけ）、続けて推薦文を登録するか聞く。本文・個人情報は出さない --}}

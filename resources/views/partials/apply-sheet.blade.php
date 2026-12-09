@@ -20,7 +20,8 @@
 {{-- 管理者（2026-12-01 TEZZO）：案件の下に EG（ID・氏名）、必須項目の下に SES企業（ID・名前）、案件受信日から右に内容 --}}
 <td colspan="3" title="{{ id_title($g->eg_code, $g->eg_name) }}"><x-code :v="$g->eg_code" />　<a href="{{ url('/engineers/'.$g->engineer_id) }}">{{ $g->eg_name }}</a></td>
 <td class="apply-ses" title="{{ id_title($g->ses_code, $g->ses_name) }}"><x-code :v="$g->ses_code" />　{{ $g->ses_name }}</td>
-<td colspan="7"><a class="apply-link" href="{{ $detail }}">{{ \App\Services\ApplyBoard::LABELS[$g->state] }}</a>@if($g->show_history)　<a class="apply-link" href="{{ $detail }}#history">問合せ履歴</a>@endif</td>
+<td colspan="7"><a class="apply-link" href="{{ $detail }}">{{ \App\Services\ApplyBoard::LABELS[$g->state] }}</a>@if($g->show_history)　<a class="apply-link" href="{{ $detail }}#history">問合せ履歴</a>@endif
+@if($g->upper_url)　<a class="apply-link" href="{{ url($g->upper_url) }}">上位調整</a>@endif @foreach($g->upper_marks as $mark) <span class="bad-text">{{ $mark }}</span>@endforeach</td>
 @else
 {{-- v0.40.0 ID／氏名／応募内容（4列）／［開く］／［応募書類作成］（4列）。応募内容は、フォームの答え（無ければ返事の言葉と要点） --}}
 <td><x-code :v="$g->eg_code" /></td>
@@ -31,6 +32,7 @@ $fallback = $g->cm && $g->cm->reply !== 'none' ? \App\Services\ApplyBoard::REPLY
 @endphp
 <td colspan="4" class="apply-content" title="{{ $lines ? implode("\n", array_column($lines, 'full')) : $fallback }}">
 <a class="apply-link" href="{{ $detail }}">{{ \App\Services\ApplyBoard::LABELS[$g->state] }}</a>@if($g->show_history)　<a class="apply-link" href="{{ $detail }}#history">問合せ履歴</a>@endif
+@if($g->upper_url)　<a class="apply-link" href="{{ url($g->upper_url) }}">上位調整</a>@endif @foreach($g->upper_marks as $mark) <span class="bad-text">{{ $mark }}</span>@endforeach
 @foreach($lines as $ln)<div class="apply-line">{{ $ln['text'] }}</div>@endforeach
 @if(!$lines && $fallback !== '')<div class="apply-line">{{ mb_strimwidth($fallback, 0, \App\Services\ApplyAnswers::SHORT * 2, '…') }}</div>@endif
 </td>

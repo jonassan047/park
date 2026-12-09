@@ -1025,7 +1025,9 @@ class Workflow
         $e = DB::table('engineers')->find($engineerId);
         if (!$e || in_array($e->status, ['unavailable', 'left'], true)) return;
         if (DB::table('contracts')->where('engineer_id', $engineerId)->where('status', 'active')->exists()) { DB::table('engineers')->where('id', $engineerId)->update(['status' => 'working']); return; }
-        $active = DB::table('applications')->where('engineer_id', $engineerId)->whereNotIn('status', ['won', 'rejected', 'withdrawn'])->exists();
+        // 合格（won）でも、契約をまだ登録していない応募は「提案中」に数える（v0.44.0）
+        $active = DB::table('applications as a')->where('a.engineer_id', $engineerId)->whereNotIn('a.status', ['rejected', 'withdrawn'])
+            ->where(fn ($q) => $q->where('a.status', '!=', 'won')->orWhereNotExists(fn ($s) => $s->select(DB::raw(1))->from('contracts')->whereColumn('contracts.application_id', 'a.id')))->exists();
         DB::table('engineers')->where('id', $engineerId)->update(['status' => $active ? 'proposing' : 'available']);
     }
 
@@ -1036,7 +1038,8 @@ class Workflow
             ->select('a.*', 'c.title', 'c.price as case_price', 'c.source_ses_id as case_source_ses_id', 'c.start_date as case_start', 'c.headcount', 'c.code as case_code', 'e.name as eg_name', 'e.code as eg_code', 'e.ses_id as eg_ses_id', 's.name as ses_name', 's.code as ses_code')->first();
     }
 
-    public static function setStatus(int $appId, string $status, $actor, string $reason = '', string $note = ''): void
+    // $notify = false：本人・SES への知らせを、呼ぶ側が自分で出すとき（上位調整の「本人に伝える」）
+    public static function setStatus(int $appId, string $status, $actor, string $reason = '', string $note = '', bool $notify = true): void
     {
         $a = self::loadApp($appId);
         if (!$a) throw new \RuntimeException('応募が見つかりません');
@@ -1051,11 +1054,14 @@ class Workflow
             'rejected' => '今回は見送りとなりました。'.($reason ? "理由：{$reason}。" : '').($note ? "{$note}。" : '').'次の案件に活かします。',
             'withdrawn' => '応募を取り下げました。',
         ];
-        if (isset($msgs[$status])) {
+        // 見送り・取り下げ：調整中の面談は取りやめ、先方のリンクは使えなくする（v0.44.0）
+        if (in_array($status, ['rejected', 'withdrawn'], true)) UpperFlow::closeFlow($appId, (int) $a->case_id, (int) $a->engineer_id);
+        if ($notify && isset($msgs[$status])) {
             N::toEg($a->engineer_id, "{$label}：{$a->title}".Ids::tag($a->code), $msgs[$status], "/applications/$appId", true, 'status');
             N::toSes($a->ses_id, "{$a->eg_name} さん {$label}：{$a->title}".Ids::tag($a->code), $msgs[$status], "/applications/$appId", true, 'status');
         }
-        if ($status === 'withdrawn') N::toAdmins("応募の取り下げ：{$a->title}".Ids::tag($a->code),"{$a->eg_name} さんが応募を取り下げました。$note", "/applications/$appId", false);
+        if ($notify && $status === 'withdrawn') N::toAdmins("応募の取り下げ：{$a->title}".Ids::tag($a->code),"{$a->eg_name} さんが応募を取り下げました。$note", "/applications/$appId", false);
+        if ($notify && in_array($status, ['rejected', 'withdrawn'], true)) UpperFlow::tellSourceClosed($a, $actor, $label, implode('：', array_filter([$reason, $note])));
         N::audit($actor->id, 'app-status', self::selfMark($actor, $a->engineer_id)."{$a->eg_name} / {$a->title} → $label");
         self::refreshEngineerStatus($a->engineer_id);
     }
@@ -1092,6 +1098,7 @@ class Workflow
         $id = DB::table('interviews')->insertGetId($v + ['application_id' => $appId, 'round' => $round,
             'qa_json' => json_encode(Qa::generate($a->case_id, $a->engineer_id, $v['request_note']), JSON_UNESCAPED_UNICODE), 'created_at' => now_str()]);
         DB::table('applications')->where('id', $appId)->update(['status' => 'interview', 'updated_at' => now_str()]);
+        UpperFlow::clearNextRelay($appId);
         self::addEvent($appId, 'interview', "{$round}回目 $when ".($v['place'] ?? ''), $actor);
         $whenText = ($when ?: '日時調整中').'／'.($v['place'] ?? '場所・URL は追ってご連絡');
         $egNote = 'この案件に合わせた「面談対策の Q&A」を用意しました。面談の前に目を通し、自分の言葉で答えられるようにしておいてください。';
@@ -1131,6 +1138,13 @@ class Workflow
         N::audit($actor->id, 'interview', self::selfMark($actor, $a->engineer_id)."{$a->title} {$iv->round}回目の日程・候補を直した");
         if ($iv->scheduled_at || !$v['scheduled_at']) return ['type' => 'ok', 'msg' => '保存しました。'];
 
+        // 上位調整の面談に、この画面で日時を入れたときは、通達まで済んだ扱いにする（v0.44.0）
+        if ($iv->stage) {
+            DB::table('interviews')->where('id', $ivId)->update(['stage' => 'notified', 'confirmed_via' => 'manual', 'confirmed_at' => now_str(), 'confirmed_by' => $actor->id,
+                'notified_at' => now_str(), 'notified_by' => $actor->id]);
+            PvLinks::revoke((int) $a->case_id, (int) $a->engineer_id);
+        }
+
         $whenText = fmt_dt($v['scheduled_at']).'／'.($v['place'] ?? '場所・URL は追ってご連絡');
         self::addEvent($iv->application_id, 'interview', "{$iv->round} 次面談の日時が決まりました：{$whenText}", $actor);
         $subject = "面談の日時が決まりました：{$a->title}（{$iv->round} 次）".Ids::tag($a->code);
@@ -1143,6 +1157,13 @@ class Workflow
     {
         $iv = DB::table('interviews')->find($ivId);
         DB::table('interviews')->where('id', $ivId)->update(['result' => $result, 'feedback' => str_in($feedback)]);
+        // 上位調整の面談に、この画面で結果を入れたとき（v0.44.0）
+        if ($iv->stage) {
+            DB::table('interviews')->where('id', $ivId)->update(['stage' => 'done', 'result_via' => 'staff', 'result_at' => now_str(), 'result_by' => $actor->id ?? null]);
+            $x = DB::table('applications')->find($iv->application_id);
+            PvLinks::revoke((int) $x->case_id, (int) $x->engineer_id);
+            UpperFlow::clearRelay((int) $iv->application_id);
+        }
         if ($result === 'pass') {
             DB::table('applications')->where('id', $iv->application_id)->update(['status' => 'interviewed', 'updated_at' => now_str()]);
             self::addEvent($iv->application_id, 'interviewed', "{$iv->round}回目 通過。".$feedback, $actor);
@@ -1155,25 +1176,43 @@ class Workflow
         }
     }
 
-    public static function makeContract(int $appId, array $d, $actor): int
+    // $opts['upper']：上位調整の画面から登録したとき（登録した本人には、ベルの控えだけ）
+    public static function makeContract(int $appId, array $d, $actor, array $opts = []): int
     {
         $a = self::loadApp($appId);
-        if (DB::table('contracts')->where('application_id', $appId)->exists()) throw new \RuntimeException('この応募はすでに契約になっています');
-        $start = str_in($d['start_date'] ?? '') ?? today_str();
-        // 契約は3か月ごと（初めの契約の終わりは、開始から3か月目の月末）
-        $end = str_in($d['end_date'] ?? '') ?? month_end($start, 2);
-        $price = num_or_null($d['price'] ?? null) ?? $a->proposed_price ?? $a->case_price;
-        if (!$price) throw new \RuntimeException('契約の金額を入れてください');
-        $code = Ids::next('CT');
-        $kid = DB::table('contracts')->insertGetId(['application_id' => $appId, 'case_id' => $a->case_id, 'engineer_id' => $a->engineer_id, 'ses_id' => $a->ses_id, 'code' => $code,
-            'price' => $price, 'start_date' => $start, 'end_date' => $end, 'status' => 'active', 'created_at' => now_str()]);
-        DB::table('applications')->where('id', $appId)->update(['status' => 'won', 'updated_at' => now_str()]);
-        self::addEvent($appId, 'won', "契約 {$start}〜{$end}／".man($price), $actor);
-        DB::table('engineers')->where('id', $a->engineer_id)->update(['status' => 'working']);
-        $won = DB::table('applications')->where('case_id', $a->case_id)->where('status', 'won')->count();
-        if ($won >= ($a->headcount ?: 1)) DB::table('cases')->where('id', $a->case_id)->update(['status' => 'filled', 'updated_at' => now_str()]);
+        // 二重押し・同時押し：応募の行を押さえてから、契約が無いことを確かめて作る（知らせは確定のあと）
+        [$kid, $code, $start, $end, $price] = DB::transaction(function () use ($appId, $a, $d, $actor) {
+            DB::table('applications')->where('id', $appId)->lockForUpdate()->first();
+            if (DB::table('contracts')->where('application_id', $appId)->exists()) throw new \RuntimeException('この応募はすでに契約になっています');
+            $start = str_in($d['start_date'] ?? '') ?? today_str();
+            // 契約は3か月ごと（初めの契約の終わりは、開始から3か月目の月末）
+            $end = str_in($d['end_date'] ?? '') ?? month_end($start, 2);
+            $price = num_or_null($d['price'] ?? null) ?? $a->proposed_price ?? $a->case_price;
+            if (!$price) throw new \RuntimeException('契約の金額を入れてください');
+            $code = Ids::next('CT');
+            $kid = DB::table('contracts')->insertGetId(['application_id' => $appId, 'case_id' => $a->case_id, 'engineer_id' => $a->engineer_id, 'ses_id' => $a->ses_id, 'code' => $code,
+                'price' => $price, 'start_date' => $start, 'end_date' => $end, 'status' => 'active', 'created_at' => now_str(),
+                'terms' => str_in($d['terms'] ?? ''), 'settle_low' => num_or_null($d['settle_low'] ?? null), 'settle_high' => num_or_null($d['settle_high'] ?? null),
+                'pv_price' => num_or_null($d['pv_price'] ?? null), 'created_by' => $actor->id]);
+            UpperFlow::clearRelay($appId);
+            DB::table('applications')->where('id', $appId)->update(['status' => 'won', 'updated_at' => now_str()]);
+            self::addEvent($appId, 'won', "契約 {$start}〜{$end}／".man($price), $actor);
+            DB::table('engineers')->where('id', $a->engineer_id)->update(['status' => 'working']);
+            $won = DB::table('applications')->where('case_id', $a->case_id)->where('status', 'won')->count();
+            if ($won >= ($a->headcount ?: 1)) DB::table('cases')->where('id', $a->case_id)->update(['status' => 'filled', 'updated_at' => now_str()]);
+            return [$kid, $code, $start, $end, $price];
+        });
         N::toEg($a->engineer_id, "成約おめでとうございます：{$a->title}".Ids::tag($code),"「{$a->title}」に決まりました。開始は {$start} です。\n最初の1か月に、困りごとがないか短くお話を聞かせてください（PARK のホームから記入できます）。\nこの案件を、経験票にも追加してください（ホームの「経歴の更新」から）。", "/eg", true, 'won');
-        N::toSes($a->ses_id, "成約しました：{$a->title}".Ids::tag($code),"{$a->eg_name} さんが「{$a->title}」に決まりました。\n契約：{$start}〜{$end}／".man($price)."\n成功報酬（初期費用）は、稼働開始の月の請求に含まれます。", "/contracts/$kid", true, 'won');
+        $wonTitle = "成約しました：{$a->title}".Ids::tag($code);
+        $wonBody = "{$a->eg_name} さんが「{$a->title}」に決まりました。\n契約：{$start}〜{$end}／".man($price)."\n成功報酬（初期費用）は、稼働開始の月の請求に含まれます。";
+        $upper = !empty($opts['upper']);
+        N::toSes($a->ses_id, $wonTitle, $wonBody, "/contracts/$kid", true, 'won', $upper ? (int) $actor->id : null);
+        if ($upper) {
+            // 登録した本人が所属企業と違う（グループの案件）ときは、エンジニアの氏名を控えに出さない
+            $own = (int) ($actor->ses_id ?? 0) === (int) $a->ses_id;
+            N::notify((int) $actor->id, $wonTitle, $own ? $wonBody : "契約を登録しました。\n契約：{$start}〜{$end}／".man($price), "/contracts/$kid", false, 'won', 'ses');
+        }
+        N::toAdmins($wonTitle, "契約を記録しました。\n契約：{$start}〜{$end}／".man($price), "/contracts/$kid", false, 'won', (int) $actor->id);
         N::audit($actor->id, 'contract', self::selfMark($actor, $a->engineer_id)."{$a->eg_name} / {$a->title} ".man($price));
         return $kid;
     }

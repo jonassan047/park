@@ -101,7 +101,7 @@ class V0280UpperBoardTest extends TestCase
             $this->assertStringContainsString('<summary>表の見方</summary>', $h);
             $this->assertStringContainsString('href="'.url(self::URL).'" class="tab on"', $h);
             $this->assertStringContainsString('href="'.url('/inbound').'"', $h);
-            $this->assertStringContainsString('v0.43.2', $h); // E1
+            $this->assertStringContainsString('v0.44.0', $h); // E1
         }
         $this->as(self::SES1)->get('/inbound')->assertOk()->assertSee('href="'.url(self::URL).'"', false);
     }
@@ -183,7 +183,7 @@ class V0280UpperBoardTest extends TestCase
         $h = $this->html();
         $this->assertStringContainsString('自社 三郎', $h);
         $b = DB::table('ses_companies')->where('id', $this->sesId(self::SES2))->value('name');
-        foreach (['他社 花子', 'T.H', $this->code('engineers', $other), $b, '7331', '7,331', '7332', '7,332', '7333', '7,333', self::PROV_NAME] as $x) $this->assertStringNotContainsString($x, $this->table_($h));
+        foreach (['他社 花子', $this->code('engineers', $other), $b, '7331', '7,331', '7332', '7,332', '7333', '7,333', self::PROV_NAME] as $x) $this->assertStringNotContainsString($x, $this->table_($h));
     }
 
     public function test_b4_other_source_companys_questions_are_hidden(): void

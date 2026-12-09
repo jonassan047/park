@@ -17,7 +17,8 @@ class SamplePurge
 
     // 消す順番（外部キーのため、子の表から先に）。表 => 行を決める列
     const ORDER = [
-        'ai_jobs' => 'id', 'follow_ups' => 'id', 'contracts' => 'id', 'invoices' => 'id', 'application_events' => 'id', 'interviews' => 'id',
+        'ai_jobs' => 'id', 'follow_ups' => 'id', 'contract_files' => 'id', 'contracts' => 'id', 'invoices' => 'id', 'application_events' => 'id',
+        'pv_links' => 'id', 'pv_replies' => 'id', 'interview_slots' => 'id', 'interviews' => 'id',
         'applications' => 'id', 'case_offers' => 'id', 'case_mail_replies' => 'id', 'case_mails' => 'id', 'messages' => 'id',
         'case_thread_posts' => 'id', 'case_threads' => 'id',
         'direct_mail_recipients' => 'id', 'direct_mails' => 'id',
@@ -56,6 +57,9 @@ class SamplePurge
         $files = DB::table('engineer_files')->whereIn('engineer_id', $e)->get(['id', 'path']);
         $cs = fn ($t) => DB::table($t)->where(fn ($q) => $q->whereIn('engineer_id', $e)->orWhereIn('case_id', $c))->pluck('id')->all();
         $byEng = fn ($t) => DB::table($t)->whereIn('engineer_id', $e)->pluck('id')->all();
+        // 上位調整（v0.44.0）：消す応募・案件・エンジニアにつながる先方のリンクと返事、消す契約の契約書
+        $upper = fn ($t) => DB::table($t)->where(fn ($q) => $q->whereIn('engineer_id', $e)->orWhereIn('case_id', $c)->orWhereIn('application_id', $a))->pluck('id')->all();
+        $contractFiles = DB::table('contract_files')->whereIn('contract_id', $k)->get(['id', 'path']);
         $dm = DB::table('direct_mails')->whereIn('from_user_id', $u)->pluck('id')->all();
         // 案件のやり取り：見本のエンジニア・見本の案件の1本と、見本の会社の1本（残す人のものは除く）。発言は1本ごと消える
         $thr = DB::table('case_threads')->where(fn ($q) => $q->whereIn('engineer_id', $e)->orWhereIn('case_id', $c)->orWhere($bySes))->pluck('id')->all();
@@ -69,7 +73,9 @@ class SamplePurge
                 ->orWhere(fn ($q) => $q->where('ref_type', 'case')->whereIn('ref_id', $c))
                 ->orWhere(fn ($q) => $q->where('ref_type', 'engineer_file')->whereIn('ref_id', $files->pluck('id')->all())))->pluck('id')->all(),
             'follow_ups' => DB::table('follow_ups')->whereIn('contract_id', $k)->pluck('id')->all(),
-            'contracts' => $k, 'invoices' => $inv,
+            'contract_files' => $contractFiles->pluck('id')->all(), 'contracts' => $k, 'invoices' => $inv,
+            'pv_links' => $upper('pv_links'), 'pv_replies' => $upper('pv_replies'),
+            'interview_slots' => DB::table('interview_slots')->whereIn('interview_id', $iv)->pluck('id')->all(),
             'application_events' => DB::table('application_events')->whereIn('application_id', $a)->pluck('id')->all(),
             'interviews' => $iv, 'applications' => $a,
             'case_offers' => $cs('case_offers'), 'case_mail_replies' => $cs('case_mail_replies'), 'case_mails' => $cs('case_mails'), 'messages' => $byEng('messages'),
@@ -91,10 +97,10 @@ class SamplePurge
             'audit_log' => DB::table('audit_log')->whereIn('user_id', $u)->pluck('id')->all(),
         ];
         // 通知：消す人の分と、残る人の通知のうちリンクが消すものを指しているもの
-        $targets = ['engineers' => $e, 'cases' => $c, 'applications' => $a, 'interviews' => $iv, 'contracts' => $k, 'invoices' => $inv, 'admin/ses' => $s, 'admin/admins' => $u, 'mails' => $dm];
+        $targets = ['engineers' => $e, 'cases' => $c, 'applications' => $a, 'interviews' => $iv, 'eg/interviews' => $iv, 'contracts' => $k, 'invoices' => $inv, 'admin/ses' => $s, 'admin/admins' => $u, 'mails' => $dm];
         $notif = DB::table('app_notifications')->whereIn('user_id', $u)->pluck('id')->all();
         foreach (DB::table('app_notifications')->whereNotIn('user_id', $u)->whereNotNull('link')->get(['id', 'link']) as $n) {
-            if (preg_match('#^/(engineers|cases|applications|interviews|contracts|invoices|admin/ses|admin/admins|mails)/(\d+)(?:[/?\#]|$)#', $n->link, $m) && in_array((int) $m[2], $targets[$m[1]], true)) $notif[] = $n->id;
+            if (preg_match('#^/(engineers|cases|applications|interviews|eg/interviews|contracts|invoices|admin/ses|admin/admins|mails)/(\d+)(?:[/?\#]|$)#', $n->link, $m) && in_array((int) $m[2], $targets[$m[1]], true)) $notif[] = $n->id;
             // 案件のやり取りの知らせ（/cases/案件/threads/エンジニア）は、消すエンジニアのものも消す
             elseif (preg_match('#^/cases/\d+/threads/(\d+)(?:[/?\#]|$)#', $n->link, $m) && in_array((int) $m[1], $e, true)) $notif[] = $n->id;
         }
@@ -150,7 +156,7 @@ class SamplePurge
         }
 
         return ['del' => $del, 'counts' => $counts, 'total' => $total, 'guards' => $guards, 'sets' => ['users' => $u, 'ses' => $s, 'engineers' => $e, 'cases' => $c],
-            'regBy' => $regBy, 'postBy' => $postBy, 'partnerReset' => $partnerReset, 'moveUsers' => $keptUsers, 'moveEngs' => $keptEngs, 'files' => $files->pluck('path')->all(), 'caseSrc' => DB::table('cases')->whereIn('source_ses_id', $s)->whereNotIn('id', $c)->pluck('id')->all()];
+            'regBy' => $regBy, 'postBy' => $postBy, 'partnerReset' => $partnerReset, 'moveUsers' => $keptUsers, 'moveEngs' => $keptEngs, 'files' => $files->pluck('path')->all(), 'contractFiles' => $contractFiles->pluck('path')->all(), 'caseSrc' => DB::table('cases')->whereIn('source_ses_id', $s)->whereNotIn('id', $c)->pluck('id')->all()];
     }
 
     // 消す。守りに当たったら例外（何も消さない）。戻り値は [表ごとの件数, バックアップの場所]。消すものが無ければバックアップも作らない
@@ -197,6 +203,7 @@ class SamplePurge
 
         // 3. 書類の実物を消す（transaction が通ったあと）
         foreach ($p['files'] as $f) Storage::disk(EngineerDocs::DISK)->delete($f);
+        foreach ($p['contractFiles'] as $f) Storage::disk(ContractFiles::DISK)->delete($f);
         EgStaff::fillMissing(); // 担当者が空になった EG に、担当者を入れ直す
 
         // 4. 記録（件数だけ。名前は書かない）
