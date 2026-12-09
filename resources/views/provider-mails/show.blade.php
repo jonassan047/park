@@ -52,11 +52,17 @@ $mailState = ['saved' => '保存のみ（送信の設定が無い）', 'queued' 
 <p><b>{{ $pm->subject }}</b></p>
 <p>{!! nl2br(e($pm->body)) !!}</p>
 @if($pm->status === 'discarded' && $canEdit)<x-post :action="'/provider-mails/'.$pm->id.'/redraft'" label="作り直す（下書きに戻す）" cls="ghost small" />@endif
-@if($pm->status === 'sent')<p class="muted">送ったあとは直せません。続きは、メールソフトで返信してください（返信先に、送った担当者のアドレスも入っています）。</p>@endif
+@if($pm->status === 'sent')<p class="muted">送ったあとは直せません。先方の返事は、本文の下のリンクから PARK に届きます。</p>@endif
 @if($isAdmin)<p class="muted">管理者は読むだけです。</p>@endif
 </x-card>
 @endif
 
+@if($canEdit && $pm->status === 'sent' && $pm->reply === 'interested' && $pm->engineer_id)
+<x-card title="先方の返事・面談の調整">
+<p class="muted">面談の日程調整は「上位調整」の画面で進めます。先方から電話で返事が来たときの記録と、返事のリンク（3択）の送り直しも、そこでできます。</p>
+<x-post :action="'/provider-mails/'.$pm->id.'/upper'" label="上位調整を開く" cls="small" />
+</x-card>
+@endif
 @if($cm && $pm->status === 'sent')
 <x-card title="プロバイダーからの結果報告" id="result">
 @include('cases._result', ['m' => $cm, 'canEdit' => $canEdit, 'back' => 'pm', 'backId' => $pm->id])

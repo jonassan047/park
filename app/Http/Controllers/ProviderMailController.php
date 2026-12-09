@@ -9,6 +9,7 @@ use App\Services\CaseThread;
 use App\Services\Inbound;
 use App\Services\ProviderReply as PR;
 use App\Services\ReplyCheck;
+use App\Services\UpperFlow;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -106,6 +107,18 @@ class ProviderMailController extends Controller
         if ($why = ReplyCheck::gate($cm, (string) $pm->reply)) return $this->go($this->checkUrl($cm), $why, 'bad');
         $res = PR::send($r->user(), $pm->id, (bool) $r->input('force'));
         return $this->go("/provider-mails/$id", $res['msg'], $res['type']);
+    }
+
+    // v0.44.0 送った提案メールから上位調整を始める（応募の記録が無ければ作る）。先方の返事が電話で来たとき・リンクの無い前のメールのとき
+    public function upper(Request $r, int $id)
+    {
+        $pm = $this->edit($r, $id);
+        abort_unless($pm->status === 'sent' && $pm->reply === 'interested' && $pm->engineer_id, 404);
+        $case = DB::table('cases')->find($pm->case_id);
+        $e = DB::table('engineers')->find($pm->engineer_id);
+        abort_unless($case && $e, 404);
+        $app = UpperFlow::run(fn () => UpperFlow::ensureApplication($case, $e, (int) $r->user()->id));
+        return $this->go("/applications/{$app->id}/upper");
     }
 
     public function redraft(Request $r, int $id)

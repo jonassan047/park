@@ -262,6 +262,20 @@ class V0440FlowTest extends TestCase
         $this->as(self::SES2)->get("/contracts/{$k->id}/files/$fid")->assertForbidden();
     }
 
+    public function test_old_sent_proposal_can_start_upper_flow(): void
+    {
+        $this->propose('a1');
+        $pm = DB::table('provider_mails')->where('case_id', $this->w['cid'])->first();
+        DB::table('pv_links')->delete(); // before v0.44.0: no link in the mail
+        $this->as(self::SES1)->get("/provider-mails/{$pm->id}")->assertOk()->assertSee("/provider-mails/{$pm->id}/upper");
+        $res = $this->as(self::SES1)->post("/provider-mails/{$pm->id}/upper");
+        $app = $this->app1();
+        $res->assertRedirect("/applications/{$app->id}/upper");
+        $this->assertSame('submitted', $app->status);
+        $this->ok($this->as(self::SES1)->post("/applications/{$app->id}/upper/relink"));
+        $this->pv()->get('/p/'.$this->token('interview').'/interview')->assertOk()->assertSee('name="agenda"', false);
+    }
+
     // ---------- 2. 確認事項・見合わせ ----------
 
     private array $ng = [];

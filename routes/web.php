@@ -170,6 +170,7 @@ Route::middleware('role:admin,ses')->group(function () {
     Route::get('/provider-mails/{id}', [PMail::class, 'show']);
     Route::post('/provider-mails/{id}', [PMail::class, 'save']);
     Route::post('/provider-mails/{id}/send', [PMail::class, 'send'])->middleware('throttle:20,1');
+    Route::post('/provider-mails/{id}/upper', [PMail::class, 'upper']);
     Route::post('/provider-mails/{id}/redraft', [PMail::class, 'redraft']);
     Route::post('/provider-mails/{id}/discard', [PMail::class, 'discard']);
     Route::post('/inbound/{id}/provider-draft', [PMail::class, 'fromInbound']);
