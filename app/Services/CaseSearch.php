@@ -358,14 +358,17 @@ class CaseSearch
         $sent = DB::table('case_mails')->where('case_id', $c->id)->pluck('reply', 'engineer_id')->all();
         $mine = $u->role === 'ses' ? (int) $u->ses_id : null;
         $ownOnly = self::isPartnerSide($u, $c);
+        // v0.45.0 受注企業の検索は、ほかの企業の案内・応募で表示が変わらない（自社が送った案内だけを見る）
+        $sourceSes = CaseMail::canSend($u, $c) ? $mine : null;
+        $sentByMe = $mine === null ? [] : DB::table('case_mails')->where('case_id', $c->id)->where('ses_id', $mine)->pluck('reply', 'engineer_id')->all();
         $out = [];
-        foreach (Matcher::forCase($c->id, true) as $m) {
+        foreach (Matcher::forCase($c->id, true, $sourceSes) as $m) {
             $e = $m['engineer'];
             if ($e->status === 'unavailable') continue;
             $sid = (int) $e->ses_id;
             $own = $mine !== null && $sid === $mine;
             if ($ownOnly && !$own) continue;
-            $out[] = $m + ['own' => (bool) $own, 'kind' => $own ? 'proper' : 'partner', 'sent' => $sent[$e->id] ?? null];
+            $out[] = $m + ['own' => (bool) $own, 'kind' => $own ? 'proper' : 'partner', 'sent' => ($own || $mine === null ? $sent : $sentByMe)[$e->id] ?? null];
         }
         return $out;
     }

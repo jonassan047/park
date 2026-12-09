@@ -99,11 +99,14 @@ class V0120InboundMoreTest extends TestCase
         $cm = $this->send('ses1@park.example', $this->caseId, $this->eg2);
         $body = "林さんです。林檎が好きです。\nMAIL: TARO.HAYASHI@EXAMPLE.TEST\nTEL1: 09011112222\nTEL2: 090 1111 2222\nTEL3: +81 90-1111-2222\nTEL4: ０９０－１１１１－２２２２";
         $r = Inbound::ingest($this->eml('taro.hayashi@example.test', 'park+'.$this->tok($cm).'@example.test', 'Re: 案内', $body), 'file');
-        $res = $this->as('ses1@park.example')->get('/inbound/'.$r['id'])->assertOk();
-        $res->assertSee('林檎');
-        foreach (['林さん', 'TARO.HAYASHI', 'taro.hayashi', '09011112222', '090 1111 2222', '90-1111-2222', '０９０－１１１１－２２２２'] as $leak) $res->assertDontSee($leak);
-        // 一覧にも漏れない
+        // v0.45.0 他社のエンジニアの返信は、受注 SES の画面には出ない
+        $this->as('ses1@park.example')->get('/inbound/'.$r['id'])->assertNotFound();
         $this->get('/inbound')->assertOk()->assertDontSee('taro.hayashi')->assertDontSee('林 太郎');
+        // 伏せる仕組み（masked）は、他社の担当者の目で確かめる
+        $row = Inbound::visible(DB::table('users')->where('email', 'admin@park.example')->first(), $r['id']);
+        $text = Inbound::masked(DB::table('users')->where('email', 'ses1@park.example')->first(), $row)->body_text;
+        $this->assertStringContainsString('林檎', $text);
+        foreach (['林さん', 'TARO.HAYASHI', 'taro.hayashi', '09011112222', '090 1111 2222', '90-1111-2222', '０９０－１１１１－２２２２'] as $leak) $this->assertStringNotContainsString($leak, $text);
     }
 
     // L8：探した案件と違う案件の案内メールでの紐付けを断る（管理者の操作）

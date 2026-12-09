@@ -59,16 +59,16 @@ class V0384SentCountTest extends TestCase
         $this->assertTrue($r->counted);
         $this->assertSame([2, 2, 2, 0, 0], [$r->p, $r->g, $r->skip, $r->proposed, $r->upper]);
 
-        // B のエンジニアが応募になったら、B への依頼と重ねて数えない（G は 2 のまま）。案内した自社の人の応募も重ねない
+        // B のエンジニアが応募になっても、受注企業の数は変わらない（v0.45.0）。案内した自社の人の応募は重ねない
         $eb = $this->eg($b);
         DB::table('applications')->insert(['case_id' => $case, 'engineer_id' => $eb, 'ses_id' => $b, 'status' => 'applied', 'applied_at' => now()]);
         DB::table('applications')->insert(['case_id' => $case, 'engineer_id' => $e1, 'ses_id' => $a, 'status' => 'applied', 'applied_at' => now()]);
         $r = $this->row($a, $case);
-        $this->assertSame([2, 2, 2, 2], [$r->p, $r->g, $r->skip, $r->proposed]);
+        $this->assertSame([2, 2, 2, 1], [$r->p, $r->g, $r->skip, $r->proposed]);
 
-        // 依頼を受けた B から見ると、B のエンジニアが P、ほかが G
+        // 依頼を受けた B から見ると、数えるのは B のエンジニアだけ。G提は空
         $r = $this->row($b, $case);
-        $this->assertSame([1, 3], [$r->p, $r->g]);
+        $this->assertSame([1, '', 0, 1], [$r->p, $r->g, $r->skip, $r->proposed]);
     }
 
     public function test_two_staff_of_same_company_count_once(): void

@@ -147,6 +147,8 @@ class ProviderReply
         // パートナーの担当者が送った案内への返信は、下書きを作らない（プロバイダーとやり取りするのは受注 SES で、パートナーの会社は直せないため。v0.16.0）
         if ($cm && $cm->mode === CaseSearch::MODE_PARTNER) return null;
         $e = $m->engineer_id ? DB::table('engineers')->find($m->engineer_id) : null;
+        // v0.45.0 ほかの企業のエンジニアの返信（前に直接送った案内）は、下書きを作らない（送った企業に中身を見せない）
+        if ($e && CaseHandler::sesFor((int) $case->id, (int) $e->id) !== (int) $m->ses_id) return null;
         $reply = self::intentOf($cm);
         $text = self::compose($case, self::providerOf($case), self::sesName((int) $m->ses_id), $e, $reply, self::extract((string) $m->body_text, $e, $m));
         try {

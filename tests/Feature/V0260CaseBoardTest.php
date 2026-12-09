@@ -53,17 +53,23 @@ class V0260CaseBoardTest extends TestCase
         $lost = $this->case_($a, '出せずに終了', 'closed');
         $this->app_($lost, $a, 'withdrawn');
         $draft = $this->case_($b, '他社の下書き', 'draft');
+        $this->assertFalse($this->board($b)['rows']->keyBy('id')->has($won), '依頼が届く前の他社の案件は、行ごと出さない（v0.38.10）');
+        $this->ask_($won, $b);
 
         $rows = $this->board($a)['rows']->keyBy('id');
         $this->assertFalse($rows->has($draft));
         $this->assertSame(['', '', 'todo'], [$rows[$none]->p, $rows[$none]->result, $rows[$none]->search]);
+        // v0.45.0 他社の応募が成約でも、契約を登録するまでは G にならず、数にも入らない
         $r = $rows[$won];
-        $this->assertSame([1, 1, 1, 1, 1, 'G'], [$r->p, $r->g, $r->skip, $r->proposed, $r->upper, $r->result]);
+        $this->assertSame([1, 1, 1, 0, 0, ''], [$r->p, $r->g, $r->skip, $r->proposed, $r->upper, $r->result]);
         $r = $rows[$lost];
         $this->assertSame([1, 0, 1, 0, 'ー', '失'], [$r->p, $r->g, $r->skip, $r->proposed, $r->upper, $r->result]);
-        $this->assertFalse($this->board($b)['rows']->keyBy('id')->has($won), '依頼が届く前の他社の案件は、行ごと出さない（v0.38.10）');
-        $this->ask_($won, $b);
         $this->assertSame('P', $this->board($b)['rows']->keyBy('id')[$won]->result);
+
+        $eb = (int) DB::table('applications')->where('case_id', $won)->where('ses_id', $b)->value('engineer_id');
+        DB::table('contracts')->insert(['case_id' => $won, 'engineer_id' => $eb, 'ses_id' => $b, 'price' => 60, 'start_date' => '2027-01-01', 'created_at' => now()]);
+        $r = $this->board($a)['rows']->keyBy('id')[$won];
+        $this->assertSame(['ー', 'G', true], [$r->upper, $r->result, $r->ended]);
     }
 
     public function test_filter_and_pages(): void
@@ -72,7 +78,7 @@ class V0260CaseBoardTest extends TestCase
         $a = $this->ses('自社');
         $b = $this->ses('他社');
         for ($i = 0; $i < 11; $i++) $this->case_($a, "自社{$i}");
-        $this->app_($bc = $this->case_($b, '他社の終了'), $b, 'won');
+        $bc = $this->case_($b, '他社の終了', 'filled');
         $this->case_($b, '依頼が届いていない他社の案件'); // 自社には出ない（v0.38.10）
         $this->ask_($bc, $a);
         $this->case_($a, '受注なしで募集終了', 'closed'); // 失注が確定しているので終了

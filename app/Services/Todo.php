@@ -66,17 +66,17 @@ class Todo
         $out = [];
         $s = DB::table('ses_companies')->find($sesId);
         // 案内メールの返事
-        // 受注 SES は、パートナー経由（mode=partner）以外の分。パートナー側の分は、下の「自社から案内したエンジニア」（v0.17.0）
+        // 受注 SES は、パートナー経由（mode=partner）以外の分。パートナー側の分は、下の「自社から案内したエンジニア」（v0.17.0）。
+        // v0.45.0 自社のエンジニアの分だけ（ほかの企業のエンジニアの返事は出さない）。自社かは、エンジニアの今の会社で決める
         $mails = DB::table('case_mails as m')->join('cases as c', 'c.id', '=', 'm.case_id')->join('engineers as e', 'e.id', '=', 'm.engineer_id')
-            ->where('c.status', 'open')
+            ->where('c.status', 'open')->where('e.ses_id', $sesId)
             ->where('c.source_ses_id', $sesId)->where(fn ($b) => $b->whereNull('m.mode')->orWhere('m.mode', '!=', CaseSearch::MODE_PARTNER))
-            ->select('m.*', 'c.title', 'e.name', 'e.initials', 'e.ses_id as eg_ses_id')->get();
+            ->select('m.*', 'c.title', 'e.name')->get();
         $applied = DB::table('applications')->whereIn('case_id', $mails->pluck('case_id')->unique()->all())->get(['case_id', 'engineer_id'])
             ->map(fn ($a) => $a->case_id.'-'.$a->engineer_id)->all();
         foreach ($mails as $m) {
             if (in_array($m->case_id.'-'.$m->engineer_id, $applied)) continue;
-            // 自社のエンジニアかは、案内メールの記録の route ではなく、エンジニアの今の会社で決める
-            $who = (int) $m->eg_ses_id === $sesId ? $m->name : ($m->initials ?: 'グループの人');
+            $who = $m->name;
             if ($m->reply === 'interested') $out[] = self::item("{$who} さんが「応募したい」：{$m->title}", '履歴書・業務経歴書を添えて、応募メールを先方に送り、「応募する」を押す', "/cases/{$m->case_id}#mails");
             if ($m->reply === 'question') $out[] = self::item("{$who} さんから質問：{$m->title}", ($m->reply_note ?: '内容を確かめて').'。答えて、返事を記録する', "/cases/{$m->case_id}#mails");
         }

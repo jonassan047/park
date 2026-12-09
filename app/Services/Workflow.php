@@ -1061,7 +1061,6 @@ class Workflow
             N::toSes($a->ses_id, "{$a->eg_name} さん {$label}：{$a->title}".Ids::tag($a->code), $msgs[$status], "/applications/$appId", true, 'status');
         }
         if ($notify && $status === 'withdrawn') N::toAdmins("応募の取り下げ：{$a->title}".Ids::tag($a->code),"{$a->eg_name} さんが応募を取り下げました。$note", "/applications/$appId", false);
-        if ($notify && in_array($status, ['rejected', 'withdrawn'], true)) UpperFlow::tellSourceClosed($a, $actor, $label, implode('：', array_filter([$reason, $note])));
         N::audit($actor->id, 'app-status', self::selfMark($actor, $a->engineer_id)."{$a->eg_name} / {$a->title} → $label");
         self::refreshEngineerStatus($a->engineer_id);
     }

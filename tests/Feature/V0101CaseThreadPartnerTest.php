@@ -9,7 +9,8 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
-// v0.10.1 案件のやり取りの相手を「受注 SES」に変える（PLAN.md 8章 N1〜N16）。人・会社は見本データと、テストの中で作る架空のものだけ
+// 案件のやり取りの相手（PLAN.md 8章 N1〜N16）。v0.45.0 から、相手はいつもエンジニアの所属の会社（受注 SES には届かない）。
+// 人・会社は見本データと、テストの中で作る架空のものだけ
 // 会社：A＝SES2（あおぞらテック。受注 SES）、B＝SES1（みどり情報システム。EG F の所属）、C＝SES3（無関係）、E＝ほか会社（担当者なし）。管理者は読むだけ（v0.11.0）
 // EG：F＝B 所属（架空 花子。イニシャル K.H.）、G＝B 所属（案内していない別の人）、D＝E 所属
 // 案件：X＝受注 SES A（F・D・G に届いている。A→F の案内メールあり）、Y＝受注 SES なし、Z＝受注 SES B
@@ -193,28 +194,22 @@ class V0101CaseThreadPartnerTest extends TestCase
     }
 
     // ---------- N1〜N4：相手の決まり ----------
-    public function test_n1_partner_is_source_company(): void
+    public function test_n1_partner_is_own_company_even_with_source(): void
     {
         $this->fPostsX();
         $t = $this->thread($this->x, $this->f);
-        $this->assertSame([$this->a, $this->b], [(int) $t->partner_ses_id, (int) $t->ses_id]);
-        // 相手（A）の担当者2人に通知とメール
-        foreach ([self::SA, self::A2] as $e) {
+        $this->assertSame([$this->b, $this->b], [(int) $t->partner_ses_id, (int) $t->ses_id]);
+        // 所属（B）の担当者2人に通知とメール
+        foreach ([self::SB, self::B2] as $e) {
             $this->assertSame(1, $this->notes($e, 'エンジニアから案件の質問が届きました：架空の案件X%'), $e);
             $this->assertSame(1, $this->mails($e), $e);
+            $this->assertSame(0, $this->notes($e, '自社のエンジニアが案件のやり取りを始めました%'), $e);
         }
-        // 所属（B）には「始まりました」のお知らせ1件だけ。発言ごとの通知・メールは出ない
-        foreach ([self::SB, self::B2] as $e) {
-            $this->assertSame(1, $this->notes($e, '自社のエンジニアが案件のやり取りを始めました：架空の案件X%'), $e);
-            $this->assertSame(0, $this->notes($e, 'エンジニアから案件の質問が届きました%'), $e);
+        // 受注 SES（A）と無関係の会社（C）には何も届かない
+        foreach ([self::SA, self::A2, self::SC, self::C2] as $e) {
+            $this->assertSame(0, $this->anyThreadNotes($e), $e);
             $this->assertSame(0, $this->mails($e), $e);
         }
-        // 2回目の発言では、B への「始まりました」は増えない
-        $this->send(self::F_EMAIL, $this->x, $this->f, 'もう一つ質問です')->assertSessionHas('flash.type', 'ok');
-        $this->assertSame(1, $this->notes(self::SB, '自社のエンジニアが案件のやり取りを始めました%'));
-        $this->assertSame(0, $this->notes(self::SB, 'エンジニアから案件の質問が届きました%'));
-        // C には何も届かない
-        foreach ([self::SC, self::C2] as $e) $this->assertSame(0, $this->anyThreadNotes($e), $e);
         // 記録に本文・名前を残さない
         foreach (DB::table('audit_log')->where('action', 'case-thread')->get() as $row) {
             $this->assertStringNotContainsString('勤務地', $row->detail);
@@ -246,68 +241,57 @@ class V0101CaseThreadPartnerTest extends TestCase
         $this->assertSame(1, $this->notes(self::SB, 'エンジニアから案件の質問が届きました%'));
     }
 
-    // 直属はなくなった（v0.11.0）。ほかの会社の人が書くと、相手は受注 SES の会社。管理者には届かず、管理者は読むだけ
-    public function test_n4_other_company_engineer_partner_is_source_not_admin(): void
+    // ほかの会社の人が書くと、相手はその人の会社。担当者がいない会社なら管理者に届く。管理者は読むだけ
+    public function test_n4_other_company_engineer_partner_is_own_company(): void
     {
         $this->send('d-eg@example.test', $this->x, $this->d, '別会社からの質問')->assertSessionHas('flash.type', 'ok');
         $t = $this->thread($this->x, $this->d);
-        $this->assertSame($this->a, (int) $t->partner_ses_id);
-        $this->assertSame(0, $this->notes(self::ADMIN, 'エンジニアから案件の質問が届きました%'));
-        $this->assertSame(1, $this->notes(self::SA, 'エンジニアから案件の質問が届きました%'));
+        $this->assertSame((int) DB::table('engineers')->where('id', $this->d)->value('ses_id'), (int) $t->partner_ses_id);
+        $this->assertSame(1, $this->notes(self::ADMIN, 'エンジニアから案件の質問が届きました%'));
+        $this->assertSame(0, $this->notes(self::SA, 'エンジニアから案件の質問が届きました%'));
         // 管理者は読むだけ（書けない）
         $this->bad($this->send(self::ADMIN, $this->x, $this->d, '管理者の返事'), '読むだけ');
         $this->assertSame(1, DB::table('case_thread_posts')->where('thread_id', $t->id)->count());
     }
 
-    // ---------- N5：A が返事を書ける・既読は相手側だけ ----------
+    // ---------- N5：B が返事を書ける・既読は相手側だけ ----------
     public function test_n5_read_only_by_partner_and_reply_notifies_eg(): void
     {
         $this->fPostsX();
-        // 読んでも既読が変わらない人：B・B2・管理者・C（404）
-        foreach ([self::SB, self::B2, self::ADMIN] as $who) {
-            $this->as($who)->get("/cases/{$this->x}/threads/{$this->f}")->assertOk();
-            $this->assertSame(0, $this->readSide(), "$who が開いただけで既読になった");
-        }
-        $this->as(self::SC)->get("/cases/{$this->x}/threads/{$this->f}")->assertNotFound();
+        // 管理者が開いても既読は変わらない。受注 SES（A）と C は開けない（404）
+        $this->as(self::ADMIN)->get("/cases/{$this->x}/threads/{$this->f}")->assertOk();
+        foreach ([self::SA, self::A2, self::SC] as $who) $this->as($who)->get("/cases/{$this->x}/threads/{$this->f}")->assertNotFound();
         $this->assertSame(0, $this->readSide());
-        // A が開くと既読
-        $this->as(self::SA)->get("/cases/{$this->x}/threads/{$this->f}")->assertOk()->assertSee('SECRETQ')->assertSee('メッセージ（1〜2000 字）');
+        // B が開くと既読
+        $this->as(self::SB)->get("/cases/{$this->x}/threads/{$this->f}")->assertOk()->assertSee('SECRETQ')->assertSee('メッセージ（1〜2000 字）');
         $this->assertSame(1, $this->readSide());
-        // A が書く → F にお知らせとメール。F が開くまで read_by_eg は 0
-        $this->send(self::A2, $this->x, $this->f, '在宅です')->assertSessionHas('flash.type', 'ok');
+        // B が書く → F にお知らせとメール。F が開くまで read_by_eg は 0
+        $this->send(self::B2, $this->x, $this->f, '在宅です')->assertSessionHas('flash.type', 'ok');
         $this->assertSame(1, $this->notes(self::F_EMAIL, '担当者から案件の返事が届きました：架空の案件X%'));
         $this->assertSame(1, DB::table('mail_outbox')->where('to_email', self::F_EMAIL)->where('kind', 'case-thread')->count());
         $reply = DB::table('case_thread_posts')->where('from_side', 'ses')->first();
         $this->assertSame(0, (int) $reply->read_by_eg);
-        // B・管理者が開いても F の分は既読にならない
-        foreach ([self::SB, self::ADMIN] as $who) {
-            $this->as($who)->get("/cases/{$this->x}/threads/{$this->f}")->assertOk()->assertSee('在宅です');
-            $this->assertSame(0, (int) DB::table('case_thread_posts')->where('id', $reply->id)->value('read_by_eg'));
-        }
-        // F が案件の画面を開くと既読。相手の欄には A 社の担当者の氏名（会社名）が出る
-        $this->as(self::F_EMAIL)->get("/cases/{$this->x}")->assertOk()->assertSee('在宅です')->assertSee('（'.self::A_NAME.'）');
+        // 管理者が開いても F の分は既読にならない
+        $this->as(self::ADMIN)->get("/cases/{$this->x}/threads/{$this->f}")->assertOk()->assertSee('在宅です');
+        $this->assertSame(0, (int) DB::table('case_thread_posts')->where('id', $reply->id)->value('read_by_eg'));
+        // F が案件の画面を開くと既読。相手の欄には B 社の担当者の氏名（会社名）が出る
+        $this->as(self::F_EMAIL)->get("/cases/{$this->x}")->assertOk()->assertSee('在宅です')->assertSee('（'.self::B_NAME.'）');
         $this->assertSame(1, (int) DB::table('case_thread_posts')->where('id', $reply->id)->value('read_by_eg'));
-        // 「始まりました」のお知らせは増えていない
-        $this->assertSame(1, $this->notes(self::SB, '自社のエンジニアが案件のやり取りを始めました%'));
     }
 
-    // ---------- N6：B は読むだけ ----------
-    public function test_n6_affiliation_company_is_read_only(): void
+    // ---------- N6：受注 SES（A）には見えない ----------
+    public function test_n6_source_company_sees_nothing(): void
     {
         $this->fPostsX();
-        foreach ([self::SB, self::B2] as $who) {
-            $page = $this->as($who)->get("/cases/{$this->x}/threads/{$this->f}")->assertOk()->assertSee('SECRETQ')->assertSee('貴社は読むだけです')->getContent();
-            $this->assertStringNotContainsString('メッセージ（1〜2000 字）', $page, '読むだけの会社に入力欄が出ている');
-            $before = [$this->posts(), $this->threads()];
-            $this->bad($this->post("/cases/{$this->x}/threads/{$this->f}", ['body' => 'B社が書く']), '読むだけ');
-            $this->assertSame($before, [$this->posts(), $this->threads()]);
-            $this->assertSame(0, $this->readSide());
-            // 一覧には「読むだけ」。自分の未読として数えない。今やることにも出ない
-            $this->get('/threads')->assertOk()->assertSee('読むだけ（相手：'.self::A_NAME.'）')->assertSee(self::F_NAME);
+        foreach ([self::SA, self::A2] as $who) {
+            $this->as($who)->get("/cases/{$this->x}/threads/{$this->f}")->assertNotFound();
+            $this->post("/cases/{$this->x}/threads/{$this->f}", ['body' => 'A社が書く'])->assertNotFound();
+            $this->get('/threads')->assertOk()->assertDontSee('SECRETQ')->assertDontSee('架空の案件X');
+            $this->get("/cases/{$this->x}")->assertOk()->assertDontSee('SECRETQ')->assertDontSee(self::MASKED);
             $this->get('/ses')->assertOk()->assertDontSee('さんから案件の質問');
+            $this->get('/notifications')->assertOk()->assertDontSee('案件の質問');
         }
-        // 案件の画面の「エンジニアとのやり取り」にも読むだけと出る
-        $this->as(self::SB)->get("/cases/{$this->x}")->assertOk()->assertSee('読むだけ（相手：'.self::A_NAME.'）');
+        $this->assertSame([1, 0], [$this->posts(), $this->readSide()]);
     }
 
     // ---------- N7：C は見えない ----------
@@ -339,73 +323,49 @@ class V0101CaseThreadPartnerTest extends TestCase
         $this->assertSame(2, $this->posts());
     }
 
-    // ---------- N8：A が書き始められる範囲（他社 EG を URL で探れない） ----------
-    public function test_n8_partner_can_start_only_with_mailed_engineer(): void
+    // ---------- N8：書き始められるのは所属の会社だけ（受注 SES は他社 EG を URL で探れない） ----------
+    public function test_n8_only_own_company_can_start(): void
     {
-        // 案内していない B の EG（G。case_offers だけ）は 404（GET・POST）
+        // A：案内の記録がある F も、無い G・D も 404（GET・POST）
         foreach ([self::SA, self::A2] as $who) {
-            $this->as($who)->get("/cases/{$this->x}/threads/{$this->g}")->assertNotFound();
-            $this->post("/cases/{$this->x}/threads/{$this->g}", ['body' => '探る'])->assertNotFound();
+            foreach ([$this->f, $this->g, $this->d, 999999] as $eid) {
+                $this->as($who)->get("/cases/{$this->x}/threads/{$eid}")->assertNotFound();
+                $this->post("/cases/{$this->x}/threads/{$eid}", ['body' => '探る'])->assertNotFound();
+            }
         }
-        // ほかの会社の D（case_offers だけ）も 404
-        $this->as(self::SA)->get("/cases/{$this->x}/threads/{$this->d}")->assertNotFound();
-        $this->post("/cases/{$this->x}/threads/{$this->d}", ['body' => '探る'])->assertNotFound();
-        // 存在しない EG も 404（あるかどうかを分けない）
-        $this->get("/cases/{$this->x}/threads/999999")->assertNotFound();
         $this->assertSame([0, 0], [$this->threads(), $this->posts()]);
-        // 案件の画面：案内した F には［やり取り］があり、G・D には出ない
-        $page = $this->get("/cases/{$this->x}")->assertOk()->getContent();
-        $this->assertStringContainsString('/cases/'.$this->x.'/threads/'.$this->f.'"', $page);
-        $this->assertStringNotContainsString('/threads/'.$this->g.'"', $page);
-        $this->assertStringNotContainsString('/threads/'.$this->d.'"', $page);
-        // 案内した F には、A が先に書き始められる。F に通知。1本の相手は A
-        $this->assertSame(0, DB::table('case_threads')->count());
-        $this->get("/cases/{$this->x}/threads/{$this->f}")->assertOk()->assertSee('メッセージ（1〜2000 字）');
-        $this->send(self::SA, $this->x, $this->f, 'この案件いかがですか')->assertSessionHas('flash.type', 'ok');
+        $page = $this->as(self::SA)->get("/cases/{$this->x}")->assertOk()->getContent();
+        $this->assertStringNotContainsString('/threads/'.$this->f.'"', $page);
+        // B は、案内の記録がある自社の F に先に書き始められる。F に通知。1本の相手は B
+        $this->as(self::SB)->get("/cases/{$this->x}/threads/{$this->f}")->assertOk()->assertSee('メッセージ（1〜2000 字）');
+        $this->send(self::SB, $this->x, $this->f, 'この案件いかがですか')->assertSessionHas('flash.type', 'ok');
         $t = $this->thread($this->x, $this->f);
-        $this->assertSame([$this->a, $this->b], [(int) $t->partner_ses_id, (int) $t->ses_id]);
+        $this->assertSame([$this->b, $this->b], [(int) $t->partner_ses_id, (int) $t->ses_id]);
         $this->assertSame(1, $this->notes(self::F_EMAIL, '担当者から案件の返事が届きました%'));
-        // 受注 SES ではない会社（C）は、案内の記録があっても書き始められない
-        $this->mkCaseMail($this->y, $this->f); // 案件Y（受注 SES なし）に案内の記録
-        $this->as(self::SA)->get("/cases/{$this->y}/threads/{$this->f}")->assertNotFound();
+        // 無関係の会社（C）は書けない
         $this->as(self::SC)->post("/cases/{$this->x}/threads/{$this->g}", ['body' => '探る'])->assertNotFound();
         $this->assertSame(1, $this->threads());
     }
 
-    // ---------- N9：A には本名・EG-・詳細リンクを出さない ----------
-    public function test_n9_partner_pages_do_not_leak(): void
+    // ---------- N9：A には本名・EG-・イニシャルを出さない ----------
+    public function test_n9_source_pages_do_not_leak(): void
     {
         $this->fPostsX('本名を出さない確認 SECRETQ');
-        $this->send(self::F_EMAIL, $this->x, $this->f, '二通目です');
-        $forbidden = [self::F_NAME, $this->fCode, self::F_EMAIL, url('/engineers/'.$this->f).'"'];
+        $forbidden = [self::F_NAME, $this->fCode, self::F_EMAIL, self::MASKED, 'SECRETQ'];
         foreach ([self::SA, self::A2] as $who) {
             $this->as($who);
-            DB::table('case_thread_posts')->where('from_side', 'eg')->update(['read_by_side' => 0]); // 担当者ごとに、未読の状態から見る
             $pages = [
-                '/threads' => $this->get('/threads')->assertOk()->assertSee(self::MASKED)->getContent(),
-                'todo' => $this->todoText($who), // 開いて既読にする前に見る
-                '/cases/x' => $this->get("/cases/{$this->x}")->assertOk()->assertSee(self::MASKED)->getContent(),
-                '/cases/x/threads/f' => $this->get("/cases/{$this->x}/threads/{$this->f}")->assertOk()->assertSee(self::MASKED)->assertSee('本名を出さない確認 SECRETQ')->assertSee('二通目です')->getContent(),
+                '/threads' => $this->get('/threads')->assertOk()->getContent(),
+                'todo' => $this->todoText($who),
+                '/cases/x' => $this->get("/cases/{$this->x}")->assertOk()->getContent(),
                 '/notifications' => $this->get('/notifications')->assertOk()->getContent(),
             ];
             foreach ($pages as $url => $html) {
                 foreach ($forbidden as $bad) $this->assertStringNotContainsString($bad, $html, "$who の $url に「{$bad}」が出ている");
             }
-            // 通知の中身（A 社あて）とメール本文
-            foreach (DB::table('app_notifications')->where('user_id', $this->uid($who))->get() as $n) {
-                foreach ([self::F_NAME, $this->fCode, self::F_EMAIL] as $bad) {
-                    $this->assertStringNotContainsString($bad, $n->title.$n->body.$n->link, "$who の通知に「{$bad}」");
-                }
-            }
-            foreach (DB::table('mail_outbox')->where('to_email', $who)->get() as $m) {
-                foreach ([self::F_NAME, $this->fCode, self::F_EMAIL] as $bad) {
-                    $this->assertStringNotContainsString($bad, $m->subject.$m->body, "$who あてのメールに「{$bad}」");
-                }
-            }
-            $this->assertStringContainsString(self::MASKED, DB::table('app_notifications')->where('user_id', $this->uid($who))->where('title', 'like', 'エンジニアから案件の質問%')->value('body'));
+            $this->assertSame(0, $this->anyThreadNotes($who));
+            $this->assertSame(0, $this->mails($who));
         }
-        // 保存してある表示名は本名でも、A 社の画面には出ない（上で確認済み）。念のため保存の形を確かめる
-        $this->assertSame(self::F_NAME, DB::table('case_thread_posts')->where('from_side', 'eg')->value('from_label'));
     }
 
     // ---------- N10：B・管理者・本人には氏名 ----------
@@ -418,31 +378,31 @@ class V0101CaseThreadPartnerTest extends TestCase
             $this->get("/cases/{$this->x}/threads/{$this->f}")->assertOk()->assertSee(self::F_NAME)->assertSee($this->fCode);
             $this->get("/cases/{$this->x}")->assertOk()->assertSee(self::F_NAME);
         }
-        // 管理者の一覧に「相手」の列と A の会社名
-        $this->as(self::ADMIN)->get('/threads')->assertOk()->assertSee('相手')->assertSee(self::A_NAME);
-        // EG 本人：相手の説明と読める会社
+        // 管理者の一覧に「相手」の列と所属の会社名
+        $this->as(self::ADMIN)->get('/threads')->assertOk()->assertSee('相手')->assertSee(self::B_NAME);
+        // EG 本人：相手の説明
         $this->as(self::F_EMAIL)->get("/cases/{$this->x}")->assertOk()->assertSee('担当者とのやり取り')->assertSee('SECRETQ');
-        // まだ書いていない案件の0件の文：相手は受注 SES で、所属も読める
+        // まだ書いていない案件の0件の文：受注 SES が別の会社でも、相手は所属の会社
         $this->get("/cases/{$this->z}")->assertOk()->assertSee('相手：'.self::B_NAME.'の担当者');
         $this->mkCase($this->a, 'open', '架空の案件W');
         $w = (int) DB::table('cases')->where('title', '架空の案件W')->value('id');
         $this->offer($w, $this->f);
-        $this->get("/cases/$w")->assertOk()->assertSee('相手：'.self::A_NAME.'の担当者')->assertSee('（'.self::B_NAME.'も読めます）');
+        $this->get("/cases/$w")->assertOk()->assertSee('相手：'.self::B_NAME.'の担当者')->assertDontSee('も読めます）');
     }
 
     // ---------- N11・N12：今やること ----------
     public function test_n11_n12_todo(): void
     {
         $this->fPostsX();
-        // N11：B の今やることには出ない
-        foreach ([self::SB, self::B2] as $who) $this->assertStringNotContainsString('さんから案件の質問', $this->todoText($who));
-        // N12：A には出る。開いて既読にすると消える
-        $this->assertStringContainsString(self::MASKED.' さんから案件の質問：架空の案件X', $this->todoText(self::SA));
-        $this->assertStringContainsString('さんから案件の質問', $this->todoText(self::A2));
-        $this->as(self::A2);
+        // N11：A（受注 SES）の今やることには出ない
+        foreach ([self::SA, self::A2] as $who) $this->assertStringNotContainsString('さんから案件の質問', $this->todoText($who));
+        // N12：B には出る。開いて既読にすると消える
+        $this->assertStringContainsString(self::F_NAME.' さんから案件の質問：架空の案件X', $this->todoText(self::SB));
+        $this->assertStringContainsString('さんから案件の質問', $this->todoText(self::B2));
+        $this->as(self::B2);
         $this->get('/threads')->assertOk()->assertSee('未読');
         $this->get("/cases/{$this->x}/threads/{$this->f}")->assertOk();
-        $this->assertStringNotContainsString('さんから案件の質問', $this->todoText(self::A2));
+        $this->assertStringNotContainsString('さんから案件の質問', $this->todoText(self::B2));
         // 管理者の今やることには、会社の1本は出ない
         $this->assertStringNotContainsString('さんから案件の質問', $this->todoText(self::ADMIN));
     }
@@ -452,10 +412,10 @@ class V0101CaseThreadPartnerTest extends TestCase
     {
         $this->fPostsX();
         $before = [$this->posts(), $this->threads()];
-        $mailsA = $this->mails(self::SA);
+        $mailsB = $this->mails(self::SB);
         $this->bad($this->send(self::ADMIN, $this->x, $this->f, '管理者から補足'), '読むだけ');
         $this->assertSame($before, [$this->posts(), $this->threads()]);
-        $this->assertSame($mailsA, $this->mails(self::SA));
+        $this->assertSame($mailsB, $this->mails(self::SB));
         $this->assertSame(0, DB::table('case_thread_posts')->where('from_side', 'admin')->count());
         $this->as(self::ADMIN)->get("/cases/{$this->x}/threads/{$this->f}")->assertOk()->assertSee('SECRETQ');
         $this->assertSame(0, $this->readSide());
@@ -465,19 +425,12 @@ class V0101CaseThreadPartnerTest extends TestCase
         $this->assertSame(0, DB::table('case_thread_posts')->where('from_side', 'admin')->count());
     }
 
-    // ---------- N14：受注 SES が停止中 ----------
-    public function test_n14_suspended_source_company_blocks_post(): void
+    // ---------- N14：受注 SES が停止中でも、所属の会社とのやり取りは続けられる ----------
+    public function test_n14_suspended_source_company_does_not_block(): void
     {
         DB::table('ses_companies')->where('id', $this->a)->update(['status' => 'suspended']);
-        $this->bad($this->send(self::F_EMAIL, $this->x, $this->f, '停止中の相手に書く'), '受注 SES が参加中ではない');
-        $this->assertSame([0, 0], [$this->threads(), $this->posts()]);
-        // 受注 SES なしの案件は、これまでどおり書ける
-        $this->send(self::F_EMAIL, $this->y, $this->f, '案件Yの質問')->assertSessionHas('flash.type', 'ok');
-        // 既にあった1本は、停止後も EG・B・管理者が読める
-        DB::table('ses_companies')->where('id', $this->a)->update(['status' => 'active']);
         $this->fPostsX();
-        DB::table('ses_companies')->where('id', $this->a)->update(['status' => 'suspended']);
-        $this->bad($this->send(self::F_EMAIL, $this->x, $this->f, '停止後の追記'), '受注 SES が参加中ではない');
+        $this->send(self::SB, $this->x, $this->f, '所属の返事')->assertSessionHas('flash.type', 'ok');
         foreach ([self::SB, self::ADMIN, self::F_EMAIL] as $who) {
             $this->as($who)->get($who === self::F_EMAIL ? "/cases/{$this->x}" : "/cases/{$this->x}/threads/{$this->f}")->assertOk()->assertSee('SECRETQ');
         }
@@ -511,21 +464,19 @@ class V0101CaseThreadPartnerTest extends TestCase
         // B は今までどおり書ける（相手は B のまま）。A には B の返事も見えない
         $this->send(self::SB, $this->x, $this->f, 'Bの返事 BREPLY')->assertSessionHas('flash.type', 'ok');
         $this->as(self::SA)->get('/threads')->assertOk()->assertDontSee('BREPLY');
-        // park:status：受注 SES と相手が違う旧の1本が 1 件
+        // park:status：相手が所属の会社ではない1本を数える。ここは B のままなので 0、A を相手に書き換えると 1
         Artisan::call('park:status', ['--json' => true]);
-        $d = json_decode(Artisan::output(), true);
-        $key = collect(array_keys($d))->first(fn ($k) => str_contains((string) $k, 'v0.10.1 より前'));
-        $found = $key !== null ? $d[$key] : $this->findStatus($d);
-        $this->assertSame(1, $found);
-        // 新しい形の1本（partner=A）は数えない
-        $this->fPostsX();
+        $this->assertSame(0, $this->findStatus(json_decode(Artisan::output(), true)));
+        DB::table('case_threads')->where('id', $tid)->update(['partner_ses_id' => $this->a]);
+        Artisan::call('park:status', ['--json' => true]);
+        $this->assertSame(1, $this->findStatus(json_decode(Artisan::output(), true)));
     }
 
     private function findStatus(array $d): mixed
     {
         foreach ($d as $k => $v) {
             if (is_array($v)) { $r = $this->findStatus($v); if ($r !== null) return $r; }
-            elseif (str_contains((string) $k, 'v0.10.1 より前')) return $v;
+            elseif (str_contains((string) $k, '所属の企業ではない1本')) return $v;
         }
         return null;
     }
@@ -578,8 +529,8 @@ class V0101CaseThreadPartnerTest extends TestCase
         $this->fPostsX();
         $this->as(self::ADMIN)->post("/engineers/{$this->f}/affiliation", ['ses_id' => $this->c])->assertRedirect();
         $this->assertSame($this->c, (int) DB::table('engineers')->where('id', $this->f)->value('ses_id'));
-        // 受注 SES A は、前の1本を今までどおり読める。前の所属 B も読める（書けない）
-        $this->as(self::SA)->get("/cases/{$this->x}/threads/{$this->f}")->assertOk()->assertSee('SECRETQ');
+        // 受注 SES A は読めない。前の所属 B は前の1本を読める（書けない）
+        $this->as(self::SA)->get("/cases/{$this->x}/threads/{$this->f}")->assertNotFound();
         $this->as(self::SB)->get("/cases/{$this->x}/threads/{$this->f}")->assertOk()->assertSee('SECRETQ');
         $this->bad($this->send(self::SB, $this->x, $this->f, '移籍後に書く'));
         // 新しい所属 C には、前の1本は見えない
@@ -588,17 +539,16 @@ class V0101CaseThreadPartnerTest extends TestCase
             if ($r->status() === 200) $r->assertDontSee('SECRETQ'); else $r->assertNotFound();
             $this->get('/threads')->assertOk()->assertDontSee('SECRETQ');
         }
-        // F が新しく書くと、新しい所属 C の1本ができ、相手は A のまま。A には前の1本と新しい1本の両方が見え、新しい1本には書ける
+        // F が新しく書くと、新しい所属 C の1本ができ、相手は C。C は書ける。A には見えない
         $this->send(self::F_EMAIL, $this->x, $this->f, '移籍後の質問 NEWQ')->assertSessionHas('flash.type', 'ok');
         $this->assertSame(2, DB::table('case_threads')->where('case_id', $this->x)->where('engineer_id', $this->f)->count());
         $new = DB::table('case_threads')->where('ses_id', $this->c)->first();
-        $this->assertSame($this->a, (int) $new->partner_ses_id);
-        $this->as(self::SA)->get("/cases/{$this->x}/threads/{$this->f}")->assertOk()->assertSee('SECRETQ')->assertSee('NEWQ');
-        $this->send(self::SA, $this->x, $this->f, '新しい返事')->assertSessionHas('flash.type', 'ok');
-        // 前の所属 B には、新しい1本が見えない。新しい所属 C は新しい1本を読むだけ
+        $this->assertSame($this->c, (int) $new->partner_ses_id);
+        $this->as(self::SA)->get("/cases/{$this->x}/threads/{$this->f}")->assertNotFound();
+        $this->as(self::SC)->get("/cases/{$this->x}/threads/{$this->f}")->assertOk()->assertSee('NEWQ')->assertDontSee('SECRETQ');
+        $this->send(self::SC, $this->x, $this->f, '新しい返事')->assertSessionHas('flash.type', 'ok');
+        // 前の所属 B には、新しい1本が見えない
         $this->as(self::SB)->get("/cases/{$this->x}/threads/{$this->f}")->assertOk()->assertDontSee('NEWQ');
-        $r = $this->as(self::SC)->get("/cases/{$this->x}/threads/{$this->f}")->assertOk()->assertSee('NEWQ')->assertDontSee('SECRETQ');
-        $this->bad($this->send(self::SC, $this->x, $this->f, 'C社が書く'), '読むだけ');
     }
 
     // ---------- 追加：EG 本人以外・兼任 ----------
@@ -611,8 +561,8 @@ class V0101CaseThreadPartnerTest extends TestCase
         $this->get("/cases/{$this->x}")->assertOk()->assertDontSee('SECRETQ');
         // EG は一覧を使えない
         $this->get('/threads')->assertForbidden();
-        // 兼任：A の担当者が、B 所属の EG F を兼ねる場合、担当者の立場では F のやり取りに書けない
-        $uid = W::createUser('dual@example.test', '兼任 太郎', 'ses', 'park1234', ['ses_id' => $this->a, 'engineer_id' => $this->f]);
+        // 兼任：B の担当者が EG F を兼ねる場合、担当者の立場では F のやり取りに書けない
+        $uid = W::createUser('dual@example.test', '兼任 太郎', 'ses', 'park1234', ['ses_id' => $this->b, 'engineer_id' => $this->f]);
         $this->completeProfile($uid);
         $this->bad($this->as('dual@example.test', 'ses')->post("/cases/{$this->x}/threads/{$this->f}", ['body' => '自分に返事']), 'ご自身のやり取り');
         $this->assertSame(1, $this->posts());
@@ -626,8 +576,8 @@ class V0101CaseThreadPartnerTest extends TestCase
         $this->send(self::F_EMAIL, $this->x, $this->f, '同じ文')->assertSessionHas('flash.type', 'ok');
         $this->assertSame(1, $this->posts());
         $this->assertSame($n, DB::table('app_notifications')->count());
-        $this->bad($this->send(self::SA, $this->x, $this->f, ''), '1〜2000');
-        $this->bad($this->send(self::SA, $this->x, $this->f, str_repeat('あ', 2001)), '1〜2000');
+        $this->bad($this->send(self::SB, $this->x, $this->f, ''), '1〜2000');
+        $this->bad($this->send(self::SB, $this->x, $this->f, str_repeat('あ', 2001)), '1〜2000');
         $this->assertSame(1, $this->posts());
     }
 
@@ -636,18 +586,18 @@ class V0101CaseThreadPartnerTest extends TestCase
     {
         $this->fPostsX();
         DB::table('cases')->where('id', $this->x)->update(['status' => 'closed']);
-        $this->bad($this->send(self::SA, $this->x, $this->f, '終了後'), '募集を終えた');
+        $this->bad($this->send(self::SB, $this->x, $this->f, '終了後'), '募集を終えた');
         $this->bad($this->send(self::F_EMAIL, $this->x, $this->f, '終了後'), '募集を終えた');
-        $this->as(self::SA)->get("/cases/{$this->x}/threads/{$this->f}")->assertOk()->assertSee('SECRETQ');
+        $this->as(self::SB)->get("/cases/{$this->x}/threads/{$this->f}")->assertOk()->assertSee('SECRETQ');
         $this->assertSame(1, $this->posts());
     }
 
-    // ---------- 追加：案件が届いていない EG には書き始められない（A でも） ----------
+    // ---------- 追加：案件が届いていない EG には書き始められない ----------
     public function test_extra_no_offer_no_post_even_if_mailed_record_missing_offer(): void
     {
         // case_mails はあるが case_offers が無い EG（異常データ）には、書けない
         DB::table('case_offers')->where('case_id', $this->x)->where('engineer_id', $this->f)->delete();
-        $r = $this->send(self::SA, $this->x, $this->f, '届いていない');
+        $r = $this->send(self::SB, $this->x, $this->f, '届いていない');
         $this->bad($r, '届いていない');
         $this->assertSame([0, 0], [$this->threads(), $this->posts()]);
     }
@@ -655,6 +605,6 @@ class V0101CaseThreadPartnerTest extends TestCase
     // ---------- 版 ----------
     public function test_version(): void
     {
-        $this->assertSame('v0.44.1', config('park.version'));
+        $this->assertSame('v0.45.0', config('park.version'));
     }
 }

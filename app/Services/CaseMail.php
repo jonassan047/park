@@ -54,9 +54,11 @@ class CaseMail
     // 候補：own＝自社のエンジニア（名前が見える。SES から直接送る）、group＝グループのほかの SES の人（名前は伏せる。PARK から送る）
     public static function candidates($u, object $c, string $scope): array
     {
-        $list = Matcher::forCase($c->id, true);
         $sesId = $u->role === 'ses' ? (int) $u->ses_id : null;
+        // v0.45.0 ほかの企業のエンジニアは、その企業の案内・応募・これまでの返事で表示が変わらないようにする
+        $list = Matcher::forCase($c->id, true, self::canSend($u, $c) ? $sesId : null);
         $sent = DB::table('case_mails')->where('case_id', $c->id)->pluck('reply', 'engineer_id')->all();
+        $sentByMe = $sesId === null ? [] : DB::table('case_mails')->where('case_id', $c->id)->where('ses_id', $sesId)->pluck('reply', 'engineer_id')->all();
         $out = [];
         foreach ($list as $m) {
             $e = $m['engineer'];
@@ -64,7 +66,7 @@ class CaseMail
             if ($scope === 'own' && !$own) continue;
             if ($scope === 'group' && $own) continue;
             if ($e->status === 'unavailable') continue;
-            $out[] = $m + ['own' => $own, 'sent' => $sent[$e->id] ?? null, 'past' => self::pastReplies($e->id)];
+            $out[] = $m + ['own' => $own, 'sent' => ($own ? $sent : $sentByMe)[$e->id] ?? null, 'past' => $own ? self::pastReplies($e->id) : null];
         }
         return $out;
     }

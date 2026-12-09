@@ -202,13 +202,13 @@ class V0100CaseThreadTest extends TestCase
         $other = $this->mkCase(null, 'open', '届いていない案件');
         $this->get("/cases/$other")->assertForbidden();
         $this->get("/cases/$other/threads/{$this->eg1}")->assertNotFound();
-        // 受注 SES が他社の案件では、相手は受注 SES の担当者。所属の会社も読める
+        // 受注 SES が他社の案件でも、相手は所属の会社の担当者（v0.45.0）
         $src = $this->mkCase($this->sesId(self::SES2), 'open', '受注 SES ありの案件');
         $this->offer($src, $this->eg1);
-        $this->get("/cases/$src")->assertOk()->assertSee('相手：'.self::B.'の担当者')->assertSee('（'.self::A.'も読めます）');
+        $this->get("/cases/$src")->assertOk()->assertSee('相手：'.self::A.'の担当者')->assertDontSee('も読めます）');
     }
 
-    // T6：EG が書くと、相手（受注 SES がなければ所属の会社）の担当者全員に届く。記録に本文が残らない。受注 SES が他社なら、そちらに届き、所属には「始まりました」の知らせ1件だけ
+    // T6：EG が書くと、所属の会社の担当者全員に届く。記録に本文が残らない。受注 SES が他社でも、受注 SES には届かない
     public function test_t6_eg_post_reaches_partner(): void
     {
         $this->mkStaff($this->sesId(self::SES1), self::A2, '担当 次郎');
@@ -235,19 +235,16 @@ class V0100CaseThreadTest extends TestCase
         $this->mkStaff($this->sesId(self::SES2), 'staff-b2@example.test', '受注 SES 担当');
         $src = $this->mkCase($this->sesId(self::SES2), 'open', '架空の案件T6B');
         $this->offer($src, $this->eg1);
-        $mailsA = DB::table('mail_outbox')->where('to_email', self::SES1)->where('kind', 'case-thread')->count();
-        $this->send(self::EG1, $src, $this->eg1, '受注 SES への質問')->assertSessionHas('flash.type', 'ok');
+        $this->send(self::EG1, $src, $this->eg1, '他社の案件の質問')->assertSessionHas('flash.type', 'ok');
         $t2 = DB::table('case_threads')->where('case_id', $src)->first();
-        $this->assertSame([$this->sesId(self::SES1), $this->sesId(self::SES2)], [(int) $t2->ses_id, (int) $t2->partner_ses_id]);
-        foreach ([self::SES2, 'staff-b2@example.test'] as $e) {
-            $this->assertSame(1, $this->notes($e, 'エンジニアから案件の質問が届きました：架空の案件T6B%'), $e);
-            $this->assertSame(1, DB::table('mail_outbox')->where('to_email', $e)->where('kind', 'case-thread')->count());
-        }
+        $this->assertSame([$this->sesId(self::SES1), $this->sesId(self::SES1)], [(int) $t2->ses_id, (int) $t2->partner_ses_id]);
         foreach ([self::SES1, self::A2] as $e) {
-            $this->assertSame(1, $this->notes($e, '自社のエンジニアが案件のやり取りを始めました：架空の案件T6B%'), $e);
-            $this->assertSame(0, $this->notes($e, 'エンジニアから案件の質問が届きました：架空の案件T6B%'), $e);
+            $this->assertSame(1, $this->notes($e, 'エンジニアから案件の質問が届きました：架空の案件T6B%'), $e);
         }
-        $this->assertSame($mailsA, DB::table('mail_outbox')->where('to_email', self::SES1)->where('kind', 'case-thread')->count(), '所属の会社には、始まりの知らせにメールを付けない');
+        foreach ([self::SES2, 'staff-b2@example.test'] as $e) {
+            $this->assertSame(0, $this->notes($e, 'エンジニアから案件の質問が届きました%'), $e);
+            $this->assertSame(0, DB::table('mail_outbox')->where('to_email', $e)->where('kind', 'case-thread')->count());
+        }
     }
 
     // T7：担当者が返事 → EG にお知らせ。EG が開くと既読
@@ -519,7 +516,7 @@ class V0100CaseThreadTest extends TestCase
     // T24：版
     public function test_t24_version(): void
     {
-        $this->assertSame('v0.44.1', config('park.version'));
+        $this->assertSame('v0.45.0', config('park.version'));
     }
 
     // T25：「質問がある」の画面に案内とリンク

@@ -59,12 +59,20 @@ class V0340SesEngineerNoticeTest extends TestCase
             DB::table('applications')->insert(['case_id' => $cid, 'engineer_id' => $this->mkEng($ses, $name, $ini), 'ses_id' => $this->sesId($ses), 'status' => 'applied', 'applied_at' => now_str()]);
         }
 
+        $this->ask($cid);
         $h = $this->page(self::SES1, '/ses');
         $this->assertSame(1, preg_match('#<tr data-case="'.$cid.'"[^>]*>.*?</tr>#s', $h, $m));
         preg_match_all('#<td class="(num[^"]*)">([^<]*)</td>#', $m[0], $c);
-        // v0.38.6：P提1・G提1・提案2 だけ数字と緑。見送・上位はまだなので空欄（2026-12-05 TEZZO）
+        // v0.38.6：P提1・G提1・提案1 だけ数字と緑。見送・上位はまだなので空欄（2026-12-05 TEZZO）。v0.45.0 提案は自社の分だけ
         $this->assertSame(['num on', 'num on', 'num', 'num on', 'num'], $c[1]);
-        $this->assertSame(['1', '1', '', '2', ''], $c[2]);
+        $this->assertSame(['1', '1', '', '1', ''], $c[2]);
+    }
+
+    // SES2 の担当者への紹介の依頼（G提は、依頼を送った企業の数。v0.45.0）
+    private function ask(int $cid): void
+    {
+        DB::table('case_search_staff')->insert(['search_id' => 0, 'case_id' => $cid, 'ses_id' => $this->sesId(self::SES1), 'created_by' => 1,
+            'partner_ses_id' => $this->sesId(self::SES2), 'staff_user_id' => User::where('email', self::SES2)->value('id'), 'sent_at' => now_str(), 'created_at' => now_str()]);
     }
 
     // v0.38.6 案内を送っただけの案件（CA-000008 と同じ形）：P提・G提だけ。見送・提案・上位は空欄で緑なし
@@ -75,6 +83,7 @@ class V0340SesEngineerNoticeTest extends TestCase
             DB::table('case_mails')->insert(['case_id' => $cid, 'engineer_id' => $this->mkEng($ses, $name, $ini), 'ses_id' => $this->sesId(self::SES1), 'route' => 'own', 'mode' => 'search',
                 'subject' => 's', 'body' => 'b', 'sent_at' => now_str()]);
         }
+        $this->ask($cid);
         $h = $this->page(self::SES1, '/ses');
         $this->assertSame(1, preg_match('#<tr data-case="'.$cid.'"[^>]*>.*?</tr>#s', $h, $m));
         preg_match_all('#<td class="(num[^"]*)">([^<]*)</td>#', $m[0], $c);

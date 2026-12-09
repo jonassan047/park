@@ -178,7 +178,7 @@ class CaseController extends Controller
                 // 管理者が送った他社の人は、受注 SES には名前・書類を出さない（グループの人と同じ扱い）
                 if ($u->role === 'ses' && (int) $m->eg_ses_id !== (int) $u->ses_id) {
                     $m->route = 'group';
-                    // 受注 SES の自社が、案内した他社のエンジニアに、やり取りで質問を受ける・書き始められる（v0.10.1）
+                    // やり取りの相手は所属の会社なので、他社の行には出ない（v0.45.0。判定は CaseThread::canStart）
                     $m->canThread = CaseThread::canStart($u, $c, (object) ['id' => $m->engineer_id, 'ses_id' => $m->eg_ses_id], true); // 行がある＝案内メールの記録がある
                 } elseif ($u->role === 'ses') {
                     // 自社の行も同じ判定（応募・やり取りの行き先が、ここだけになるため）
@@ -186,7 +186,10 @@ class CaseController extends Controller
                 }
                 return $m;
             });
-            $data['mailApps'] = DB::table('applications')->where('case_id', $id)->pluck('id', 'engineer_id')->all();
+            // 応募へのリンクは自社の応募だけ（v0.45.0。ほかの企業のエンジニアの応募は、受注 SES に出さない）
+            $mailAppsQ = DB::table('applications')->where('case_id', $id);
+            if ($u->role === 'ses') $mailAppsQ->where('ses_id', $u->ses_id);
+            $data['mailApps'] = $mailAppsQ->pluck('id', 'engineer_id')->all();
             // プロバイダーへの返信（下書き・送ったもの。v0.13.0）。ここに出る人（持ち込み元の担当者・管理者）は全員が見てよい
             $data['providerMails'] = DB::table('provider_mails as p')->leftJoin('engineers as e', 'e.id', '=', 'p.engineer_id')->where('p.case_id', $id)
                 ->select('p.*', 'e.name as eg_name', 'e.initials as eg_initials', 'e.ses_id as eg_ses_id')->orderByDesc('p.id')->get()
@@ -196,26 +199,20 @@ class CaseController extends Controller
                 });
             // 案内メールの行ごとの、いま開く下書き（なければ送ったもの）
             $data['pmByCm'] = $data['providerMails']->whereNotNull('case_mail_id')->where('status', '!=', 'discarded')->sortBy(fn ($p) => $p->status === 'draft' ? 0 : 1)->groupBy('case_mail_id')->map(fn ($g) => $g->first());
-            // 案内メールへの返信メールの件数（受注 SES の担当者だけ。v0.12.0）
+            // 案内メールへの返信メールの件数（受注 SES の担当者だけ。v0.12.0）。開いて見える分だけ数える（v0.45.0）
             if ($data['canMail']) {
-                $data['inboundN'] = DB::table('inbound_mails')->where('case_id', $id)->where('status', 'linked')->selectRaw('engineer_id, count(*) as n')->groupBy('engineer_id')->pluck('n', 'engineer_id')->all();
+                $data['inboundN'] = \App\Services\Inbound::query($u)->where('i.case_id', $id)->get()->whereNotNull('engineer_id')->countBy('engineer_id')->all();
             }
             // 追加の宛先（PARK に登録していない人へ送ったもの。v0.15.0）：新しい順。返信の件数は紐付け済みだけ数える
             $data['extras'] = DB::table('case_search_extras')->where('case_id', $id)->whereNotNull('sent_at')->orderByDesc('sent_at')->orderByDesc('id')->get();
             $data['extraN'] = DB::table('inbound_mails')->where('case_id', $id)->where('status', 'linked')->whereNotNull('search_extra_id')
                 ->selectRaw('search_extra_id, count(*) as n')->groupBy('search_extra_id')->pluck('n', 'search_extra_id')->all();
-            // 担当者への依頼（他社の担当者に紹介をお願いしたもの。v0.16.0）：受注 SES の担当者は自社が送ったもの、管理者はすべて（読むだけ）。返信の本文は出さない
+            // 担当者への依頼（他社の担当者に紹介をお願いしたもの。v0.16.0）：受注 SES の担当者は自社が送ったもの、管理者はすべて（読むだけ）。
+            // v0.45.0 出すのは企業・担当者・送った日・状態だけ（相手の企業が進めた中身は数えない）
             $sq = DB::table('case_search_staff as t')->join('ses_companies as p', 'p.id', '=', 't.partner_ses_id')->join('users as su', 'su.id', '=', 't.staff_user_id')
                 ->where('t.case_id', $id)->whereNotNull('t.sent_at')->select('t.*', 'p.name as partner_name', 'p.code as partner_code', 'su.name as staff_name', 'su.staff_code', 'su.email as staff_email')->orderByDesc('t.sent_at')->orderByDesc('t.id');
             if ($u->role === 'ses') $sq->where('t.ses_id', (int) $u->ses_id);
-            $data['staffReq'] = $sq->get()->map(function ($t) use ($id) {
-                // その会社が案内した人数（案内メールの記録だけ数える。中身は見せない）。提案の依頼・成約の数（v0.17.0）
-                $partner = DB::table('case_mails')->where('case_id', $id)->where('mode', CaseSearch::MODE_PARTNER)->where('ses_id', $t->partner_ses_id);
-                $t->introduced = (clone $partner)->count();
-                $t->handoffN = (clone $partner)->whereNotNull('handoff_at')->count();
-                $t->wonN = (clone $partner)->where('outcome', 'won')->count();
-                return $t;
-            });
+            $data['staffReq'] = $sq->get();
             // パートナーから提案を頼まれた人（受注 SES の担当者だけ。管理者は案内済メールの partner の行で読む）：イニシャルと、結果の欄だけ。返信の本文・氏名は出さない
             if ($data['canMail']) $data['handoffs'] = PartnerTrack::handoffRows($c);
         }
@@ -317,7 +314,7 @@ class CaseController extends Controller
         return $this->go("/cases/$id", "{$n}名に配信しました（メールと通知）。");
     }
 
-    // 受注 SES ではない SES が、自社のエンジニアを推薦する（受注 SES／管理者に、名前を伏せて知らせる）
+    // 受注 SES ではない SES が、自社のエンジニアを推薦する（受注 SES には企業名だけ、管理者には名前を伏せて知らせる）
     public function recommend(Request $r, int $id)
     {
         $u = $r->user();
@@ -333,7 +330,10 @@ class CaseController extends Controller
         $s = Matcher::score($c, $e);
         $text = "{$ses} から、案件「{$c->title}」にエンジニアの推薦がありました。\n".($e->initials ?: '—')."（{$s['score']}点）。合う点：".(implode('、', array_slice($s['reasons'], 0, 4)) ?: '—')
             ."\n案内するときは、案件の「エンジニアに案内する」の「グループのほかの人」から選んでください。";
-        if ($c->source_ses_id) N::toSes($c->source_ses_id, "エンジニアの推薦がありました：{$c->title}".Ids::tag($c->code), $text, "/cases/$id", true, 'recommend');
+        // v0.45.0 受注 SES には、エンジニアのイニシャル・点数・合う点を知らせない（紹介の依頼を受けた企業が直接進める）
+        $who = id_title(DB::table('ses_companies')->where('id', $u->ses_id)->value('code'), $ses);
+        $forSource = "{$who} が、この案件に自社のエンジニアを出したいとのことです。紹介の依頼を送ると、{$who} が直接進めます。";
+        if ($c->source_ses_id) N::toSes($c->source_ses_id, "エンジニアの推薦がありました：{$c->title}".Ids::tag($c->code), $forSource, "/cases/$id", true, 'recommend');
         // 管理者は案内できないので、知らせは案件の画面へ（受注 SES が無い古い案件のときだけ、メールも送る）
         N::toAdmins("エンジニアの推薦がありました：{$c->title}".Ids::tag($c->code), $text, "/cases/$id", !$c->source_ses_id, 'recommend');
         N::audit($u->id, 'recommend', $key);

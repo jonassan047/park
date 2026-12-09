@@ -63,9 +63,13 @@ class InboundController extends Controller
         $data['canResult'] = $row->status === 'linked' && $data['c'] && \App\Services\CaseMail::canSend($u, $data['c']);
         $data['providerName'] = $isProv ? ($row->provider_name ?: null) : null;
         if ($u->role === 'admin' && $row->status === 'linked') {
-            // 見える会社（案件の今の受注 SES）と、知らせた会社（案内メールを送った会社）。違うことがある
-            $data['sourceName'] = $row->case_source ? DB::table('ses_companies')->where('id', $row->case_source)->value('name') : null;
-            $data['notifyName'] = $row->ses_id && (int) $row->ses_id !== (int) $row->case_source ? $row->ses_name : null;
+            // 見える会社：エンジニアの返信はエンジニアの担当企業（v0.45.0）、それ以外は案件の今の受注 SES。
+            // 知らせた会社（案内メールを送った会社）が違うことがあるのは、それ以外の返信だけ
+            $isEg = $row->engineer_id && !in_array($row->sender_kind ?? 'eg', ['provider', 'extra'], true);
+            $viewId = $isEg ? \App\Services\CaseHandler::inboundSes($row) : $row->case_source;
+            $data['sourceName'] = $viewId ? DB::table('ses_companies')->where('id', $viewId)->value('name') : null;
+            $data['viewLabel'] = (int) $viewId === (int) $row->case_source ? '受注 SES' : 'エンジニアの企業';
+            $data['notifyName'] = !$isEg && $row->ses_id && (int) $row->ses_id !== (int) $row->case_source ? $row->ses_name : null;
         }
         if ($u->role === 'admin' && $row->status === 'unlinked') $data['search'] = $this->search($r);
         return view('inbound.show', $data);
@@ -80,13 +84,14 @@ class InboundController extends Controller
         $case = $code && Ids::kindOf($code) === 'C' ? DB::table('cases')->where('code', $code)->first() : null;
         if (!$case) return ['code' => $raw, 'case' => null, 'mails' => collect(), 'pick' => null];
         $mails = DB::table('case_mails as m')->join('engineers as e', 'e.id', '=', 'm.engineer_id')->leftJoin('ses_companies as s', 's.id', '=', 'e.ses_id')
-            ->where('m.case_id', $case->id)->select('m.id', 'm.sent_at', 'm.ses_id', 'e.name as eg_name', 'e.code as eg_code', 's.name as eg_ses_name')->orderByDesc('m.id')->get();
+            ->where('m.case_id', $case->id)->select('m.id', 'm.sent_at', 'm.ses_id', 'm.engineer_id', 'e.name as eg_name', 'e.code as eg_code', 's.name as eg_ses_name')->orderByDesc('m.id')->get();
         $pick = ($pid = (int) $r->query('pick')) ? $mails->firstWhere('id', $pid) : null;
-        $sourceName = $case->source_ses_id ? DB::table('ses_companies')->where('id', $case->source_ses_id)->value('name') : null;
-        // 知らせが届く会社は、選んだ案内メールを送った会社（見える会社と違うことがある）
-        $notifyId = $pick ? ($pick->ses_id ?: $case->source_ses_id) : null;
-        $notifyName = $notifyId && (int) $notifyId !== (int) $case->source_ses_id ? DB::table('ses_companies')->where('id', $notifyId)->value('name') : null;
-        return ['code' => $raw, 'case' => $case, 'mails' => $mails, 'pick' => $pick, 'sourceName' => $sourceName, 'notifyName' => $notifyName];
+        // 紐付けると見える会社は、選んだ案内メールのエンジニアの担当企業（v0.45.0）
+        $viewId = $pick ? \App\Services\CaseHandler::inboundSes((object) ['ses_id' => $pick->ses_id ?: $case->source_ses_id, 'engineer_id' => $pick->engineer_id,
+            'sender_kind' => 'eg', 'case_mail_id' => $pick->id, 'case_id' => $case->id]) : null;
+        $sourceName = $viewId ? DB::table('ses_companies')->where('id', $viewId)->value('name') : null;
+        $viewLabel = (int) $viewId === (int) $case->source_ses_id ? '受注 SES' : 'エンジニアの企業';
+        return ['code' => $raw, 'case' => $case, 'mails' => $mails, 'pick' => $pick, 'sourceName' => $sourceName, 'viewLabel' => $viewLabel];
     }
 
     // 元のメール（.eml）のダウンロード（管理者だけ）

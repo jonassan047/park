@@ -331,9 +331,9 @@ class V0110AdminStaffDualTest extends TestCase
         $this->post("/case-mails/$mid/submitted")->assertForbidden();
         $this->assertSame('interested', DB::table('case_mails')->find($mid)->reply);
         $this->assertSame(0, DB::table('applications')->where('case_id', $cid)->where('engineer_id', $eb)->count());
-        // 今やること：他社の人は氏名ではなくイニシャル
+        // 今やること：他社の人の返事は出さない（v0.45.0）
         $todo = $this->todoText(auth()->user()->email);
-        $this->assertStringContainsString('T.T さんが「応募したい」', $todo);
+        $this->assertStringNotContainsString('T.T', $todo);
         $this->assertStringNotContainsString('他社 太郎', $todo);
         // 自社の人は、今までどおり記録できる
         $ea = $this->mkEng($a, '自社 太郎', 'J.T');

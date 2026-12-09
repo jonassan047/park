@@ -154,15 +154,16 @@ class V0130ProviderReplyTest extends TestCase
         $this->assertTrue(collect(Todo::ses($this->sesId(self::SES1)))->contains(fn ($t) => str_contains($t['text'], 'プロバイダーへの返信の下書き')));
     }
 
-    public function test_other_company_eg_draft_hides_company_name_and_eg_name(): void
+    // v0.45.0 他社のエンジニアの返信（前に直接送った案内）からは、下書きを作らない。取り出す文では、氏名と企業名を消す
+    public function test_other_company_eg_reply_makes_no_draft(): void
     {
         $e = DB::table('engineers')->find($this->eg2);
         [, $iid] = $this->reply($this->eg2, "{$e->name} です。参画したいです。");
-        $d = $this->draft($iid);
-        $this->assertNotNull($d);
-        $this->assertStringContainsString('■エンジニア：CD', $d->body);
-        $this->assertStringNotContainsString($e->name, $d->body);
-        $this->assertStringNotContainsString((string) DB::table('ses_companies')->where('id', $e->ses_id)->value('name'), $d->body);
+        $this->assertNull($this->draft($iid));
+        $company = (string) DB::table('ses_companies')->where('id', $e->ses_id)->value('name');
+        $text = ProviderReply::extract("{$e->name} です。{$company} から参画したいです。", $e);
+        $this->assertStringNotContainsString($e->name, $text);
+        $this->assertStringNotContainsString($company, $text);
     }
 
     public function test_no_draft_for_bounce_or_unlinked(): void
@@ -388,10 +389,10 @@ class V0130ProviderReplyTest extends TestCase
         return (string) DB::table('ses_companies')->where('id', DB::table('engineers')->where('id', $eid)->value('ses_id'))->value('name');
     }
 
-    // H1：EG の署名にある所属の会社名を、下書きから消す（他社の EG も、持ち込み元が自社の EG も）。送る前の検査にも「会社名」
+    // H1：EG の署名にある所属の会社名を、下書きから消す。送る前の検査にも「会社名」
     public function test_company_name_in_eg_signature_is_removed_and_checked(): void
     {
-        foreach ([$this->eg2, $this->eg1] as $eid) {
+        foreach ([$this->eg1] as $eid) {
             $company = $this->companyOf($eid);
             [, $iid] = $this->reply($eid, "参画したいです。\n{$company} 営業部\nよろしくお願いします。");
             $d = $this->draft($iid);

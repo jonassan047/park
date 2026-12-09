@@ -604,7 +604,7 @@ class V0160PartnerComposeTest extends TestCase
 
     public function test_version(): void
     {
-        $this->assertSame('v0.44.1', config('park.version'));
-        $this->get('/login')->assertOk()->assertSee('v0.44.1');
+        $this->assertSame('v0.45.0', config('park.version'));
+        $this->get('/login')->assertOk()->assertSee('v0.45.0');
     }
 }

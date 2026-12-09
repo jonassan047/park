@@ -140,15 +140,18 @@ class Matcher
         return ['score' => (int) round($score), 'reasons' => $reasons, 'missing' => $missing, 'noCheck' => $noCheck];
     }
 
-    // 案件に合うエンジニアを点数順に（稼働中・休止・応募済みは除く）
-    public static function forCase(int $caseId, bool $includeBusy = false): array
+    // 案件に合うエンジニアを点数順に（稼働中・休止・応募済みは除く）。
+    // $appliedSes：受注企業の検索。外すのはその企業の応募（と自社のエンジニアの応募）だけ（v0.45.0。ほかの企業の動きで一覧が変わらないように）
+    public static function forCase(int $caseId, bool $includeBusy = false, ?int $appliedSes = null): array
     {
         $c = DB::table('cases')->find($caseId);
         if (!$c) return [];
         // 仮登録・停止中・退会済は常に除く（条件は Registration::usableEngineers に1か所）
         $q = Registration::usableEngineers(DB::table('engineers as e')->join('ses_companies as s', 's.id', '=', 'e.ses_id')->where('s.status', 'active'), 'e')->select('e.*', 's.name as ses_name');
         if (!$includeBusy) $q->whereIn('e.status', ['available', 'proposing']);
-        $applied = DB::table('applications')->where('case_id', $caseId)->pluck('engineer_id')->all();
+        $applied = DB::table('applications')->where('case_id', $caseId)
+            ->when($appliedSes !== null, fn ($a) => $a->where(fn ($w) => $w->where('ses_id', $appliedSes)->orWhereIn('engineer_id', DB::table('engineers')->where('ses_id', $appliedSes)->select('id'))))
+            ->pluck('engineer_id')->all();
         $offered = DB::table('case_offers')->where('case_id', $caseId)->pluck('status', 'engineer_id')->all();
         $out = [];
         $engs = $q->get()->filter(fn ($e) => !in_array($e->id, $applied))->values();

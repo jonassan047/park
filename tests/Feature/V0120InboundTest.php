@@ -365,20 +365,20 @@ class V0120InboundTest extends TestCase
         }
     }
 
-    // T-18：他社の EG の返信 → お知らせ＋メール。メールに本文・氏名が無い
+    // T-18：他社の EG の返信（前に直接送った案内） → EG の企業にお知らせ＋メール（本文は無し）。送った企業には届かない（v0.45.0）
     public function test_t18_other_company_eg_reply_mails_without_body(): void
     {
         $this->mkStaff($this->sesId(self::SES1), self::A2, '担当 次郎');
         $cm = $this->sendMail(self::SES1, $this->caseId, $this->eg2);
-        $name = DB::table('engineers')->where('id', $this->eg2)->value('name');
         $this->ingest($this->eml($this->egMail($this->eg2), 'park+'.$this->tokenOf($cm)->token.'@example.test', 'Re', 'ひみつの返信本文です。'));
         foreach ([self::SES1, self::A2] as $e) {
-            $this->assertSame(1, $this->notes($e, '%さんから案内メールへの返信%'), $e);
-            $this->assertSame(1, $this->inboundMails($e), $e);
-            $mail = DB::table('mail_outbox')->where('to_email', $e)->where('kind', 'inbound')->first();
-            $this->assertStringNotContainsString('ひみつの返信本文', $mail->body.$mail->subject);
-            $this->assertStringNotContainsString($name, $mail->body.$mail->subject);
+            $this->assertSame(0, $this->notes($e, '%さんから案内メールへの返信%'), $e);
+            $this->assertSame(0, $this->inboundMails($e), $e);
         }
+        $this->assertSame(1, $this->notes(self::SES2, '%さんから案内メールへの返信%'));
+        $this->assertSame(1, $this->inboundMails(self::SES2));
+        $mail = DB::table('mail_outbox')->where('to_email', self::SES2)->where('kind', 'inbound')->first();
+        $this->assertStringNotContainsString('ひみつの返信本文', $mail->body.$mail->subject);
     }
 
     // T-19：担当者（SES でない）が一覧・詳細を読める。開くと既読になり、今やることから消える
@@ -395,23 +395,24 @@ class V0120InboundTest extends TestCase
         $this->assertStringNotContainsString('返信メール', collect(Todo::ses($sid))->pluck('text')->implode('|'));
     }
 
-    // T-20：他社の EG の返信は、氏名・メールを伏せる
-    public function test_t20_other_company_eg_is_masked(): void
+    // T-20：他社の EG の返信は、受注 SES には見えない。EG の所属の企業は、伏せずに読める（v0.45.0）
+    public function test_t20_other_company_eg_reply_is_hidden_from_source(): void
     {
         $cm = $this->sendMail(self::SES1, $this->caseId, $this->eg2);
         $e = DB::table('engineers')->find($this->eg2);
         $mail = $this->egMail($this->eg2);
         $r = $this->ingest($this->eml($mail, 'park+'.$this->tokenOf($cm)->token.'@example.test', "Re: {$e->name} です", "{$e->name} です。連絡先は {$mail} です。"));
-        $res = $this->as(self::SES1)->get('/inbound/'.$r['id'])->assertOk();
-        $res->assertDontSee($e->name)->assertDontSee($mail)->assertSee('（伏せています）')->assertSee('あおぞらテック');
-        $this->get('/inbound')->assertOk()->assertDontSee($e->name);
+        $this->as(self::SES1)->get('/inbound/'.$r['id'])->assertNotFound();
+        $this->get('/inbound')->assertOk()->assertDontSee($e->name)->assertDontSee('架空の案件V0120');
+        $this->as(self::SES2)->get('/inbound/'.$r['id'])->assertOk()->assertSee($e->name)->assertDontSee('（伏せています）');
+        $this->get('/inbound')->assertOk()->assertSee('架空の案件V0120');
     }
 
-    // T-21：EG の所属の会社の担当者でも、受注 SES でなければ 404
+    // T-21：無関係の企業の担当者は 404
     public function test_t21_other_company_staff_gets_404(): void
     {
-        $cm = $this->sendMail(self::SES1, $this->caseId, $this->eg2);
-        $r = $this->ingest($this->eml($this->egMail($this->eg2), 'park+'.$this->tokenOf($cm)->token.'@example.test', 'Re', '返信です。'));
+        $cm = $this->sendMail(self::SES1, $this->caseId, $this->eg1);
+        $r = $this->ingest($this->eml($this->egMail($this->eg1), 'park+'.$this->tokenOf($cm)->token.'@example.test', 'Re', '返信です。'));
         $this->as(self::SES2)->get('/inbound/'.$r['id'])->assertNotFound();
         $this->get('/inbound')->assertOk()->assertDontSee('架空の案件V0120');
     }

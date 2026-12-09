@@ -6,7 +6,7 @@
 <x-card :title="$row['name']">
 <x-slot:actions><a class="btn ghost small" href="{{ url('/searches/'.$s->id) }}">一覧に戻る</a></x-slot:actions>
 <p>案件：<x-code :v="$c->code" />　<a href="{{ url('/cases/'.$c->id) }}">{{ $c->title }}</a></p>
-<p class="muted">稼働状況：{{ work_badge($e) }}・{{ $row['score'] }}点@if($row['own'] || $u->role === 'admin')　<x-code :v="$e->code" />　<a href="{{ url('/engineers/'.$e->id) }}">エンジニアの画面を開く</a>@endif</p>
+{{-- v0.45.0 ほかの企業のエンジニアの稼働状況（提案中・稼働中）は出さない --}}<p class="muted">@if($row['own'] || $u->role === 'admin')稼働状況：{{ work_badge($e) }}・@endif{{ $row['score'] }}点@if($row['own'] || $u->role === 'admin')　<x-code :v="$e->code" />　<a href="{{ url('/engineers/'.$e->id) }}">エンジニアの画面を開く</a>@endif</p>
 @if($row['sent'] !== null)<p class="note">この案件の案内は送信済みです。</p>@endif
 @foreach(['req' => '必須', 'pref' => '尚可'] as $side => $label)
 <h3>{{ $label }}　{{ $side === 'req' ? $j['h'].'/'.$j['n'] : $j['k'].'/'.$j['m'] }}</h3>

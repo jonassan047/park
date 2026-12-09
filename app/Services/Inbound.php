@@ -298,7 +298,7 @@ class Inbound
 
     // ---------- 知らせ ----------
 
-    // 紐付いた返信を、受注 SES の担当者全員に知らせる（同じ記録に 2 回は出さない）。未紐付けは管理者に（メールなし）
+    // 紐付いた返信を、見る企業（CaseHandler::inboundSes）の担当者全員に知らせる（同じ記録に 2 回は出さない）。未紐付けは管理者に（メールなし）
     public static function notify(int $id): void
     {
         $m = DB::table('inbound_mails')->find($id);
@@ -310,30 +310,33 @@ class Inbound
             }
             return;
         }
-        if ($m->status !== 'linked' || !$m->ses_id || !$claim()) return;
+        // v0.45.0 エンジニアからの返信は、エンジニアの企業へ（受注企業が前に直接送った他社の人の分も）
+        $to = $m->status === 'linked' ? CaseHandler::inboundSes($m) : null;
+        if (!$to || !$claim()) return;
 
         $case = DB::table('cases')->find($m->case_id);
+        $cm = $m->case_mail_id ? DB::table('case_mails')->find($m->case_mail_id) : null;
         $tail = '：'.($case->title ?? '案件').Ids::tag($case->code ?? null);
         $e = $m->engineer_id ? DB::table('engineers')->find($m->engineer_id) : null;
         // 下書きができていれば、お知らせの最後に一文足す（返信の中身は入れない）
-        $draftNote = DB::table('provider_mails')->where('inbound_mail_id', $id)->where('status', 'draft')->exists() ? "\n\nプロバイダーへの返信の下書きを作りました。確かめて送ってください。" : '';
+        $draftNote = DB::table('provider_mails')->where('inbound_mail_id', $id)->where('ses_id', $to)->where('status', 'draft')->exists() ?"\n\nプロバイダーへの返信の下書きを作りました。確かめて送ってください。" : '';
         if (($m->sender_kind ?? 'eg') === 'provider') {
             // プロバイダーの返事：返信先に担当者のアドレスもあるので、お知らせだけ（メールなし）
             $who = $e ? ($e->initials ?: 'エンジニア') : 'エンジニア';
-            N::toSes((int) $m->ses_id, "プロバイダーから返信：".($case->title ?? '案件').Ids::tag($case->code ?? null)."（{$who}）", mb_substr(trim(PvLinks::hide((string) $m->body_text)), 0, self::PREVIEW_LEN), "/inbound/$id", false, self::KIND);
-        } elseif (self::fromStaff((string) $m->from_email, (int) $m->ses_id)) {
+            N::toSes($to, "プロバイダーから返信：".($case->title ?? '案件').Ids::tag($case->code ?? null)."（{$who}）", mb_substr(trim(PvLinks::hide((string) $m->body_text)), 0, self::PREVIEW_LEN), "/inbound/$id", false, self::KIND);
+        } elseif (self::fromStaff((string) $m->from_email, $to)) {
             // 差出人がその会社の担当者（担当者が エンジニアへの案内に「全員に返信」して、返信先が残った）：エンジニアからの返信ではないので、題を変える
-            N::toSes((int) $m->ses_id, '担当者から案内メールへの返信'.$tail, mb_substr(trim(PvLinks::hide((string) $m->body_text)), 0, self::PREVIEW_LEN), "/inbound/$id", false, self::KIND);
+            N::toSes($to, '担当者から案内メールへの返信'.$tail, mb_substr(trim(PvLinks::hide((string) $m->body_text)), 0, self::PREVIEW_LEN), "/inbound/$id", false, self::KIND);
         } elseif (($m->sender_kind ?? 'eg') === 'extra') {
             // 追加の宛先（PARK に登録していない人）の返事：返信先に担当者のアドレスもあるので、お知らせだけ（メールなし）
-            N::toSes((int) $m->ses_id, '追加の宛先から案内メールへの返信'.$tail, mb_substr(trim((string) $m->body_text), 0, self::PREVIEW_LEN), "/inbound/$id", false, self::KIND);
-        } elseif ($e && (int) $e->ses_id === (int) $m->ses_id) {
+            N::toSes($to, '追加の宛先から案内メールへの返信'.$tail, mb_substr(trim((string) $m->body_text), 0, self::PREVIEW_LEN), "/inbound/$id", false, self::KIND);
+        } elseif ($e && (int) $e->ses_id === $to && ($cm->route ?? null) !== 'group') {
             // 自社のエンジニア：本人のメールが担当者に直接届いているので、お知らせだけ
-            N::toSes((int) $m->ses_id, "{$e->name} さんから案内メールへの返信".$tail, mb_substr(trim((string) $m->body_text), 0, self::PREVIEW_LEN).$draftNote, "/inbound/$id", false, self::KIND);
+            N::toSes($to, "{$e->name} さんから案内メールへの返信".$tail, mb_substr(trim((string) $m->body_text), 0, self::PREVIEW_LEN).$draftNote, "/inbound/$id", false, self::KIND);
         } else {
-            // 他社のエンジニア：お知らせとメール。メールに返信の中身は入れない
-            $who = $e ? CaseThread::egName((object) ['role' => 'ses', 'ses_id' => (int) $m->ses_id], $e) : 'エンジニア';
-            N::toSes((int) $m->ses_id, "{$who} さんから案内メールへの返信".$tail, '返信の内容は PARK の画面で見てください。'.$draftNote, "/inbound/$id", true, self::KIND);
+            // 返信が担当者のメールには届いていない（ほかの企業が前に直接送った案内など）：お知らせとメール。メールに返信の中身は入れない
+            $who = $e ? CaseThread::egName((object) ['role' => 'ses', 'ses_id' => $to], $e) : 'エンジニア';
+            N::toSes($to, "{$who} さんから案内メールへの返信".$tail, '返信の内容は PARK の画面で見てください。'.$draftNote, "/inbound/$id", true, self::KIND);
         }
     }
 
@@ -346,7 +349,7 @@ class Inbound
 
     // ---------- 見える範囲 ----------
 
-    // 一覧・詳細の元の問い合わせ。管理者はすべて、SES・担当者は「紐付け済みで、案件の今の受注 SES が自社」のものだけ。エンジニアは何も見えない
+    // 一覧・詳細の元の問い合わせ。管理者はすべて、SES・担当者は紐付け済みで自社が見るものだけ（下の条件）。エンジニアは何も見えない
     public static function query($u)
     {
         $q = DB::table('inbound_mails as i')->leftJoin('cases as c', 'c.id', '=', 'i.case_id')->leftJoin('engineers as e', 'e.id', '=', 'i.engineer_id')
@@ -356,13 +359,13 @@ class Inbound
             ->select('i.*', 'c.title as case_title', 'c.code as case_code', 'c.source_ses_id as case_source', 'e.name as eg_name', 'e.initials as eg_initials', 'e.code as eg_code',
                 'e.ses_id as eg_ses_id', 'es.name as eg_ses_name', 's.name as ses_name', 'pv.name as provider_name', 'x.name as extra_name', 'x.email as extra_email');
         if ($u && $u->role === 'ses') {
-            // 受注 SES が見るのは、案件の今の受注 SES が自社の行。ただし、パートナーの担当者が自社のエンジニアに送った案内（mode=partner）への返信は、
-            // その会社の中の話なので、受注 SES には見せず、案内した会社（inbound.ses_id）が見る（v0.16.0）
+            // プロバイダー・追加の宛先からの返信は、案件の今の受注 SES が自社の行。
+            // エンジニアからの返信は、そのエンジニアの担当企業だけ（v0.45.0。受注企業には、他社のエンジニアの返信を見せない）
             $me = (int) $u->ses_id;
             $q->leftJoin('case_mails as cm', 'cm.id', '=', 'i.case_mail_id')->where('i.status', 'linked')->where(function ($w) use ($me) {
-                $w->where(fn ($a) => $a->where('c.source_ses_id', $me)->where(fn ($b) => $b->whereNull('cm.mode')->orWhere('cm.mode', '!=', CaseSearch::MODE_PARTNER)->orWhere('i.sender_kind', 'provider')))
-                  // プロバイダーからの返事は、案件の今の受注 SES と管理者にしか見せない（パートナーの案内に紐付いた返事でも。v0.17.0）
-                  ->orWhere(fn ($a) => $a->where('i.ses_id', $me)->where('cm.mode', CaseSearch::MODE_PARTNER)->where(fn ($k) => $k->whereNull('i.sender_kind')->orWhere('i.sender_kind', '!=', 'provider')));
+                $w->where(fn ($a) => $a->where('c.source_ses_id', $me)->where(fn ($b) => $b->whereIn('i.sender_kind', ['provider', 'extra'])->orWhereNull('i.engineer_id')))
+                  ->orWhere(fn ($a) => $a->whereNotNull('i.engineer_id')->where(fn ($k) => $k->whereNull('i.sender_kind')->orWhereNotIn('i.sender_kind', ['provider', 'extra']))
+                      ->whereRaw(CaseHandler::inboundSql().' = ?', [$me]));
             });
         } elseif (!$u || $u->role !== 'admin') $q->whereRaw('1 = 0');
         return $q;
@@ -557,9 +560,9 @@ class Inbound
         $token = DB::table('reply_tokens')->where('case_mail_id', $cm->id)->first();
         $ses = $cm->ses_id ?: ($case->source_ses_id ?? null);
         $fields = ['from_mismatch' => !self::fromIsEngineer((int) $cm->engineer_id, (string) $m->from_email)];
-        // パートナーの案内に手で紐付けても、差出人がその案件のプロバイダーのアドレスなら、プロバイダーの返事として受注 SES に出す
-        // （パートナーの担当者の受信箱・お知らせには出さない）
-        if ($cm->mode === CaseSearch::MODE_PARTNER && !empty($case->source_ses_id) && self::fromIsCaseProvider($case, (string) $m->from_email)) {
+        // パートナーの案内（や、前に他社の人へ直接送った案内）に手で紐付けても、差出人がその案件のプロバイダーのアドレスなら、
+        // プロバイダーの返事として受注 SES に出す（エンジニアの企業の受信箱・お知らせには出さない）
+        if (($cm->mode === CaseSearch::MODE_PARTNER || $cm->route === 'group') && !empty($case->source_ses_id) && self::fromIsCaseProvider($case, (string) $m->from_email)) {
             $ses = $case->source_ses_id;
             $fields = ['sender_kind' => 'provider', 'from_mismatch' => false];
         }
@@ -573,7 +576,7 @@ class Inbound
         N::audit($admin->id, 'inbound-link', "#$id → 案件 ".($case->code ?? $cm->case_id)." 案内メール #{$cm->id}");
         ProviderReply::draftFromInbound($id);
         self::notify($id);
-        return ['type' => 'ok', 'msg' => '紐付けました。'.($ses ? '受注 SES の担当者に知らせました。' : '')];
+        return ['type' => 'ok', 'msg' => '紐付けました。'.(CaseHandler::inboundSes(DB::table('inbound_mails')->find($id)) ? '返信を見る企業の担当者に知らせました。' : '')];
     }
 
     public static function unlink($admin, int $id): array
