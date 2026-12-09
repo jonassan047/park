@@ -5,7 +5,7 @@ namespace App\Services;
 use App\Services\Notifier as N;
 use Illuminate\Support\Facades\DB;
 
-// v0.44.0 プロバイダーあてのメール（PARK の名前を出さない）。差出人の名前・返信先・お問い合わせ番号は、提案メールと同じ決め方
+// v0.44.0 プロバイダーあてのメール（PARK の名前も出す）。差出人の名前・返信先・お問い合わせ番号は、提案メールと同じ決め方
 class PvMail
 {
     const NO_PROVIDER = '案件にプロバイダーが付いていないか、メールアドレスが正しくありません。案件の編集でプロバイダーを選んでから送ってください。';

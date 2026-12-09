@@ -1,4 +1,4 @@
-{{-- v0.44.0 プロバイダー（先方）の画面の枠。このシステムの名前・画面の部品は使わない --}}
+{{-- v0.44.0 プロバイダー（先方）の画面の枠。PARK の名前と受注企業の名前を出す。PARK の画面の部品は使わない（v0.44.1） --}}
 <!doctype html>
 <html lang="ja">
 <head>
@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
-<title>{{ $sesName !== '' ? $sesName : 'ご返事' }}</title>
+<title>{{ $sesName !== '' ? $sesName : 'ご返事' }} | PARK</title>
 <style>
 * { box-sizing: border-box; }
 body { margin: 0; background: #f2f6fb; color: #1d2b3a; font-family: -apple-system, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif; line-height: 1.7; }
@@ -35,6 +35,7 @@ dl { margin: 0; } dt { font-weight: 600; margin-top: 8px; } dd { margin: 0; whit
 </head>
 <body>
 <div class="box">
+    <div class="head muted">PARK</div>
     @if ($sesName !== '')
         <div class="head"><b>{{ $sesName }}</b>@if ($staffName !== '' && $staffName !== $sesName)<div class="muted">担当：{{ $staffName }}</div>@endif</div>
     @endif

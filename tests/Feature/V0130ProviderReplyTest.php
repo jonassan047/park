@@ -114,11 +114,12 @@ class V0130ProviderReplyTest extends TestCase
     }
 
     // ---------- 段階1 ----------
-    public function test_plain_mail_has_no_park_mark_or_signature(): void
+    public function test_plain_mail_has_park_mark_and_one_line_signature(): void
     {
         $id = N::queueMail('someone@park.example', '架空', '件名', '本文', 'provider-mail', null, '架空会社 太郎', true);
         $m = DB::table('mail_outbox')->find($id);
-        $this->assertSame('件名', $m->subject);
+        $this->assertSame('[PARK] 件名', $m->subject);
+        $this->assertStringContainsString('PARK から送っています', $m->body);
         $this->assertStringNotContainsString('PARK から自動', $m->body);
         $this->assertNotEmpty($m->message_id);
         $id2 = N::queueMail('someone@park.example', '架空', '件名', '本文');
@@ -184,7 +185,7 @@ class V0130ProviderReplyTest extends TestCase
         $this->assertSame($before + 1, DB::table('mail_outbox')->count());
         $mo = DB::table('mail_outbox')->where('kind', 'provider-mail')->first();
         $this->assertSame(self::PV_MAIL, $mo->to_email);
-        $this->assertStringNotContainsString('[PARK]', $mo->subject);
+        $this->assertStringStartsWith('[PARK] ', $mo->subject);
         $tok = DB::table('reply_tokens')->where('kind', 'provider')->first();
         $this->assertStringEndsWith('[No.'.substr($tok->token, 0, 10).']', $mo->subject);
         $this->assertStringContainsString('お問い合わせ番号：No.'.substr($tok->token, 0, 10), $mo->body);
