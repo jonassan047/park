@@ -417,12 +417,25 @@ class CaseSearchController extends Controller
         return $this->go('/searches/'.CS::startFromRequest($r->user(), $c, $st));
     }
 
-    // 今回は紹介できる人がいません（辞退）。ひとこと任意
+    // 辞退の取り消し
+    public function referralRestore(Request $r, int $id, int $stid)
+    {
+        // 辞退した会社は検索を使えない（loadCase は通らない）ので、自社あての依頼があるか（myRequest）だけで確かめる
+        abort_unless($r->user()->role === 'ses', 403);
+        $c = DB::table('cases')->find($id);
+        abort_unless($c, 404);
+        if ($back = $this->closed($c)) return $back;
+        $st = $this->myRequest($r, $c, $stid);
+        $ok = CS::undecline($r->user(), $c, $st);
+        return $this->go("/cases/{$c->id}#referral", $ok ? '辞退を取り消しました。' : '辞退していません。', $ok ? 'ok' : 'bad');
+    }
+
+    // 今回は紹介しません（辞退）。メモ任意
     public function referralDecline(Request $r, int $id, int $stid)
     {
         $c = $this->loadCase($r, $id);
         $st = $this->myRequest($r, $c, $stid);
         $ok = CS::decline($r->user(), $c, $st, str_in($r->input('note')));
-        return $this->go("/cases/{$c->id}#referral", $ok ? '辞退しました。依頼した担当者に知らせました。' : 'すでに辞退しています。', $ok ? 'ok' : 'bad');
+        return $this->go("/cases/{$c->id}#referral", $ok ? '辞退しました。依頼元には知らせていません。' : 'すでに辞退しています。', $ok ? 'ok' : 'bad');
     }
 }

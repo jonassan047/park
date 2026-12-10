@@ -169,7 +169,7 @@ class CaseBoard
         $offers = DB::table('case_offers as o')->join('engineers as e', 'e.id', '=', 'o.engineer_id')->whereIn('o.case_id', $ids)->where('e.ses_id', $sid)
             ->get(['o.case_id', 'o.engineer_id', 'o.status'])->groupBy('case_id');
         $asks = DB::table('case_search_staff')->whereIn('case_id', $ids)->where('partner_ses_id', '!=', $sid)->whereNotNull('sent_at')
-            ->get(['case_id', 'partner_ses_id', 'declined_at'])->groupBy('case_id');
+            ->get(['case_id', 'partner_ses_id'])->groupBy('case_id');
         $sent = self::sentProposals($ids, $sid);
 
         foreach ($rows as $c) {
@@ -204,8 +204,7 @@ class CaseBoard
                 if (isset($who['e'.$eid])) $who['e'.$eid]['skip'] = false;
             }
 
-            // G提：受注企業の案件だけ。紹介の依頼を送った企業を1社1件（相手の企業の動きでは変わらない）。
-            // 見送に足すのは、その企業への依頼が全部辞退のときだけ
+            // G提：受注企業の案件だけ。紹介の依頼を送った企業を1社1件（相手の企業の動きでは変わらない。辞退も出さない。2026-12-10 TEZZO）
             $isSource = (int) $c->source_ses_id === $sid;
             $partners = $isSource ? $asks->get($c->id, collect())->groupBy('partner_ses_id') : collect();
 
@@ -215,8 +214,7 @@ class CaseBoard
                 $c->p = $c->g = $c->skip = $c->proposed = $c->upper = '';
                 continue;
             }
-            $skip = count(array_filter($who, fn ($x) => $x['skip']))
-                + $partners->filter(fn ($sts) => $sts->every(fn ($st) => $st->declined_at !== null))->count();
+            $skip = count(array_filter($who, fn ($x) => $x['skip']));
             $upper = $mine->filter(fn ($a) => $reached($a, self::UPPER))->count();
             $c->p = ($p === 0 && $c->search === 'none') ? 'ー' : $p;
             $c->g = $isSource ? $partners->count() : '';

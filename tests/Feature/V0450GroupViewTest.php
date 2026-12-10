@@ -163,18 +163,11 @@ class V0450GroupViewTest extends TestCase
         $this->assertSame([$b, $a], [(int) $thread()->partner_ses_id, (int) $thread()->partner_before]);
     }
 
-    // AC08：推薦の知らせに、イニシャル・点数・合う点を入れない
-    public function test_ac08_recommend_notice_has_only_company(): void
+    // AC08：［推薦する］は無くした（2026-12-10 TEZZO）
+    public function test_ac08_recommend_is_removed(): void
     {
-        $this->as(self::BX)->post("/cases/{$this->cid}/recommend", ['engineer_id' => $this->b1])->assertRedirect();
-        $bodies = DB::table('app_notifications')->where('title', 'like', 'エンジニアの推薦がありました%')
-            ->whereIn('user_id', DB::table('users')->where('ses_id', $this->sesId(self::SES1))->where('role', 'ses')->select('id'))->pluck('body');
-        $this->assertNotEmpty($bodies);
-        $company = DB::table('ses_companies')->where('id', $this->sesId(self::SES2))->value('name');
-        foreach ($bodies as $body) {
-            $this->assertStringContainsString($company, $body);
-            foreach (['R.K', '点', '合う点', '他社 花子'] as $ng) $this->assertStringNotContainsString($ng, $body);
-        }
+        $this->as(self::BX)->post("/cases/{$this->cid}/recommend", ['engineer_id' => $this->b1])->assertNotFound();
+        $this->as(self::BX)->get("/cases/{$this->cid}")->assertDontSee('推薦する');
     }
 
     // AC09：A が直接送った古い案内への返信は、A に見えず、エンジニアの企業に届く

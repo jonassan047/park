@@ -324,32 +324,6 @@ class CaseController extends Controller
         return $this->go("/cases/$id", "{$n}名に配信しました（メールと通知）。");
     }
 
-    // 受注 SES ではない SES が、自社のエンジニアを推薦する（受注 SES には企業名だけ、管理者には名前を伏せて知らせる）
-    public function recommend(Request $r, int $id)
-    {
-        $u = $r->user();
-        $c = $this->load($id);
-        abort_unless($u->role === 'ses' && Perms::caseView($u, $c) && !CM::canSend($u, $c), 403);
-        $e = DB::table('engineers')->where('id', (int) $r->input('engineer_id'))->where('ses_id', $u->ses_id)->first();
-        abort_unless($e, 403);
-        if ($c->status !== 'open') return $this->go("/cases/$id", '募集を終えた案件です。', 'bad');
-        if ($e->status === 'left' || $e->suspended_at || !$e->registered_at) return $this->go("/cases/$id", 'このエンジニアは仮登録・停止中・退会済みのため、推薦できません。', 'bad');
-        $key = "case {$id} engineer {$e->id}";
-        if (DB::table('audit_log')->where('action', 'recommend')->where('detail', $key)->exists()) return $this->go("/cases/$id", 'すでに推薦しています。');
-        $ses = DB::table('ses_companies')->where('id', $u->ses_id)->value('name');
-        $s = Matcher::score($c, $e);
-        $text = "{$ses} から、案件「{$c->title}」にエンジニアの推薦がありました。\n".($e->initials ?: '—')."（{$s['score']}点）。合う点：".(implode('、', array_slice($s['reasons'], 0, 4)) ?: '—')
-            ."\n案内するときは、案件の「エンジニアに案内する」の「グループのほかの人」から選んでください。";
-        // v0.45.0 受注 SES には、エンジニアのイニシャル・点数・合う点を知らせない（紹介の依頼を受けた企業が直接進める）
-        $who = id_title(DB::table('ses_companies')->where('id', $u->ses_id)->value('code'), $ses);
-        $forSource = "{$who} が、この案件に自社のエンジニアを出したいとのことです。紹介の依頼を送ると、{$who} が直接進めます。";
-        if ($c->source_ses_id) N::toSes($c->source_ses_id, "エンジニアの推薦がありました：{$c->title}".Ids::tag($c->code), $forSource, "/cases/$id", true, 'recommend');
-        // 管理者は案内できないので、知らせは案件の画面へ（受注 SES が無い古い案件のときだけ、メールも送る）
-        N::toAdmins("エンジニアの推薦がありました：{$c->title}".Ids::tag($c->code), $text, "/cases/$id", !$c->source_ses_id, 'recommend');
-        N::audit($u->id, 'recommend', $key);
-        return $this->go("/cases/$id", $c->source_ses_id ? '推薦しました。受注 SES に知らせました。' : '推薦しました。受注 SES が決まっていないので、管理者に知らせました。');
-    }
-
     public function apply(Request $r, int $id)
     {
         $this->notForAdmin($r); // 管理者の代理応募はしない（v0.35.0）

@@ -295,10 +295,6 @@ class ParkTest extends TestCase
         $this->assertDatabaseHas('case_mails', ['id' => $g->id, 'reply' => 'declined', 'reply_via' => 'app']);
         // 受注 SES ではない SES は、案内できない
         $this->as('ses2@park.example')->get("/cases/$cid/mail")->assertForbidden();
-        // 受注 SES ではない SES は、自社のエンジニアを推薦できる（受注 SES に知らせる）
-        $this->post("/cases/$cid/recommend", ['engineer_id' => 2])->assertRedirect();
-        $this->assertDatabaseHas('app_notifications', ['user_id' => DB::table('users')->where('email', 'ses1@park.example')->value('id'), 'title' => 'エンジニアの推薦がありました：Java の保守案件［'.DB::table('cases')->where('id', $cid)->value('code').'］']);
-        $this->post("/cases/$cid/recommend", ['engineer_id' => 1])->assertForbidden(); // 他社のエンジニアは推薦できない
         // 案内メールの返事のリンク：開くだけでは記録しない。ボタンで記録し、送った SES に知らせる
         $tok = DB::table('case_mails')->where('id', $m->id)->value('token');
         $this->assertStringContainsString("/r/$tok/interested", DB::table('mail_outbox')->where('id', $m->outbox_id)->value('body'));

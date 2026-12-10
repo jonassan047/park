@@ -13,7 +13,6 @@ use Illuminate\Support\Facades\DB;
 class UpperFlow
 {
     const KIND = 'upper-flow';
-    const HANDOVER = 'pv-handover'; // 引き継ぎの一文を付けた印（audit_log の action）
     const OPEN_STAGES = ['pv_offered', 'eg_answered', 'sent_pv', 'confirmed', 'notified'];
     const MAX_SLOTS = 7;      // 先方の候補
     const MAX_EXTRA = 3;      // エンジニアの別案・担当者が足す候補
@@ -240,25 +239,11 @@ class UpperFlow
 
     private static function mail(object $x, array &$after, string $kind, string $subject, string $main): ?int
     {
-        $note = self::handoverNote($x);
-        $id = PvMail::queue($x->case, (int) $x->eg->id, $x->sesId, $x->staff, $kind, $subject, $note.$main);
+        $id = PvMail::queue($x->case, (int) $x->eg->id, $x->sesId, $x->staff, $kind, $subject, $main);
         if ($id) {
-            if ($note !== '') N::audit($x->staff->id ?? null, self::HANDOVER, $x->case->id.'-'.$x->eg->id); // 引き継ぎの一文は、最初の1通だけ
             $after[] = fn () => PvMail::deliver($id);
         }
         return $id;
-    }
-
-    // v0.45.1 K5：前に別の企業（案件を振った企業）が出したリンク・提案メールの続きを担当企業が操作するとき、最初の1通だけ付ける一文
-    private static function handoverNote(object $x): string
-    {
-        $pm = self::proposal((int) $x->case->id, (int) $x->eg->id);
-        $from = (int) ($x->link->ses_id ?? $pm->ses_id ?? 0);
-        if (!$from || $from === (int) $x->sesId) return '';
-        if (DB::table('audit_log')->where('action', self::HANDOVER)->where('detail', $x->case->id.'-'.$x->eg->id)->exists()) return '';
-        $name = (string) DB::table('ses_companies')->where('id', $x->sesId)->value('name');
-        $old = (string) DB::table('ses_companies')->where('id', $from)->value('name');
-        return "本件は、今後 {$name} の ".($x->staff->name ?? '担当者')." がご連絡いたします（{$old} から引き継ぎました）。\n\n";
     }
 
     private static function linkData(object $x, object $app, ?int $ivId): array

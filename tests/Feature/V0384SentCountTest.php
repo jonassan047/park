@@ -53,18 +53,18 @@ class V0384SentCountTest extends TestCase
         $e2 = $this->eg($a);
         $this->mail_($case, $e2, $a, 'declined');                   // 見送った → P・見送
         $this->ask($case, $search, $a, $b, 901);                    // 他社 B の担当者に依頼 → G
-        $this->ask($case, $search, $a, $x, 902, true);              // 他社 X は辞退 → G・見送
+        $this->ask($case, $search, $a, $x, 902, true);              // 他社 X は辞退 → G だけ（辞退は受注企業に出さない）
 
         $r = $this->row($a, $case);
         $this->assertTrue($r->counted);
-        $this->assertSame([2, 2, 2, 0, 0], [$r->p, $r->g, $r->skip, $r->proposed, $r->upper]);
+        $this->assertSame([2, 2, 1, 0, 0], [$r->p, $r->g, $r->skip, $r->proposed, $r->upper]);
 
         // B のエンジニアが応募になっても、受注企業の数は変わらない（v0.45.0）。案内した自社の人の応募は重ねない
         $eb = $this->eg($b);
         DB::table('applications')->insert(['case_id' => $case, 'engineer_id' => $eb, 'ses_id' => $b, 'status' => 'applied', 'applied_at' => now()]);
         DB::table('applications')->insert(['case_id' => $case, 'engineer_id' => $e1, 'ses_id' => $a, 'status' => 'applied', 'applied_at' => now()]);
         $r = $this->row($a, $case);
-        $this->assertSame([2, 2, 2, 1], [$r->p, $r->g, $r->skip, $r->proposed]);
+        $this->assertSame([2, 2, 1, 1], [$r->p, $r->g, $r->skip, $r->proposed]);
 
         // 依頼を受けた B から見ると、数えるのは B のエンジニアだけ。G提は空
         $r = $this->row($b, $case);

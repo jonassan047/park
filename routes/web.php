@@ -135,7 +135,6 @@ Route::middleware('role:admin,ses')->group(function () {
     Route::get('/case-mails/{id}/sent', [CMail::class, 'sentView']);
     Route::get('/case-referrals/{stid}/sent', [CSearch::class, 'referralView']);
     Route::post('/cases/{id}/distribute', [Cas::class, 'distribute']);
-    Route::post('/cases/{id}/recommend', [Cas::class, 'recommend']);
     Route::get('/cases/{id}/mail', [CMail::class, 'form']);
     Route::post('/cases/{id}/mail/preview', [CMail::class, 'preview']);
     Route::post('/cases/{id}/mail/send', [CMail::class, 'send']);
@@ -160,6 +159,7 @@ Route::middleware('role:admin,ses')->group(function () {
     Route::post('/searches/{sid}/compose/staff/{stid}/skip', [CSearch::class, 'skipStaff']);
     Route::post('/cases/{id}/referral/{stid}/search', [CSearch::class, 'referralSearch']);
     Route::post('/cases/{id}/referral/{stid}/decline', [CSearch::class, 'referralDecline']);
+    Route::post('/cases/{id}/referral/{stid}/restore', [CSearch::class, 'referralRestore']);
     Route::get('/searches/{sid}/members/{eid}', [CSearch::class, 'member']);
     Route::post('/searches/{sid}/members/{eid}', [CSearch::class, 'saveMember']);
     Route::post('/case-mails/{id}/reply', [CMail::class, 'reply']);

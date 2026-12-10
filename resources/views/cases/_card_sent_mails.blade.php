@@ -34,7 +34,7 @@ $state = fn ($m) => $m->eg_status === 'left' ? '（退会）' : ($m->eg_suspende
 <td><x-code :v="$t->partner_code" /></td>
 <td>{{ $t->partner_name }}［<x-code :v="$t->staff_code" /> {{ $t->staff_name }}］</td>
 <td>{{ $t->staff_email ?: '—' }}</td>
-<td>{{ fmt_dt($t->sent_at) }}@if($t->declined_at)<div class="muted">辞退</div>@endif</td>
+<td>{{ fmt_dt($t->sent_at) }}</td>
 <td><a class="btn ghost small" href="{{ url('/case-referrals/'.$t->id.'/sent') }}">開く</a></td>
 </tr>@endforeach
 </x-table>

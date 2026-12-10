@@ -363,7 +363,7 @@ class V0160PartnerComposeTest extends TestCase
         $this->assertSame(['partner', $this->sesId(self::SES2), '50万円', 'own'], [$m->mode, (int) $m->ses_id, $m->price_text, $m->route]);
     }
 
-    public function test_d5_decline_notifies_requester(): void
+    public function test_d5_decline_is_not_told_to_requester(): void
     {
         $w = $this->world();
         $stid = $this->sendReferral($w);
@@ -371,11 +371,14 @@ class V0160PartnerComposeTest extends TestCase
         $st = DB::table('case_search_staff')->find($stid);
         $this->assertNotNull($st->declined_at);
         $this->assertSame('今回は難しいです', $st->declined_note);
-        $this->assertTrue(DB::table('app_notifications')->where('user_id', $this->user(self::SES1)->id)->where('title', 'like', '紹介の依頼の辞退：%')->exists());
+        $this->assertFalse(DB::table('app_notifications')->where('title', 'like', '紹介の依頼の辞退：%')->exists());
         $this->as(self::BX)->get("/cases/{$w['cid']}")->assertOk()->assertSee('辞退しました')->assertDontSee('自社のエンジニアを検索する');
         $this->assertTrue(DB::table('audit_log')->where('action', 'case-referral-decline')->exists());
-        // 受注 SES の側：辞退と出る
-        $this->as(self::SES1)->get("/cases/{$w['cid']}")->assertOk()->assertSee('辞退');
+        // 受注 SES の側：辞退もメモも出ない
+        $this->as(self::SES1)->get("/cases/{$w['cid']}")->assertOk()->assertDontSee('辞退')->assertDontSee('今回は難しいです');
+        // 辞退は取り消せる
+        $this->as(self::BX)->post("/cases/{$w['cid']}/referral/$stid/restore")->assertRedirect();
+        $this->assertNull(DB::table('case_search_staff')->find($stid)->declined_at);
     }
 
     public function test_d6_d7_partner_replies_stay_inside_partner_company(): void
@@ -604,7 +607,7 @@ class V0160PartnerComposeTest extends TestCase
 
     public function test_version(): void
     {
-        $this->assertSame('v0.45.1', config('park.version'));
-        $this->get('/login')->assertOk()->assertSee('v0.45.1');
+        $this->assertSame('v0.45.2', config('park.version'));
+        $this->get('/login')->assertOk()->assertSee('v0.45.2');
     }
 }

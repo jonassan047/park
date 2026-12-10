@@ -523,22 +523,6 @@ class SuspendLeaveTest extends TestCase
         $this->assertSame($mails, $this->rowCount('mail_outbox'));
     }
 
-    // レビュー4：停止中・退会済のエンジニアは推薦できない
-    public function test_t19_recommend_refused(): void
-    {
-        $caseId = (int) DB::table('cases')->where('title', 'EC サイトのフロントエンド改善')->value('id'); // 管理者が登録した案件
-        $eid = $this->egId('eg1@park.example');
-        DB::table('engineers')->where('id', $eid)->update(['suspended_at' => now()]);
-        $this->as('ses1@park.example')->post("/cases/$caseId/recommend", ['engineer_id' => $eid]);
-        $this->assertSame('bad', $this->flash('type'));
-        $this->assertSame(0, DB::table('audit_log')->where('action', 'recommend')->count());
-        $left = (int) DB::table('engineers')->where('name', '高橋 陽介')->value('id');
-        DB::table('engineers')->where('id', $left)->update(['status' => 'left']);
-        $this->as('ses1@park.example')->post("/cases/$caseId/recommend", ['engineer_id' => $left]);
-        $this->assertSame('bad', $this->flash('type'));
-        $this->assertSame(0, DB::table('audit_log')->where('action', 'recommend')->count());
-    }
-
     // レビュー5：停止中・退会済のエンジニアの返事（リンク）は記録しない
     public function test_t20_reply_link_refused(): void
     {

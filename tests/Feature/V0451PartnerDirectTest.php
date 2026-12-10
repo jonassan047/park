@@ -196,8 +196,8 @@ class V0451PartnerDirectTest extends TestCase
         $this->assertStringContainsString('Bの契約書', $html);
     }
 
-    // M3：A が作った下書きを B が送るとき、名乗りは B。最初の1通だけ「引き継ぎました」の一文が付く
-    public function test_m3_handover_note_on_first_mail(): void
+    // M3：A が作った下書きを B が送るとき、名乗りは B。「引き継ぎました」の一文は付けない（2026-12-10 TEZZO）
+    public function test_m3_draft_is_sent_in_partner_name(): void
     {
         $this->appB();
         $aName = DB::table('ses_companies')->where('id', $this->sesId(self::SES1))->value('name');
@@ -209,12 +209,9 @@ class V0451PartnerDirectTest extends TestCase
         $res = \App\Services\ProviderReply::send($this->user(self::BX), $id, true);
         $this->assertSame('ok', $res['type']);
         $body = (string) DB::table('mail_outbox')->orderByDesc('id')->value('body');
-        $this->assertStringContainsString('引き継ぎました', $body);
+        $this->assertStringNotContainsString('引き継ぎました', $body);
         $this->assertStringContainsString("いつもお世話になっております。{$bName}です。", $body);
         $this->assertStringNotContainsString("いつもお世話になっております。{$aName}です。", $body);
-        // 2通目には付けない
-        $this->assertSame('ok', \App\Services\ProviderReply::send($this->user(self::BX), $mk(), true)['type']);
-        $this->assertStringNotContainsString('引き継ぎました', (string) DB::table('mail_outbox')->orderByDesc('id')->value('body'));
         // 下書きの画面に注意書き
         $id3 = $mk();
         $this->as(self::BX)->get("/provider-mails/$id3")->assertOk()->assertSee('受注企業が作った下書きです');

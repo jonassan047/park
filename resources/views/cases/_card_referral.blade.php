@@ -12,11 +12,12 @@
 <details><summary>届いた本文</summary><pre class="mailbody">{{ $t->body }}</pre></details>
 @if($t->declined_at)
 <p class="muted">辞退しました（{{ fmt_date($t->declined_at) }}）@if($t->declined_note)：{{ $t->declined_note }}@endif</p>
+@if($c->status === 'open')<form method="post" action="{{ url('/cases/'.$c->id.'/referral/'.$t->id.'/restore') }}">@csrf<button class="btn ghost small">辞退を取り消す</button></form>@endif
 @elseif($c->status === 'open')
 @if(empty($noSearchBtn))<form method="post" action="{{ url('/cases/'.$c->id.'/referral/'.$t->id.'/search') }}" class="inline">@csrf<button class="btn">自社のエンジニアを検索する</button></form>@endif{{-- 絞込みの画面では、上の［エンジニアを検索］を使う（v0.38.8） --}}
-<form method="post" action="{{ url('/cases/'.$c->id.'/referral/'.$t->id.'/decline') }}" style="margin-top:.6em" onsubmit="return confirm('今回は紹介できる人がいない、と依頼した担当者に伝えます。よろしいですか？')">@csrf
-<x-field label="ひとこと（なくてもかまいません）" name="note" type="textarea" rows="2" />
-<button class="btn ghost">今回は紹介できる人がいません</button></form>
+<form method="post" action="{{ url('/cases/'.$c->id.'/referral/'.$t->id.'/decline') }}" style="margin-top:.6em" onsubmit="return confirm('この依頼を辞退にします。依頼元には知らせません。あとで取り消せます。よろしいですか？')">@csrf
+<x-field label="メモ（貴社の中だけ。なくてもかまいません）" name="note" type="textarea" rows="2" />
+<button class="btn ghost">今回は紹介しません</button></form>
 @else
 <p class="muted">募集を終えた案件です。</p>
 @endif

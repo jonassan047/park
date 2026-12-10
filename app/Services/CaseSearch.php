@@ -1005,16 +1005,23 @@ class CaseSearch
         N::notify((int) $u->id, '案件を送りました：'.$c->title.Ids::tag($c->code ?? null), $body, "/cases/{$c->id}", false, 'case-sent', in_array($u->role, ['admin', 'ses', 'eg'], true) ? $u->role : null);
     }
 
-    // 担当者の紹介の依頼を辞退する（依頼を受けた会社の SES・担当者）。依頼した人にお知らせ。戻り：辞退を記録したら true
+    // 担当者の紹介の依頼を辞退する（依頼を受けた会社の SES・担当者）。依頼元には知らせない（2026-12-10 TEZZO）。戻り：辞退を記録したら true
     public static function decline($u, object $c, object $st, ?string $note): bool
     {
         $claimed = DB::table('case_search_staff')->where('id', $st->id)->whereNotNull('sent_at')->whereNull('declined_at')
             ->update(['declined_at' => now_str(), 'declined_by' => $u->id, 'declined_note' => $note === null ? null : mb_substr($note, 0, self::MAX_DECLINE_LEN), 'in_batch' => false, 'updated_at' => now_str()]);
         if (!$claimed) return false;
         N::audit($u->id, 'case-referral-decline', ($c->code ?? $c->id).' 辞退');
-        $company = (string) DB::table('ses_companies')->where('id', $u->ses_id)->value('name');
-        N::notify((int) $st->sent_by, "紹介の依頼の辞退：{$c->title}".Ids::tag($c->code ?? null), "{$company} の担当者が、今回は紹介できる人がいないと答えました。".($note ? "\nひとこと：".mb_substr($note, 0, self::MAX_DECLINE_LEN) : ''),
-            "/cases/{$c->id}#mails", true, 'case-referral-decline', 'ses');
+        return true;
+    }
+
+    // 辞退の取り消し（依頼を受けた会社の SES・担当者）。戻り：戻したら true
+    public static function undecline($u, object $c, object $st): bool
+    {
+        $n = DB::table('case_search_staff')->where('id', $st->id)->whereNotNull('sent_at')->whereNotNull('declined_at')
+            ->update(['declined_at' => null, 'declined_by' => null, 'declined_note' => null, 'updated_at' => now_str()]);
+        if (!$n) return false;
+        N::audit($u->id, 'case-referral-decline', ($c->code ?? $c->id).' 辞退の取り消し');
         return true;
     }
 

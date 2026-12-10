@@ -284,19 +284,12 @@ class ProviderReply
                     'provider_mail_id' => $id, 'provider_id' => $pv->id, 'issued_by' => $u->id]);
                 $block = "\n\n".PvLinks::block('reply', $linkToken, $expires);
             }
-            // v0.45.1 別の企業（案件を振った企業）が作った下書きを送るときは、冒頭の名のりを送る企業にそろえ、最初の1通だけ「引き継ぎました」の一文を付ける
+            // v0.45.1 別の企業（案件を振った企業）が作った下書きを送るときは、冒頭の名のりを送る企業にそろえる
             $draftBody = rtrim($pm->body);
-            $note = '';
-            if ($pm->ses_id && (int) $pm->ses_id !== (int) $u->ses_id) {
-                $old = self::sesName((int) $pm->ses_id);
-                if ($old !== '') $draftBody = str_replace("いつもお世話になっております。{$old}です。", "いつもお世話になっております。{$sesName}です。", $draftBody);
-                $key = $pm->case_id.'-'.($pm->engineer_id ?? 0);
-                if (!DB::table('audit_log')->where('action', UpperFlow::HANDOVER)->where('detail', $key)->exists()) {
-                    $note = "本件は、今後 {$sesName} の {$u->name} がご連絡いたします（{$old} から引き継ぎました）。\n\n";
-                    N::audit($u->id, UpperFlow::HANDOVER, $key);
-                }
+            if ($pm->ses_id && (int) $pm->ses_id !== (int) $u->ses_id && ($old = self::sesName((int) $pm->ses_id)) !== '') {
+                $draftBody = str_replace("いつもお世話になっております。{$old}です。", "いつもお世話になっております。{$sesName}です。", $draftBody);
             }
-            $body = $note.$draftBody."\n\n{$sesName}\n{$u->name}".$block
+            $body = $draftBody."\n\n{$sesName}\n{$u->name}".$block
                 ."\n\n――――――――――\nお問い合わせ番号：No.{$tag}\n（ご返信の際は、件名の番号を消さないでください）";
             $outbox = N::queueMail($pv->email, trim($pv->sei.($pv->mei ?? '')), $subject, $body, self::KIND, $replyTo, staff_label($u), true, false); // 実際の送信は、commit のあと（途中で失敗して巻き戻っても、二重に送らないため）
             if ($linkId) DB::table('pv_links')->where('id', $linkId)->update(['outbox_id' => $outbox]);
