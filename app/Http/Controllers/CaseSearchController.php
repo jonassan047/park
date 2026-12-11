@@ -309,7 +309,7 @@ class CaseSearchController extends Controller
     {
         if (CS::batch($s)->isNotEmpty()) return $this->go("/searches/{$s->id}/compose", $msg);
         // 別の画面を開くので、「案件の画面の…に記録してください」の文は、開いた案件のことに読めないよう言い換える
-        $elsewhere = str_replace('返事が来たら、案件の画面の「案内済メール」に記録してください。', '返事が来たら、送った案件の画面の「案内済メール」に記録します。', $msg);
+        $elsewhere = str_replace('返事が来たら、案件の画面の「案件提案先」の［状況］から記録してください。', '返事が来たら、送った案件の画面の「案件提案先」の［状況］から記録します。', $msg);
         if ($back = $this->boardBack($s)) {
             session()->forget("apply_back.{$s->id}");
             return $this->go($back, $elsewhere);
@@ -341,7 +341,7 @@ class CaseSearchController extends Controller
         if ($ex['noReply']) $note .= '返信が届く先（受信の設定か、担当者のメールアドレス）が無いので、追加の宛先には送りませんでした。';
         if ($n === 0 && $x === 0) return $this->go($this->nextPath($s, $c), '送る相手がいません。'.$note, 'bad');
         CS::notifySender($u, $c, ($n > 0 ? "エンジニア {$n}名" : '').($n > 0 && $x > 0 ? '、' : '').($x > 0 ? "追加の宛先 {$x}件" : '').'に、案内メールを送りました。');
-        $msg = $n > 0 ? "{$n}名のエンジニアに案内メールを送りました。返事が来たら、案件の画面の「案内済メール」に記録してください。" : '';
+        $msg = $n > 0 ? "{$n}名のエンジニアに案内メールを送りました。返事が来たら、案件の画面の「案件提案先」の［状況］から記録してください。" : '';
         if ($x > 0) $msg .= $n > 0 ? "追加の宛先 {$x}件にも送りました。" : "追加の宛先 {$x}件に案内メールを送りました。";
         return $this->afterSent($r, $s, $c, $msg.$note);
     }

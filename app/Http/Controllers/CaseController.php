@@ -371,6 +371,7 @@ class CaseController extends Controller
         abort_unless(Perms::caseEdit($r->user(), $c), 403);
         $st = (string) $r->input('status');
         if (!isset(PARK_LABELS['caseStatus'][$st])) return redirect("/cases/$id");
+        if ($st === 'draft' && CaseSearch::openPhase($r->user(), $c) === 'sent') return $this->go("/cases/$id", '提案メールを送った案件は、下書きに戻せません。', 'bad');
         DB::table('cases')->where('id', $id)->update(['status' => $st, 'updated_at' => now_str()]);
         N::audit($r->user()->id, 'case-status', "{$c->title} → ".lbl('caseStatus', $st));
         return $this->go("/cases/$id", '「'.lbl('caseStatus', $st).'」にしました。');

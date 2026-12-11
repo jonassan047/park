@@ -396,7 +396,7 @@ class V070SearchTest extends TestCase
         $this->assertStringNotContainsString('一部さんだけへの架空の連絡', $bodies[$full]);
         $this->assertStringNotContainsString('ご検討ください', $bodies[$full]);
         // 送ったあとのお知らせは、同じ人のまま次の画面で見る（as() はセッションを捨てるので使わない）
-        $this->get("/cases/$cid")->assertOk()->assertSee('2名のエンジニアに案内メールを送りました')->assertSee('エンジニア検索');
+        $this->get("/cases/$cid")->assertOk()->assertSee('2名のエンジニアに案内メールを送りました');
     }
 
     public function test_t16b_empty_messages_leave_no_blank_lines(): void
@@ -573,7 +573,7 @@ class V070SearchTest extends TestCase
 
     public function test_t23_version(): void
     {
-        $this->assertSame('v0.47.1', config('park.version'));
-        $this->get('/login')->assertOk()->assertSee('v0.47.1');
+        $this->assertSame('v0.48.0', config('park.version'));
+        $this->get('/login')->assertOk()->assertSee('v0.48.0');
     }
 }

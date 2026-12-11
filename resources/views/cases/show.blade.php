@@ -2,13 +2,13 @@
 $u = auth()->user();
 // 新しい配置（v0.15.0）：受注 SES の担当者だけ。ほかの人（管理者・ほかの SES・エンジニア）は今までの配置
 // v0.38.8（01_Rules/ダッシュボードの表示.md の3章）：提案メールを送る前は「エンジニア情報絞込み」（紹介の依頼を受けた他社の SES・担当者も。送れるのは自社のエンジニアだけ）。
-// 自社が送った後は「この案件の提案メールは送信済です」（検索の欄を出さず、そのあとの仕事の記録だけ）
+// 自社が送った後は「送信済み」（検索の欄を出さず、案件票・案件提案先・募集の状態だけ）
 $phase = $phase ?? null;
 $sentView = $phase === 'sent';
 $newLayout = !$sentView && ($canMail || $phase === 'search');
 $partnerSearch = $newLayout && !$canMail;
 @endphp
-@extends('layouts.app', ['title' => id_title($c->code, $c->title), 'wide' => true, 'ttlBand' => ($newLayout ? 'エンジニア情報絞込み' : ($sentView ? 'この案件の提案メールは送信済です' : '案件情報')).'　'.id_title($c->code, $c->title)])
+@extends('layouts.app', ['title' => id_title($c->code, $c->title), 'wide' => true, 'ttlBand' => $sentView ? id_title($c->code, $c->title).'（送信済み）' : ($newLayout ? 'エンジニア情報絞込み' : '案件情報').'　'.id_title($c->code, $c->title), 'bandClass' => $sentView ? 'sent' : ''])
 @section('content')
 @if($newLayout)
 {{-- エンジニア情報絞込み（v0.37.0、261202_エンジニア絞込み_EG選考.xlsx）：
@@ -57,34 +57,21 @@ $partnerSearch = $newLayout && !$canMail;
 @endif
 @include('cases._card_apps')
 @elseif($sentView)
-{{-- この案件の提案メールは送信済です（v0.38.8）：自社の誰かが送った後。検索の欄は出さず、案件の内容とそのあとの仕事の記録 --}}
-{{-- 1段目：左＝案件票（全項目。v0.47.1 で［詳細］の画面をやめて、中身をここに出した）、右＝案件提案先（プロパー・グループ）。その下に、そのあとの仕事の記録。
-     受注 SES の担当者には、元の案件メールと「募集の状態」の変更も出す。送った案件は内容を直せないので、［編集］は出さない --}}
+{{-- 送信済み（v0.38.8）：自社の誰かが提案メールを送った後。帯を灰色にして、題の後ろに「（送信済み）」を付ける（v0.48.0） --}}
+{{-- 左＝案件票（全項目。受注 SES の担当者には、最後に「案件原文」の開け閉め）、右＝案件提案先 → 募集の状態。送った案件は内容を直せないので、［編集］は出さない。
+     返事・結果の記録、プロバイダーへの返信、やり取り、応募の表はここに出さない（エンジニアごとの［状況］から開く。v0.48.0） --}}
 <div class="cols"><div>
 <x-card title="案件票">
 @include('cases._card_case')
-</x-card>
 @if($canMail && trim((string) $c->raw_text) !== '')
-<x-card title="元の案件メール"><pre class="mailbody">{{ $c->raw_text }}</pre></x-card>
+<details class="textlink"><summary>案件原文</summary><pre class="mailbody">{{ $c->raw_text }}</pre></details>
 @endif
-@if(\App\Support\Perms::caseEdit($u, $c))
-<x-card title="募集の状態">
-<form method="post" action="{{ url('/cases/'.$c->id.'/status') }}" class="inline">@csrf
-<x-field label="募集の状態" name="status" type="select" :options="PARK_LABELS['caseStatus']" :value="$c->status" />
-<button class="btn small">変える</button></form>
-<p class="muted">提案メールを送った案件は、内容は直せません。募集の状態だけ変えられます。</p>
 </x-card>
-@endif
 </div><div>
 @include('cases._card_sent_mails')
+@if(\App\Support\Perms::caseEdit($u, $c))@include('cases._card_status')@endif
 </div></div>
 @if(!$canMail && isset($referrals) && $referrals->count())@include('cases._card_referral')@endif
-@if($canHandle)
-@include('cases._card_mails', ['mailsTitle' => '返事・結果の記録'])
-@include('cases._card_provider')
-@endif
-@include('cases._card_threads')
-@include('cases._card_apps')
 @else
 <div class="cols"><div>
 <x-card title="案件票">

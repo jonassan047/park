@@ -191,7 +191,7 @@
         '/admin/cases' => '案件情報', '/ses/cases' => '案件情報', '/admin/inbound' => '上位調整情報', '/inbound' => '上位調整情報', '/ses/invoices' => '請求情報'];
     $band = ($print || ($noTitle ?? false)) ? false : ($ttlBand ?? $bands[$path] ?? $title);
 @endphp
-@if($band)<div class="role-hero slim" style="background-image:url('{{ asset('img/hero.jpg') }}')"><p>{{ $band }}</p></div>@endif
+@if($band)<div class="role-hero slim{{ !empty($bandClass) ? ' '.$bandClass : '' }}" style="background-image:url('{{ asset('img/hero.jpg') }}')"><p>{{ $band }}</p></div>@endif
 @yield('content')
 </main>
 @unless($print)<footer class="foot"><p><span class="mark">P</span><b>{{ setting('app_name') }}</b></p><p>SES 企業のみなさまと、エンジニアが同じ木の下で。成約したときだけ、成功報酬をいただく仕組みです。</p><p>困ったときの相談先：<a href="mailto:{{ contact_email() }}">{{ contact_email() }}</a></p><p class="muted">{{ config('park.version') }}</p></footer>@endunless

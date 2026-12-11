@@ -502,7 +502,7 @@ class V0120InboundTest extends TestCase
     {
         $cm = $this->sendMail(self::SES1, $this->caseId, $this->eg1);
         $this->ingest($this->eml($this->egMail($this->eg1), 'park+'.$this->tokenOf($cm)->token.'@example.test', 'Re', '返信です。'));
-        $this->as(self::SES1)->get("/cases/{$this->caseId}")->assertOk()->assertSee('返信メール 1 件');
+        $this->as(self::SES1)->get("/ses/applications/{$this->caseId}/{$this->eg1}")->assertOk()->assertSee('返信メール 1 件'); // v0.48.0 応募の内容の画面に出す
     }
 
     // T-30：管理者の今やること

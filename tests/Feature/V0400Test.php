@@ -100,7 +100,7 @@ class V0400Test extends TestCase
         $w = $this->sentWorld();
         foreach ([self::SES1, self::AS2] as $who) { // 窓口も一般担当者も同じ
             $h = $this->as($who)->get("/cases/{$w['cid']}")->assertOk()->getContent();
-            $this->assertStringContainsString('この案件の提案メールは送信済です', $h);
+            $this->assertStringContainsString('（送信済み）', $h);
             $a = $this->pos($h, '案件票');
             $b = $this->pos($h, '案件提案先');
             $this->assertLessThan($b, $a);
@@ -119,12 +119,13 @@ class V0400Test extends TestCase
             $this->assertStringContainsString('架空 担当X', $h);
             $this->assertStringContainsString(self::BX, $h);
             $this->assertStringContainsString("/case-referrals/{$w['stid']}/sent", $h);
-            // A2 案件票は全項目をその場に出す（［詳細］の画面は無い。v0.47.1）。［編集］は出ない
+            // A2 案件票は全項目をその場に出す（［詳細］の画面は無い。v0.48.0）。［編集］は出ない
             $this->assertStringNotContainsString("/cases/{$w['cid']}/sheet", $h);
             $this->assertStringContainsString('<dt>募集人数</dt>', $h);
             $this->assertStringNotContainsString("/cases/{$w['cid']}/edit", $h);
-            // A7 返事・結果の記録は下に残る
-            $this->assertStringContainsString('返事・結果の記録', $h);
+            // A7 返事・結果の記録は出さない。行の［状況］から開く（v0.48.0）
+            $this->assertStringNotContainsString('返事・結果の記録', $h);
+            $this->assertStringContainsString("/ses/applications/{$w['cid']}/{$w['a1']}", $h);
         }
     }
 
@@ -201,7 +202,7 @@ class V0400Test extends TestCase
         $sid = $this->search($cid);
         $this->as(self::SES1)->post("/searches/$sid/extras", ['names' => '架空 宛先', 'emails' => 'extra400@example.test'])->assertRedirect(); // 形が違えば追加されず、この条件は空振りになる
         $h = $this->as(self::SES1)->get("/cases/$cid")->assertOk()->getContent();
-        $this->assertStringNotContainsString('この案件の提案メールは送信済です', $h, '何も送っていなければ送信済の画面にならない');
+        $this->assertStringNotContainsString('（送信済み）', $h, '何も送っていなければ送信済の画面にならない');
     }
 
     public function test_a6_partner_side_sent_screen_and_moved_engineer_does_not_500(): void
@@ -211,7 +212,7 @@ class V0400Test extends TestCase
         $this->assertNotNull($m);
         foreach ([self::BX, self::BY] as $who) {
             $h = $this->as($who)->get("/cases/{$w['cid']}")->assertOk()->getContent();
-            $this->assertStringContainsString('この案件の提案メールは送信済です', $h, $who);
+            $this->assertStringContainsString('（送信済み）', $h, $who);
             $this->assertStringContainsString('プロパー', $h);
             $this->assertStringContainsString('他社 花子', $h);
             $this->assertStringContainsString("/case-mails/{$m->id}/sent", $h);

@@ -114,12 +114,12 @@ class V0390ReplyCheckTest extends TestCase
     public function test_d4_apply_record_on_the_case_page_waits_for_the_check(): void
     {
         [$cid, $eid, $cm] = $this->interested();
-        $r = $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('返信を精査する')->getContent();
+        $r = $this->as(self::SES1)->get("/ses/applications/$cid/$eid")->assertOk()->assertSee('先に返信内容の精査')->getContent(); // v0.48.0 精査は、応募の内容の画面で
         $this->assertStringNotContainsString("/case-mails/{$cm->id}/submitted", $r);
         $this->as(self::SES1)->post("/case-mails/{$cm->id}/submitted")->assertSessionHas('flash.type', 'bad')->assertSessionHas('flash.msg', ReplyCheck::BLOCK);
         $this->assertSame(0, DB::table('applications')->where('case_id', $cid)->count());
         $this->passAll($cm->id);
-        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertDontSee('返信を精査する')->assertSee("/case-mails/{$cm->id}/submitted", false);
+        $this->as(self::SES1)->get("/ses/applications/$cid/$eid")->assertOk()->assertDontSee('先に返信内容の精査')->assertSee("/case-mails/{$cm->id}/provider-draft", false);
         $this->as(self::SES1)->post("/case-mails/{$cm->id}/submitted")->assertRedirect();
         $this->assertSame(1, DB::table('applications')->where('case_id', $cid)->count());
     }

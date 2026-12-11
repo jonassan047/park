@@ -112,7 +112,7 @@ class V0450GroupViewTest extends TestCase
     public function test_ac04_source_case_page_has_no_partner_counts(): void
     {
         $this->guideB2($this->referral());
-        $this->as(self::SES1)->get("/cases/{$this->cid}")->assertOk()->assertSee('担当者への依頼')->assertDontSee('案内した人数')->assertDontSee('他社 二郎')->assertDontSee('Q.Z');
+        $this->as(self::SES1)->get("/cases/{$this->cid}")->assertOk()->assertSee('案件提案先')->assertDontSee('案内した人数')->assertDontSee('他社 二郎')->assertDontSee('Q.Z');
     }
 
     // AC05：A の検索の他社の行は、B の案内・応募で変わらない

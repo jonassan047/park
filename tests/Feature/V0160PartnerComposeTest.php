@@ -406,7 +406,7 @@ class V0160PartnerComposeTest extends TestCase
         $this->assertFalse(DB::table('provider_mails')->where('inbound_mail_id', $r['id'])->where('ses_id', $this->sesId(self::SES1))->exists());
         // 案件の画面：案内済メールには partner の行が出ず、「担当者への依頼」に出る
         $page = $this->as(self::SES1)->get("/cases/{$w['cid']}")->assertOk();
-        $page->assertSee('担当者への依頼')->assertSee('あおぞらテック［', false)->assertDontSee('興味があります。');
+        $page->assertSee('グループ')->assertSee('あおぞらテック［', false)->assertDontSee('興味があります。');
         // やり取りの相手は自社（所属の会社）
         $this->assertSame($this->sesId(self::SES2), \App\Services\CaseThread::partnerFor(DB::table('cases')->find($w['cid']), DB::table('engineers')->find($w['b1'])));
     }
@@ -607,7 +607,7 @@ class V0160PartnerComposeTest extends TestCase
 
     public function test_version(): void
     {
-        $this->assertSame('v0.47.1', config('park.version'));
-        $this->get('/login')->assertOk()->assertSee('v0.47.1');
+        $this->assertSame('v0.48.0', config('park.version'));
+        $this->get('/login')->assertOk()->assertSee('v0.48.0');
     }
 }

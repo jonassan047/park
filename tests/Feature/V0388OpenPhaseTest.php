@@ -98,7 +98,7 @@ class V0388OpenPhaseTest extends TestCase
         $cid = $this->mkCase();
         $this->assertSame('search', $this->phase(self::SES1, $cid));
         $this->assertTrue($this->hasOpen(self::SES1, $cid));
-        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('エンジニア情報絞込み')->assertSee('必須項目決定')->assertDontSee('この案件の提案メールは送信済です');
+        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('エンジニア情報絞込み')->assertSee('必須項目決定')->assertDontSee('（送信済み）');
     }
 
     // 2：自社案件・送った後（自社のエンジニアへ／他社の担当者へ のどちらでも）→ 送信済
@@ -108,8 +108,8 @@ class V0388OpenPhaseTest extends TestCase
         $a1 = $this->mkEng(self::SES1, '自社 太郎', 'A.A');
         $this->mailed($cid, $a1, self::SES1);
         $this->assertSame('sent', $this->phase(self::SES1, $cid));
-        $r = $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('この案件の提案メールは送信済です')->assertDontSee('エンジニア情報絞込み')->assertDontSee('必須項目決定');
-        $r->assertSee('案件提案先')->assertSee('返事・結果の記録'); // そのあとの仕事は続けられる（v0.40.0 宛先の表と、返事・結果の記録）
+        $r = $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('（送信済み）')->assertDontSee('エンジニア情報絞込み')->assertDontSee('必須項目決定');
+        $r->assertSee('案件提案先')->assertDontSee('返事・結果の記録'); // v0.48.0 返事・結果は、行の［状況］から
 
         $cid2 = $this->mkCase();
         $this->referral($cid2, $this->mkEng(self::SES2, '他社 花子', 'B.B'));
@@ -168,7 +168,7 @@ class V0388OpenPhaseTest extends TestCase
         $this->mailed($cid, $b1, self::BY);
         foreach ([self::SES2, self::BY] as $who) {
             $this->assertSame('sent', $this->phase($who, $cid));
-            $this->as($who)->get("/cases/$cid")->assertOk()->assertSee('この案件の提案メールは送信済です')->assertDontSee('必須項目決定')->assertDontSee('架空のメール本文ZZZ')->assertDontSee('99万円');
+            $this->as($who)->get("/cases/$cid")->assertOk()->assertSee('（送信済み）')->assertDontSee('必須項目決定')->assertDontSee('架空のメール本文ZZZ')->assertDontSee('99万円');
         }
         $this->assertSame('sent', $this->phase(self::SES1, $cid), '受注 SES も G へ送っているので送信済');
     }
@@ -182,6 +182,6 @@ class V0388OpenPhaseTest extends TestCase
         $this->as(self::SES2)->get("/cases/$cid")->assertOk()->assertSee('案件票')->assertSee('辞退しました')->assertDontSee('必須項目決定');
         $this->assertSame('none', $this->phase(self::SES3, $cid));
         $this->assertNull($this->phase(self::ADMIN, $cid));
-        $this->as(self::ADMIN)->get("/cases/$cid")->assertOk()->assertDontSee('この案件の提案メールは送信済です');
+        $this->as(self::ADMIN)->get("/cases/$cid")->assertOk()->assertDontSee('（送信済み）');
     }
 }

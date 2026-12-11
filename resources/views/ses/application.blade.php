@@ -42,6 +42,10 @@
 <p><x-code :v="$g->eg_code" />　@if($asAdmin || $g->own)<a href="{{ url('/engineers/'.$g->engineer_id) }}">{{ $g->eg_name }}</a>@else{{ $g->eg_name }}@endif
 @if($g->eg_state)<small class="muted">{{ $g->eg_state }}</small>@endif</p>
 @if($asAdmin)<p>SES企業：<x-code :v="$g->ses_code" />　{{ $g->ses_name }}</p>@endif
+{{-- 先方へ返す書類（押したときの最新の内容で Excel を作る）。案件の画面の表から移した（v0.48.0） --}}
+@if(!$asAdmin && $g->own && $g->cm)<p>書類：<a href="{{ url('/case-mails/'.$g->cm->id.'/doc/resume') }}">履歴書</a>・<a href="{{ url('/case-mails/'.$g->cm->id.'/doc/careersheet') }}">業務経歴書</a>・<a href="{{ url('/case-mails/'.$g->cm->id.'/doc/careersheet-anon') }}">業務経歴書（名前を伏せる）</a></p>@endif
+@php $inN = !$asAdmin && $g->own ? \App\Services\Inbound::query(auth()->user())->where('i.case_id', $c->id)->where('i.engineer_id', $g->engineer_id)->count() : 0; @endphp
+@if($inN)<p><a href="{{ url('/inbound?case='.$c->id.'&eg='.$g->engineer_id) }}">返信メール {{ $inN }} 件</a></p>@endif
 </x-card>
 
 {{-- v0.40.0 「応募したい」のフォームの答えの全文（同じ企業の中だけ。管理者は読むだけ） --}}

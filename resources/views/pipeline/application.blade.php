@@ -35,7 +35,7 @@
 <x-card title="応募を確定させる">
 <p class="muted">応募をプロバイダーにメールで伝えて、確定させます。下書きを確かめてから送ります。送るまでは、面談・次の手順は出ません。</p>
 @if($pm)<a class="btn small" href="{{ url('/provider-mails/'.$pm->id) }}">{{ $pm->status === 'draft' ? '応募を確定させる' : 'プロバイダーへの返信を見る' }}</a>@elseif($needCheck && $showCheck)<p class="muted">先に、上の返信内容の精査（必須・問合せ・その他条件）を済ませてください。済むと［応募を確定させる］が押せます。</p>
-@elseif($needCheck)<p class="muted">{{ $why }} <a href="{{ url('/cases/'.$a->case_id.'#mails') }}">案件の画面の「案内済メール」へ</a></p>@else<x-post :action="'/case-mails/'.$cm->id.'/provider-draft'" label="応募を確定させる" />@endif
+@elseif($needCheck)<p class="muted">{{ $why }} <a href="{{ url('/cases/'.$a->case_id.'#mails') }}">案件の画面の「案件提案先」へ</a></p>@else<x-post :action="'/case-mails/'.$cm->id.'/provider-draft'" label="応募を確定させる" />@endif
 </x-card>
 @endif
 

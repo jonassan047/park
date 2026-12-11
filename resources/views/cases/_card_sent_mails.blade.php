@@ -7,6 +7,7 @@ $proper = $canHandle ? $mails : collect(); // v0.45.1 案件を振られた企�
 $state = fn ($m) => $m->eg_status === 'left' ? '（退会）' : ($m->eg_suspended_at ? '（停止中）' : '');
 @endphp
 <x-card title="案件提案先" id="sent-mails">
+<div id="mails"></div>{{-- お知らせ・やることのリンク（#mails）の行き先 --}}
 <h3>プロパー</h3>
 <x-table :head="['ID', '氏名', 'メールアドレス', '送信日', '']" :count="$proper->count()" empty="まだ送っていません。">
 @foreach($proper as $m)@php $mine = (int) $m->eg_ses_id === $sesId; @endphp<tr>
@@ -17,13 +18,13 @@ $state = fn ($m) => $m->eg_status === 'left' ? '（退会）' : ($m->eg_suspende
 <td>—</td><td>{{ $m->initials ?: '—' }}@if(!empty($m->ses_name)) <span class="muted">（{{ $m->ses_name }}）</span>@endif</td><td>—</td>
 @endif
 <td>{{ fmt_dt($m->sent_at) }}</td>
-<td>@if($mine)<a class="btn ghost small" href="{{ url('/case-mails/'.$m->id.'/sent') }}">開く</a>@else<span class="muted">—</span>@endif</td>
+<td>@if($mine)<a class="btn ghost small" href="{{ url('/case-mails/'.$m->id.'/sent') }}">開く</a> <a class="btn ghost small" href="{{ url(\App\Services\ApplyBoard::detailUrl($m->case_id, $m->engineer_id, [])) }}">状況</a>@else<span class="muted">—</span>@endif</td>
 </tr>@endforeach
 </x-table>
 @if($canMail && isset($extras) && $extras->count())
 <h4>追加の宛先</h4>
-<x-table :head="['名前', 'メールアドレス', '送信日']" :count="$extras->count()">
-@foreach($extras as $x)<tr><td>{{ $x->name ?: '—' }}</td><td>{{ $x->email }}</td><td>{{ fmt_dt($x->sent_at) }}</td></tr>@endforeach
+<x-table :head="['名前', 'メールアドレス', '送信日', '返信']" :count="$extras->count()">
+@foreach($extras as $x)<tr><td>{{ $x->name ?: '—' }}</td><td>{{ $x->email }}</td><td>{{ fmt_dt($x->sent_at) }}</td><td>@if(!empty($extraN[$x->id]))<a href="{{ url('/inbound?case='.$c->id.'&extra='.$x->id) }}">返信メール {{ $extraN[$x->id] }} 件</a>@else<span class="muted">—</span>@endif</td></tr>@endforeach
 </x-table>
 @endif
 
