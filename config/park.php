@@ -2,7 +2,7 @@
 
 // PARK の版（全画面の足元に出す。Git のタグは全段階の完了後に付ける）
 return [
-    'version' => 'v0.46.0',
+    'version' => 'v0.46.1',
     // 案件を振られた企業に、プロバイダーの金額・元のメールを見せるか（2026-12-09 TEZZO：見せない。既定は false）。
     // false のときは、金額・元のメール・面談の結果の単価・契約の先方の単価は、受注企業と管理者だけ。振られた企業の初期値は、紹介の依頼で伝えられた単価
     'group_handler_sees_money' => env('PARK_GROUP_HANDLER_SEES_MONEY', false),

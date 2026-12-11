@@ -345,4 +345,25 @@ class V0460ApplyBoardSentTest extends TestCase
         $this->assertStringNotContainsString('返事を選んでください', $d);
         $this->assertMatchesRegularExpression('/<option value="question"\s+selected/', $d);
     }
+
+    // v0.46.1 SES の画面の「提案」は P提・G提に分ける。ほかの企業の案件の G提は空欄。管理者は「提案」のまま
+    public function test_v0461_p_and_g_columns(): void
+    {
+        $w = $this->world();
+        $this->sendEg($w['sid'], $w['a1']);
+        $this->sendReferral($w);
+        $pg = function (string $who) use ($w) {
+            $c = $this->board($who)['rows']->firstWhere('id', $w['cid']);
+            return [$c->n_p, $c->n_g];
+        };
+        $this->assertSame([1, 1], $pg(self::SES1));
+        $this->assertSame([0, ''], $pg(self::BX));
+
+        $h = $this->html(self::SES1);
+        $this->assertStringContainsString('<th>P提</th><th>G提</th><th>検討</th>', $h);
+        $this->assertStringNotContainsString('<th>提案</th>', $h);
+        $a = $this->as(self::ADMIN)->get('/admin/applications')->assertOk()->getContent();
+        $this->assertStringContainsString('<th>提案</th><th>検討</th>', $a);
+        $this->assertStringNotContainsString('<th>P提</th>', $a);
+    }
 }

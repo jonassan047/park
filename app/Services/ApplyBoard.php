@@ -240,6 +240,10 @@ class ApplyBoard
             $c->staff = $asks->get($c->id, collect());
             // 提案＝送った相手の数：エンジニアの行の全部（返事待ちも）と、貴社が送った担当者の行。届いた依頼の行は数えない
             $c->n_total = $c->egs->count() + $c->staff->where('side', self::ASK_SENT)->count();
+            // v0.46.1 SES の画面は、ダッシュボードと同じ P提／G提 に分けて出す（2026-12-11 TEZZO）。
+            // P提＝自社のエンジニアの行の数。G提＝紹介の依頼を送った企業の数（1社1件）。ほかの企業の案件は空欄
+            $c->n_p = $c->egs->count();
+            $c->n_g = $sent && (int) $c->source_ses_id === $sid ? $c->staff->where('side', self::ASK_SENT)->unique('company_id')->count() : '';
             $can = $sent ? self::canAdd($u, $c, $won) : ['eg' => false, 'staff' => false];
             $c->can_add_eg = $can['eg'];
             $c->can_add_staff = $can['staff'];

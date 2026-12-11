@@ -1,7 +1,9 @@
 {{-- 「エンジニア応募状況一覧」の表（SES と管理者で共用）。$board・$q、$base は詳細画面の URL の頭。$asAdmin は管理者の表（エンジニアの行に SES企業を出す） --}}
 <div class="tablewrap"><table class="apply-sheet">
-<colgroup>@foreach([96, 108, 122, 198, 288, 100, 100, 100, 46, 46, 46, 46] as $w)<col style="width:{{ round($w * 100 / 1296, 3) }}%">@endforeach</colgroup>
-<thead><tr><th>ID</th><th colspan="3">案件</th><th>必須項目</th><th>案件受信日</th><th>返信期日</th><th>案件始動日</th><th>提案</th><th>検討</th><th>見送</th><th>応募</th></tr></thead>
+{{-- v0.46.1 SES の画面は「提案」を P提・G提の2列に分ける（右の件数の列は5つ）。管理者は「提案」のまま4つ --}}
+@php $nums = $asAdmin ? 4 : 5; @endphp
+<colgroup>@foreach(array_merge([96, 108, 122, 198, $asAdmin ? 288 : 242, 100, 100, 100], array_fill(0, $nums, 46)) as $w)<col style="width:{{ round($w * 100 / 1296, 3) }}%">@endforeach</colgroup>
+<thead><tr><th>ID</th><th colspan="3">案件</th><th>必須項目</th><th>案件受信日</th><th>返信期日</th><th>案件始動日</th>@if($asAdmin)<th>提案</th>@else<th>P提</th><th>G提</th>@endif<th>検討</th><th>見送</th><th>応募</th></tr></thead>
 <tbody>
 @forelse($board['rows'] as $c)
 @php $skills = implode('、', skill_items($c->required_skills)); @endphp
@@ -11,7 +13,7 @@
 <td class="date">{{ $c->created_at ? fmt_date($c->created_at) : 'ー' }}</td>
 <td class="date">{{ $c->deadline ? fmt_date($c->deadline) : 'ー' }}</td>
 <td class="date">{{ $c->start_date ? fmt_date($c->start_date) : 'ー' }}</td>
-@foreach([$c->n_total, $c->n_review, $c->n_skip, $c->n_applied] as $n)<td class="num">{{ $n }}</td>@endforeach
+@foreach(array_merge($asAdmin ? [$c->n_total] : [$c->n_p, $c->n_g], [$c->n_review, $c->n_skip, $c->n_applied]) as $n)<td class="num">{{ $n }}</td>@endforeach
 </tr>
 @php
 // 左の空き列は、案件の下の行（エンジニア・担当者・追加のボタン）をまとめて1つ。担当者と追加の行は SES の画面だけ（v0.46.0）
@@ -42,7 +44,7 @@ $fallback = $g->cm && $g->cm->reply !== 'none' ? \App\Services\ApplyBoard::REPLY
 @if(!$lines && $fallback !== '')<div class="apply-line">{{ mb_strimwidth($fallback, 0, \App\Services\ApplyAnswers::SHORT * 2, '…') }}</div>@endif
 </td>
 <td>@if($g->own)<a class="btn ghost small" href="{{ url('/engineers/'.$g->engineer_id) }}">開く</a>@else<span class="muted">—</span>@endif</td>
-<td colspan="4">@if(in_array($g->state, ['request', 'drafting'], true) && in_array($g->can_act, ['source', 'partner'], true))<a class="btn reg small" href="{{ $detail }}#reply-check">応募書類作成</a>@elseif($g->state === 'applied')<span class="apply-done">応募済</span>@endif</td>
+<td colspan="{{ $nums }}">@if(in_array($g->state, ['request', 'drafting'], true) && in_array($g->can_act, ['source', 'partner'], true))<a class="btn reg small" href="{{ $detail }}#reply-check">応募書類作成</a>@elseif($g->state === 'applied')<span class="apply-done">応募済</span>@endif</td>
 @endif
 </tr>
 @endforeach
@@ -59,12 +61,12 @@ $fallback = $g->cm && $g->cm->reply !== 'none' ? \App\Services\ApplyBoard::REPLY
 @endif
 </td>
 <td><a class="btn ghost small" href="{{ url($t->url) }}">開く</a></td>
-<td colspan="4"></td>
+<td colspan="{{ $nums }}"></td>
 </tr>
 @endforeach
 @if($addRow)
 <tr class="apply-add" data-add="{{ $c->id }}">@if($c->egs->isEmpty() && $c->staff->isEmpty())<td class="blank"></td>@endif
-<td colspan="11"><form method="post" action="{{ url('/ses/applications/'.$c->id.'/add') }}" class="inline">@csrf
+<td colspan="{{ 7 + $nums }}"><form method="post" action="{{ url('/ses/applications/'.$c->id.'/add') }}" class="inline">@csrf
 @foreach($q as $k => $v)@foreach((array) $v as $x)<input type="hidden" name="{{ $k }}{{ is_array($v) ? '[]' : '' }}" value="{{ $x }}">@endforeach @endforeach
 @if($c->can_add_eg)<button class="btn ghost small" name="kind" value="eg">EG を追加</button>@endif
 @if($c->can_add_staff) <button class="btn ghost small" name="kind" value="staff">担当者を追加</button>@endif
@@ -72,6 +74,6 @@ $fallback = $g->cm && $g->cm->reply !== 'none' ? \App\Services\ApplyBoard::REPLY
 @endif
 @endif
 @empty
-<tr><td colspan="12" class="muted">{{ $asAdmin ? 'エンジニアの返事・応募がある案件は、まだありません。' : '貴社がエンジニア・担当者へ送った案件は、まだありません。' }}</td></tr>
+<tr><td colspan="{{ 8 + $nums }}" class="muted">{{ $asAdmin ? 'エンジニアの返事・応募がある案件は、まだありません。' : '貴社がエンジニア・担当者へ送った案件は、まだありません。' }}</td></tr>
 @endforelse
 </tbody></table></div>

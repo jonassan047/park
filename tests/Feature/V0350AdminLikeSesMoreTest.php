@@ -311,16 +311,21 @@ class V0350AdminLikeSesMoreTest extends TestCase
                 return $x[1].':'.($s[1] ?? '');
             }, $m);
         };
-        $counts = function (string $h) {
-            preg_match_all('/<td class="num">(\d+)<\/td>/', $h, $m);
-            return $m[1];
+        // v0.46.1 SES の画面は「提案」が P提・G提の2列。依頼の行が無いので、P提が管理者の「提案」と同じになる（G提の列は外して比べる）
+        $counts = function (string $h, bool $ses = false) {
+            preg_match_all('/<tr class="apply-case".*?<\/tr>/s', $h, $rows);
+            return array_map(function ($r) use ($ses) {
+                preg_match_all('/<td class="num">(\d*)<\/td>/', $r, $m);
+                if ($ses) array_splice($m[1], 1, 1);
+                return $m[1];
+            }, $rows[0]);
         };
         foreach ([[self::SES1, $this->a()], [self::SES2, $this->b()]] as [$who, $sid]) {
             $mine = $this->page('/ses/applications', $who);
             $adm = $this->page('/admin/applications?ses='.$sid);
             $this->assertNotEmpty($states($mine));
             $this->assertSame($states($mine), $states($adm));
-            $this->assertSame($counts($mine), $counts($adm));
+            $this->assertSame($counts($mine, true), $counts($adm));
         }
         $q = 'f=1&amp;state%5B0%5D=progress&amp;ses='.$this->a();
         $h = $this->page('/admin/applications?f=1&state[]=progress&ses='.$this->a());
