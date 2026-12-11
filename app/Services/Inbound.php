@@ -541,6 +541,16 @@ class Inbound
         return self::query((object) ['role' => 'ses', 'ses_id' => $sesId])->whereNull('i.ses_read_at')->whereNull('i.auto')->orderBy('i.id')->get();
     }
 
+    // v0.47.0 上位調整の画面の「届いたメール」の数：自社が読んでいない返信のうち、応募（案件とエンジニアの組）に結び付かないもの。
+    // 結び付くものは、その応募の上位調整の画面に出る
+    public static function unreadWithoutApp($u): int
+    {
+        return self::query($u)->whereNull('i.ses_read_at')->whereNull('i.auto')
+            ->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from('applications as ap')
+                ->whereColumn('ap.case_id', 'i.case_id')->whereColumn('ap.engineer_id', 'i.engineer_id')->where('ap.ses_id', (int) $u->ses_id))
+            ->count();
+    }
+
     public static function unlinkedCount(): int
     {
         return DB::table('inbound_mails')->where('status', 'unlinked')->count();

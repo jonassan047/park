@@ -757,3 +757,162 @@ form.filters:has(select[name="ses"]) { margin-bottom: 12px; }
 /* 管理者のエンジニア一覧：操作のボタンは2つずつ折り返して枠の中に収める（2026-12-01 TEZZO） */
 .tablewrap > table td.row-ops { white-space: normal; }
 td.row-ops > div { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; width: 140px; margin-left: auto; }
+
+/* =====================================================================
+   v0.47.0 面談の流れ（段階の帯・いまやること・あなたの番）と、先方の画面
+   ===================================================================== */
+
+/* ----- 選ぶボタン（ラジオをボタンの形に。ラジオと中身の欄は同じ親に並べて、CSS だけで出し分ける） ----- */
+.seg-in { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; padding: 0; }
+label.seg { display: inline-block; padding: 7px 20px; margin: 0 0 10px; background: #fff; border: 2px solid var(--blue3); color: var(--blue-dark); font-weight: 700; cursor: pointer; border-radius: 0; }
+label.seg + .seg-in + label.seg { margin-left: -2px; }
+.seg-in:first-of-type + label.seg { border-radius: 999px 0 0 999px; }
+label.seg:not(:has(~ label.seg)) { border-radius: 0 999px 999px 0; }
+.seg-in:checked + label.seg { background: var(--blue-dark); border-color: var(--blue-dark); color: #fff; position: relative; }
+.seg-in:focus-visible + label.seg { outline: 3px solid var(--blue); outline-offset: 2px; }
+.slot-row, .style-pick, .attend-pick { display: flex; flex-wrap: wrap; align-content: flex-start; border: 1px solid var(--blue3); border-radius: 14px; padding: 8px 14px 4px; margin: 0 0 12px; min-width: 0; }
+.slot-row > legend, .style-pick > legend, .attend-pick > legend, .result-pick legend, .answer-slot > legend { font-weight: 800; padding: 0 6px; }
+legend i { font-style: normal; color: var(--bad); margin-left: 8px; font-size: 11px; }
+.answer-slot { border: 1px solid var(--blue3); border-radius: 14px; padding: 4px 14px; margin: 0 0 10px; min-width: 0; }
+
+/* 候補の行：日時を指定／大まかに指定 */
+.slot-row > .slot-exact, .slot-row > .slot-rough { flex: 0 0 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 12px; }
+.slot-row input[value=rough]:checked ~ .slot-exact { display: none; }
+.slot-row input[value=exact]:checked ~ .slot-rough { display: none; }
+.slot-more > summary { font-weight: 700; color: var(--blue-dark); margin: 4px 0 10px; }
+
+/* 面談の形式：オンラインは URL だけ、対面は場所だけ。どちらでも・未選択は両方 */
+.style-pick > .field { flex: 0 0 100%; }
+.style-pick input[value=online]:checked ~ .f-place { display: none; }
+.style-pick input[value=onsite]:checked ~ .f-online { display: none; }
+
+/* 面談の結果：選んだ結果の欄だけ出す */
+.result-pick { display: flex; flex-wrap: wrap; gap: 8px; }
+.result-pick > label.seg, .result-pick > label.seg:not(:has(~ label.seg)), .result-pick > .seg-in:first-of-type + label.seg { border-radius: 999px; margin: 0; }
+.result-pick > fieldset { display: none; flex: 0 0 100%; border: 1px solid var(--blue3); border-radius: 14px; padding: 8px 14px; margin: 6px 0 0; min-width: 0; }
+.result-pick input[value=ok]:checked ~ fieldset.r-ok,
+.result-pick input[value=next]:checked ~ fieldset.r-next,
+.result-pick input[value=hold]:checked ~ fieldset.r-hold,
+.result-pick input[value=decline]:checked ~ fieldset.r-decline { display: block; }
+
+/* ----- 段階の帯（いまどこか・番はだれか） ----- */
+.flow-steps.upper-steps { background: #fff; border: 1px solid var(--blue3); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px 14px 12px; margin: 0 0 10px; }
+.upper-steps .steps-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 14px; }
+.upper-steps .steps-say { font-weight: 700; }
+.flow-steps.upper-steps ol { display: flex; gap: 0; }
+.flow-steps.upper-steps li { flex: 1 1 0; min-width: 0; position: relative; background: none; border: 0; border-radius: 0; padding: 0 2px; text-align: center; font-size: 12px; line-height: 1.4; color: var(--sub); }
+.flow-steps.upper-steps li::before { content: ""; position: absolute; top: 14px; right: 50%; width: 100%; height: 4px; background: var(--blue3); }
+.flow-steps.upper-steps li:first-child::before { display: none; }
+.flow-steps.upper-steps li.done::before, .flow-steps.upper-steps li.now::before { background: var(--blue); }
+.upper-steps li i { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; margin: 0 auto 6px; border-radius: 50%; border: 3px solid var(--blue3); background: #fff; font-style: normal; font-weight: 800; font-size: 13px; }
+.upper-steps li span { display: block; }
+.upper-steps li.done i { background: var(--blue3); color: var(--blue-dark); }
+.upper-steps li.now { color: var(--ink); font-weight: 800; font-size: 13px; }
+.upper-steps li.now i { background: var(--blue-dark); border-color: var(--blue-dark); color: #fff; box-shadow: 0 0 0 5px var(--blue2); }
+.flow-steps.upper-steps.compact { box-shadow: none; padding: 10px 10px 8px; }
+.upper-steps.compact .steps-head { margin-bottom: 10px; }
+
+/* 番の札：担当者・本人・先方で色を分ける。地は薄く、字は濃く */
+.turn { display: inline-block; padding: 3px 16px; border-radius: 999px; border: 2px solid; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.turn b { font-size: 16px; font-weight: 800; }
+.turn-staff { background: #fdebd8; color: #7a4a12; border-color: #f2cd9c; }
+.turn-eg { background: #fae4e9; color: #8a2a45; border-color: #efc2cd; }
+.turn-pv, .turn-none { background: #eceeed; color: #4a4f4c; border-color: #d3d7d5; }
+.steps-who { display: flex; flex-wrap: wrap; gap: 2px 28px; margin: 0 4px 16px; }
+
+/* ----- いまやること（画面でいちばん目立つカード） ----- */
+.card.now-card { margin-bottom: 14px; }
+.card.now-card > header h2 { font-size: 20px; }
+.card.now-card > .body { padding: 18px 22px; }
+.card.now-card form.narrow { margin-left: 0; margin-right: 0; }
+.now-label { display: inline-block; border-radius: 999px; padding: 2px 14px; font-weight: 800; font-size: 12px; background: #fff; white-space: nowrap; }
+.card.now-card.is-act { border: 3px solid var(--blue-dark); box-shadow: 0 10px 26px rgba(var(--darkest-rgb), .18); }
+.card.now-card.is-act > header { background: var(--blue-dark); color: #fff; }
+.card.now-card.is-act .now-label { background: #fdebd8; color: #7a4a12; }
+.card.now-card.is-wait { border: 2px solid var(--blue); }
+.card.now-card.is-closed { border: 2px solid #d3d7d5; }
+.card.now-card.is-closed > header { background: #eceeed; }
+.quote { background: var(--blue2); border-left: 5px solid var(--blue); border-radius: 8px; padding: 10px 14px; }
+.attend-say { font-size: 19px; font-weight: 800; margin: 0 0 8px; }
+
+/* 担当者が出られる候補の一覧（「同席しない」のときは、印の列を薄くする） */
+.attend-pick > p, .attend-pick > .cand-list { flex: 0 0 100%; }
+.cand-list { list-style: none; margin: 0 0 6px; padding: 0; }
+.cand-list li label { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 14px; border: 1px solid var(--blue3); border-radius: 12px; padding: 9px 14px; margin-bottom: 6px; cursor: pointer; }
+.cand-text { font-weight: 700; }
+.cand-mine { white-space: nowrap; }
+.attend-pick input[value="0"]:checked ~ .cand-list .cand-mine { opacity: .3; }
+.ask-form { max-width: 820px; margin: 0 auto; }
+
+/* 本人の回答（○×） */
+.answer-list { list-style: none; margin: 0 0 10px; padding: 0; }
+.answer-list li { display: flex; gap: 12px; border: 1px solid var(--blue3); border-radius: 12px; padding: 7px 14px; margin-bottom: 6px; }
+.answer-list li b { min-width: 2.6em; }
+.answer-list li.yes { background: var(--blue2); font-weight: 700; }
+.answer-list li.no { background: #f2f2f2; color: #6b6b6b; }
+
+/* たまに使う操作は、1つずつの箱に折りたたむ */
+.sub-ops { margin-bottom: 20px; }
+details.fold { background: #fff; border: 1px solid var(--blue3); border-radius: 14px; padding: 0 16px; margin: 0 0 8px; }
+details.fold > summary { padding: 9px 0; margin: 0; font-weight: 700; color: var(--blue-dark); }
+.fold-body { padding: 4px 0 14px; }
+
+/* ----- 上位調整の1画面：あなたの番・届いたメール ----- */
+.card.turn-card { border: 2px solid var(--blue); }
+table.my-turn td { vertical-align: middle; }
+table.my-turn td.do { font-weight: 800; }
+table.my-turn td.go { text-align: right; white-space: nowrap; }
+.mailbox-line { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 14px; background: #fff; border: 1px solid var(--blue3); border-radius: var(--radius); padding: 9px 16px; margin: 0 0 16px; }
+.mailbox-line p { margin: 0; }
+.section-head { font-size: 16px; margin: 20px 0 8px; padding-left: 10px; border-left: 6px solid var(--blue); }
+.running { margin-bottom: 14px; }
+.running-name { margin: 0 0 4px; font-weight: 700; }
+
+@media (max-width: 640px) {
+  /* 段階の帯は縦に並べる */
+  .flow-steps.upper-steps ol { flex-direction: column; gap: 6px; }
+  .flow-steps.upper-steps li { display: flex; align-items: center; gap: 10px; text-align: left; }
+  .flow-steps.upper-steps li::before { display: none; }
+  .upper-steps li i { margin: 0; flex: none; width: 28px; height: 28px; }
+  .turn { white-space: normal; }
+  .card.now-card > .body { padding: 14px 12px; }
+}
+
+/* ----- 先方の画面（ログインの無い人。本体と同じ見た目で、メニューは無い） ----- */
+.pv header.top { position: static; }
+.pv header.top .wrap { max-width: 760px; justify-content: space-between; flex-wrap: wrap; min-height: 68px; padding-left: 0; }
+.pv-head .logo { gap: 10px; }
+.pv-head .logo:hover { transform: none; }
+.pv-head .logodome { width: 108px; height: 68px; }
+.pv-head .logodome img { width: 108px; height: 64px; }
+.pv-head .logo .name { font-size: 28px; }
+.pv-from { text-align: right; line-height: 1.5; }
+.pv-from b { display: block; font-size: 15px; }
+.pv-from small { display: block; color: var(--sub); }
+.pv main.wrap { max-width: 760px; }
+.pv input, .pv select, .pv textarea { font-size: 16px; }
+.pv .btn { white-space: normal; }
+.pv-send { text-align: center; margin: 8px 0 18px; }
+.pv-send .btn.big { min-width: 280px; }
+.pv-others { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.pv-message .body { text-align: center; padding: 28px 20px; }
+.pv-thanks { font-size: 16px; }
+.pv .dl dd { overflow-wrap: anywhere; }
+.pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.slot-choice { display: flex; align-items: center; gap: 14px; border: 2px solid var(--blue3); border-radius: 14px; padding: 12px 16px; margin-bottom: 8px; background: #fff; cursor: pointer; }
+.slot-choice input { width: 20px; height: 20px; flex: none; margin: 0; }
+.slot-choice small { margin-left: 8px; }
+.slot-choice:has(input:checked) { border-color: var(--blue-dark); background: var(--blue2); }
+
+@media (max-width: 560px) {
+  .pv header.top .wrap { flex-direction: column; align-items: flex-start; gap: 2px; padding: 0 12px 8px 0; }
+  .pv-from { text-align: left; padding-left: 12px; }
+  .pv main.wrap { padding: 0 10px; }
+  .pv .card > .body { padding: 12px; }
+  .pv .dl { grid-template-columns: 1fr; gap: 0; }
+  .pv .dl dd { margin-bottom: 6px; }
+  .pv .btn.big { width: 100%; min-width: 0; }
+  .pv-others .btn { width: 100%; text-align: center; }
+  .slot-row > .slot-exact, .slot-row > .slot-rough { grid-template-columns: minmax(0, 1fr); }
+  label.seg { padding: 7px 14px; }
+}

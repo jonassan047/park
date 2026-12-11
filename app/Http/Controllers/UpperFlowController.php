@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Services\CaseHandler;
 use App\Services\CaseThread;
 use App\Services\ContractFiles;
+use App\Services\Inbound;
 use App\Services\Notifier as N;
 use App\Services\PvLinks;
 use App\Services\UpperFlow;
@@ -52,10 +53,8 @@ class UpperFlowController extends Controller
         [$a, $case] = $this->row($r, $id);
         $u = $r->user();
         $source = UpperFlow::isHandler($u, $a); // 先方とのやり取りを操作できる人（担当企業の担当者）
-        $home = $source;
         $full = $source || $u->role === 'admin'; // 先方の原文を見られる人
-        $partner = false;
-        $eg = DB::table('engineers')->find($a->engineer_id);
+        $eg =DB::table('engineers')->find($a->engineer_id);
         $pending = UpperFlow::pendingRelay([$a->id])->get($a->id, collect());
 
         $ivs = DB::table('interviews')->where('application_id', $a->id)->orderBy('round')->get()->map(fn ($iv) => UpperFlow::viewInterview($u, $iv, $case, $pending));
@@ -70,8 +69,8 @@ class UpperFlowController extends Controller
         $noContract = $pending->contains(fn ($x) => $x->kind === 'result_decline' && !empty((json_decode((string) $x->data, true) ?: [])['no_contract']));
         $contract = DB::table('contracts')->where('application_id', $a->id)->first();
         $status = UpperFlow::statusFor($u, $a);
-        $flags = $full ? (UpperFlow::flags([(int) $a->id])[(int) $a->id] ?? []) : [];
-        if (!$flags && $home && $iv && $iv->stage === 'pv_offered') $flags = ['エンジニアの日程の回答待ち'];
+        // v0.47.0 段階の帯と「いまやること」。契約に至らなかったときの合格の連絡は、伝えるものに数えない
+        $progress = UpperFlow::progress($a, $iv, $replies, $noContract ? $pending->where('kind', '!=', 'result_ok') : $pending, false);
 
         $threadUrl = null;
         if ($source && $eg && (CaseThread::threadsFor($u, (int) $case->id, $eg)->isNotEmpty() || CaseThread::canStart($u, $case, $eg))) {
@@ -80,14 +79,17 @@ class UpperFlowController extends Controller
 
         return view('upper.show', [
             'seesPv' => CaseHandler::canSeeMoney($u, $case), // プロバイダーの単価（面談の結果の単価・先方の単価）を見られるか。振られた企業は見られない
-            'a' => $a, 'case' => $case, 'eg' => $eg, 'source' => $source, 'home' => $home, 'full' => $full, 'partner' => $partner,
-            // 氏名と ID を出せるのは、管理者と担当企業の担当者
-            'showName' => $u->role === 'admin' || $home,
+            'a' => $a, 'case' => $case, 'eg' => $eg, 'source' => $source, 'full' => $full,
+            'progress' => $progress,
+            'askedSlots' => $cur ? UpperFlow::askedSlots($cur) : collect(),
+            'askedBy' => $cur && $cur->asked_by ? DB::table('users')->find($cur->asked_by) : null,
+            // この応募（案件とエンジニアの組）の受信メール。見える範囲は Inbound::query が決める
+            'mails' => Inbound::query($u)->where('i.case_id', $a->case_id)->where('i.engineer_id', $a->engineer_id)->orderByDesc('i.received_at')->orderByDesc('i.id')->get(),
+            'proposalAt' => UpperFlow::proposal((int) $a->case_id, (int) $a->engineer_id)->sent_at ?? null,
             'sourceStaff' => UpperFlow::staffFor($case, (int) $a->engineer_id),
-            'homeStaff' => collect(),
-            'sourceSes' => $case->source_ses_id ? DB::table('ses_companies')->find($case->source_ses_id) : null,
+            'sourceSes' =>$case->source_ses_id ? DB::table('ses_companies')->find($case->source_ses_id) : null,
             'pv' => $full && $case->provider_id ? DB::table('providers')->find($case->provider_id) : null,
-            'status' => $status, 'flags' => $flags, 'ivs' => $ivs, 'iv' => $iv, 'slots' => $slots, 'egText' => $egText,
+            'status' => $status, 'ivs' => $ivs, 'iv' => $iv, 'slots' => $slots, 'egText' => $egText,
             'replies' => $replies, 'pending' => $pending, 'noContract' => $noContract, 'question' => $question, 'threadUrl' => $threadUrl,
             'contract' => $contract,
             'links' => $full ? DB::table('pv_links')->where('case_id', $a->case_id)->where('engineer_id', $a->engineer_id)->orderByDesc('id')->limit(5)->get() : collect(),
@@ -126,6 +128,14 @@ class UpperFlowController extends Controller
     public function noContract(Request $r, int $id)
     {
         return $this->back($id, UpperFlow::noContract($r->user(), $this->source($r, $id), $r->all()));
+    }
+
+    // v0.47.0 同席を決めて、本人に相談する（担当企業の担当者だけ）
+    public function ask(Request $r, int $id)
+    {
+        [$iv, $a] = $this->iv($r, $id);
+        abort_unless(UpperFlow::isHandler($r->user(), $a), 403);
+        return $this->back((int) $a->id, UpperFlow::ask($r->user(), $a, $iv, $r->all()));
     }
 
     // エンジニアの回答の代理（担当企業の担当者だけ）

@@ -1,31 +1,35 @@
-@extends('layouts.pv')
+@extends('layouts.pv', ['screen' => $heading])
 @section('body')
-<form method="post" action="{{ url('/p/'.$token.'/'.$action) }}" class="card">@csrf
-    <h1>{{ $heading }}</h1>
-    <p class="muted">面談の候補を、1つ以上（{{ \App\Services\UpperFlow::MAX_SLOTS }}つまで）お入れください。</p>
-    @include('partials.slot-rows', ['name' => 'slots', 'count' => \App\Services\UpperFlow::MAX_SLOTS, 'grid' => 'grid'])
-    <button type="button" class="sub" data-slot-add hidden>候補を足す</button>
-
-    <label for="duration">所要時間（任意）</label>
-    <select id="duration" name="duration">
-        <option value="">—</option>
-        @foreach (\App\Services\UpperFlow::DURATIONS as $t)<option value="{{ $t }}" @selected(old('duration', $iv->duration ?? null) === $t)>{{ $t }}</option>@endforeach
-    </select>
-
-    <label>面談の形式（必須）</label>
-    @foreach (PARK_LABELS['ivStyle'] as $k => $t)
-        <label class="pick"><input type="radio" name="style" value="{{ $k }}" required @checked(old('style', $iv->style ?? null) === $k)> {{ $t }}</label>
-    @endforeach
-
-    <label for="place">場所（対面のときは必須）</label>
-    <input type="text" id="place" name="place" maxlength="255" value="{{ old('place', $iv->place ?? '') }}">
-    <label for="online_info">オンラインの方法・URL（任意）</label>
-    <input type="text" id="online_info" name="online_info" maxlength="255" value="{{ old('online_info', $iv->online_info ?? '') }}">
-    <label for="agenda">面談の中心的な議題（必須）</label>
-    <textarea id="agenda" name="agenda" rows="4" maxlength="1000" required>{{ old('agenda', $iv->request_note ?? '') }}</textarea>
-    <label for="note">連絡事項（任意）</label>
-    <textarea id="note" name="note" rows="3" maxlength="1000">{{ old('note') }}</textarea>
-    <button>送信する</button>
-    <p class="muted">ご回答は1回だけです。送信の前に内容をお確かめください。</p>
+<form method="post" action="{{ url('/p/'.$token.'/'.$action) }}">@csrf
+    <section class="card">
+        <header><h2>面談の候補</h2></header>
+        <div class="body">
+            <p class="muted">面談の候補を、1つ以上（{{ \App\Services\UpperFlow::MAX_SLOTS }}つまで）お入れください。</p>
+            @include('partials.slot-rows', ['name' => 'slots', 'count' => \App\Services\UpperFlow::MAX_SLOTS, 'open' => \App\Services\UpperFlow::FIRST_ROWS])
+        </div>
+    </section>
+    <section class="card">
+        <header><h2>面談の形式</h2></header>
+        <div class="body">
+            <label class="field"><span>所要時間（任意）</span>
+                <select name="duration">
+                    <option value="">—</option>
+                    @foreach (\App\Services\UpperFlow::DURATIONS as $t)<option value="{{ $t }}" @selected(old('duration', $iv->duration ?? null) === $t)>{{ $t }}</option>@endforeach
+                </select>
+            </label>
+            @include('pv._style', ['choices' => array_keys(PARK_LABELS['ivStyle']), 'style' => $iv->style ?? null, 'place' => $iv->place ?? '', 'onlineInfo' => $iv->online_info ?? ''])
+        </div>
+    </section>
+    <section class="card">
+        <header><h2>議題・連絡事項</h2></header>
+        <div class="body">
+            <label class="field"><span>面談の中心的な議題<i>必須</i></span><textarea name="agenda" rows="4" maxlength="1000" required>{{ old('agenda', $iv->request_note ?? '') }}</textarea></label>
+            <label class="field"><span>連絡事項（任意）</span><textarea name="note" rows="3" maxlength="1000">{{ old('note') }}</textarea></label>
+        </div>
+    </section>
+    <div class="pv-send">
+        <button class="btn big">送信する</button>
+        <p class="muted">ご回答は1回だけです。送信の前に内容をお確かめください。</p>
+    </div>
 </form>
 @endsection

@@ -158,6 +158,10 @@ class V0440FlowTest extends TestCase
         $this->assertSame(1, $this->noteCount($this->eg($eid), '面談の依頼が来ました'));
         $this->screens($eid, '候補');
 
+        // v0.47.0 担当者が同席を決めて、本人に相談する（回答はそのあと）
+        $this->ok($this->as(self::SES1)->post("/interviews/{$iv->id}/upper/ask", ['attend' => '0']));
+        $this->assertSame('eg_asked', $this->ivOf(1)->stage);
+
         // EG の回答
         $slots = DB::table('interview_slots')->where('interview_id', $iv->id)->orderBy('seq')->pluck('id')->all();
         $this->as($this->eg($eid))->get("/eg/interviews/{$iv->id}/answer")->assertOk()->assertSee('V0440TOPIC');
@@ -419,6 +423,7 @@ class V0440FlowTest extends TestCase
         $this->pvPost($this->token('interview'), 'interview', $this->request());
         $iv = $this->ivOf(1);
         $slot = DB::table('interview_slots')->where('interview_id', $iv->id)->value('id');
+        $this->ok($this->as(self::SES1)->post("/interviews/{$iv->id}/upper/ask", ['attend' => '0']));
         // EG の回答：何も選ばない → エラー
         $this->as($this->eg($eid))->post("/eg/interviews/{$iv->id}/answer", [])->assertRedirect();
         $this->assertSame('bad', session('flash.type'));

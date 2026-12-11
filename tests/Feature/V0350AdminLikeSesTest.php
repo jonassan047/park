@@ -251,8 +251,9 @@ class V0350AdminLikeSesTest extends TestCase
     {
         extract($this->w);
         $h = $this->page('/admin/upper');
-        $this->assertStringContainsString('href="'.url('/admin/upper').'" class="on">上位調整一覧</a>', $h);
-        $this->assertStringContainsString('受信メール', $h);
+        // v0.47.0 下の段は無い。タブ「上位調整」が選択中で、受信メールは画面の中のリンクから
+        $this->assertStringContainsString('href="'.url('/admin/upper').'" class="tab on"', $h);
+        $this->assertStringContainsString('href="'.url('/admin/inbound').'"', $h);
         $this->assertStringContainsString('data-eg="'.$egA.'"', $h);
         $this->assertStringContainsString($this->code('ses_companies', $this->a()), $this->rows($h));
         $this->assertStringNotContainsString('data-eg="'.$egA.'"', $this->page('/admin/upper?ses='.$this->b()));

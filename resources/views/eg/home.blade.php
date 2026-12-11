@@ -13,7 +13,7 @@
 </x-table><p class="muted">すでに経験票にある案件は、その案件の「編集」で直してから、ここの「経験票に追加」で新しく書いても構いません（古いほうは消せます）。</p></x-card>@endif
 @if($ivs->count())
 <x-card title="面談の予定"><x-table :head="['日時', '案件', '']">
-@foreach($ivs as $iv)<tr><td>{{ fmt_dt($iv->scheduled_at) }}@if(!empty($iv->stage)) {{ badge('ivStage', $iv->stage) }}@endif</td><td><x-code :v="$iv->case_code" />　{{ $iv->title }}</td><td>@if(($iv->stage ?? null) === 'pv_offered')<a class="btn small" href="{{ url('/eg/interviews/'.$iv->id.'/answer') }}">日程を回答する</a> @elseif(($iv->stage ?? null) === 'eg_answered')<a class="btn ghost small" href="{{ url('/eg/interviews/'.$iv->id.'/answer') }}">回答を直す</a> @endif<a class="btn small" href="{{ url('/interviews/'.$iv->id) }}">面談対策の Q&A を見る</a></td></tr>@endforeach
+@foreach($ivs as $iv)<tr><td>{{ fmt_dt($iv->scheduled_at) }}@if(!empty($iv->stage)) {{ badge('ivStage', $iv->stage) }}@endif</td><td><x-code :v="$iv->case_code" />　{{ $iv->title }}</td><td>@if(($iv->stage ?? null) === 'pv_offered')<a class="btn ghost small" href="{{ url('/eg/interviews/'.$iv->id.'/answer') }}">依頼の内容を見る</a> @elseif(($iv->stage ?? null) === 'eg_asked')<a class="btn small" href="{{ url('/eg/interviews/'.$iv->id.'/answer') }}">日程を回答する</a> @elseif(($iv->stage ?? null) === 'eg_answered')<a class="btn ghost small" href="{{ url('/eg/interviews/'.$iv->id.'/answer') }}">回答を直す</a> @endif<a class="btn small" href="{{ url('/interviews/'.$iv->id) }}">面談対策の Q&A を見る</a></td></tr>@endforeach
 </x-table></x-card>
 @endif
 @if($needFollow)<x-card title="配属後のひとこと"><p>「{{ $contract->title }}」が始まりました。困りごとや相性など、短く教えてください。早めに気づけば手を打てます。</p><a class="btn small" href="{{ url('/contracts/'.$contract->id) }}">記入する</a></x-card>@endif

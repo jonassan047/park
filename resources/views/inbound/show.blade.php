@@ -1,6 +1,12 @@
 @php $u = auth()->user(); @endphp
 @extends('layouts.app', ['title' => '返信メール', 'wide' => true])
 @section('content')
+@if($upperApp)
+<div class="mailbox-line">
+<p>このメールの応募：<x-code :v="$upperApp->code" /></p>
+<a class="btn small" href="{{ url('/applications/'.$upperApp->id.'/upper') }}">この応募の上位調整を開く</a>
+</div>
+@endif
 <x-card title="返信メール">
 <dl class="dl">
 <dt>受け取った日時</dt><dd>{{ fmt_dt($m->received_at) }}@if($m->auto) <span class="badge mute">自動（{{ $m->auto === 'bounce' ? '不達の通知' : '自動返信' }}）</span>@endif</dd>
@@ -81,6 +87,6 @@
 @endif
 <p class="backrow"><a class="btn ghost" href="{{ url('/admin/inbound') }}">受信メールの一覧に戻る</a></p>
 @else
-<p class="backrow"><a class="btn ghost" href="{{ url('/inbound') }}">返信メールの一覧に戻る</a>@if($c) <a class="btn ghost" href="{{ url('/cases/'.$c->id) }}">案件の画面へ</a>@endif</p>
+<p class="backrow"><a class="btn ghost" href="{{ url('/inbound') }}">届いたメールの一覧に戻る</a>@if($c) <a class="btn ghost" href="{{ url('/cases/'.$c->id) }}">案件の画面へ</a>@endif</p>
 @endif
 @endsection

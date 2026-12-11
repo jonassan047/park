@@ -10,7 +10,7 @@
             ['プロバイダー', [['/admin/providers', 'プロバイダー一覧']]],
             ['案件', [['/admin/cases', '案件一覧']]],
             ['選考・応募', [['/admin/applications', 'エンジニア応募状況一覧']]],
-            ['上位調整', [['/admin/upper', '上位調整一覧'], ['/admin/inbound', '受信メール']]],
+            ['上位調整', [['/admin/upper', '上位調整']]], // v0.47.0 下の段をやめた。受信メールは上位調整の画面から
             ['契約', [['/admin/contracts', 'エンジニア契約状況一覧'], ['/admin/invoices', '請求一覧']]],
             ['連絡・問合せ', [['/threads', '案件のやり取り'], ['/admin/messages', 'エンジニアとのやり取り'], ['/mails', '連絡メール'], ['/admin/mail', 'メール']], 'contact'],
         ],
@@ -21,7 +21,7 @@
             ['プロバイダー', [['/ses/providers', 'プロバイダー一覧']]],
             ['案件', [['/ses/cases', '案件一覧']]],
             ['選考・応募', [['/ses/applications', 'エンジニア応募状況一覧']]],
-            ['上位調整', [['/ses/upper', '上位調整一覧'], ['/inbound', '返信メール']]],
+            ['上位調整', [['/ses/upper', '上位調整']]], // v0.47.0 下の段をやめた。届いたメールは上位調整の画面から
             ['契約', [['/ses/contracts', 'エンジニア契約状況一覧'], ['/ses/invoices', '請求一覧']]],
             ['連絡・問合せ', [['/threads', '案件のやり取り'], ['/mails', '連絡メール']], 'contact'],
         ],
@@ -57,15 +57,14 @@
     foreach ($alias as $from => $to) if (str_starts_with($path, $from.'/')) { $current = $to; break; }
     // 案件のやり取りの画面は、「案件のやり取り」のメニューを選択中にする
     if (in_array($u->role ?? '', ['admin', 'ses'], true) && preg_match('#^/cases/\d+/threads/#', $path)) $current = '/threads';
-    // 受信メールの詳細（/inbound/1）は、管理者は「受信メール」を選択中にする
-    if (($u->role ?? '') === 'admin' && str_starts_with($path, '/inbound')) $current = '/admin/inbound';
+    // 届いたメール・受信メール・プロバイダーへの返信の画面は、「上位調整」を選択中にする（v0.47.0）
+    $upperHome = ($u->role ?? '') === 'admin' ? '/admin/upper' : '/ses/upper';
+    if (str_starts_with($path, '/inbound') || str_starts_with($path, '/admin/inbound') || str_starts_with($path, '/provider-mails')) $current = $upperHome;
     if (($u->role ?? '') === 'eg' && str_starts_with($path, '/engineers/')) $current = str_ends_with($path, '/sheet') ? '/eg/sheet' : (str_ends_with($path, '/messages') ? '/eg/messages' : '/eg/profile');
     if (str_starts_with($path, '/ses/')) $current = $path;
     // v0.44.0 応募ごとの上位調整と、エンジニアの日程の回答は「上位調整」を選択中にする
-    if (preg_match('#^/applications/\d+/upper$#', $path)) $current = ($u->role ?? '') === 'admin' ? '/admin/upper' : '/ses/upper';
+    if (preg_match('#^/applications/\d+/upper$#', $path)) $current = $upperHome;
     if (str_starts_with($path, '/eg/interviews/')) $current = '/eg/applications';
-    // プロバイダーへの返信の画面は「上位調整」（SES は下の段の「返信メール」）を選択中にする
-    if (str_starts_with($path, '/provider-mails')) $current = ($u->role ?? '') === 'admin' ? '/admin/inbound' : '/inbound';
     // 選択中の画面と、それを含むタブ
     $isOn = fn ($href) => $current === $href || (!in_array($href, $homes, true) && str_starts_with($current, $href.'/'));
     $activeTab = null;

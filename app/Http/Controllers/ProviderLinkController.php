@@ -77,7 +77,7 @@ class ProviderLinkController extends Controller
             ->where('p.case_id', $link->case_id)->where('p.engineer_id', $link->engineer_id)->where('p.status', 'sent')->orderByDesc('p.id')->value('t.token');
         $iv = $link->interview_id ? DB::table('interviews')->find($link->interview_id) : null;
         return [
-            'sesName' => $ses, 'staffName' => $staff ? staff_label($staff) : $ses, 'caseTitle' => (string) ($case->title ?? ''),
+            'sesName' => $ses, 'staffName' => $staff ? (string) $staff->name : $ses, 'caseTitle' => (string) ($case->title ?? ''),
             'number' => $tag !== '' ? \App\Services\ReplyTokens::tagOf($tag) : '', 'initials' => (string) ($eg->initials ?? ''), 'round' => $iv->round ?? null,
         ];
     }

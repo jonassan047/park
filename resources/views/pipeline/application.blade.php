@@ -42,7 +42,7 @@
 
 @if($confirmed)
 <x-card title="面談"><x-table :head="['回', '日時', '場所', '結果', '']" :count="$ivs->count()" empty="まだ面談はありません。">
-@foreach($ivs as $iv)<tr><td>{{ $iv->round }}回目</td><td>{{ fmt_dt($iv->scheduled_at) }}</td><td>{{ $iv->place }}</td><td>{{ badge('ivResult', $iv->result) }}@if(!empty($iv->stage)) {{ badge('ivStage', $iv->stage) }}@endif</td><td>@if($u->role === 'eg' && ($iv->stage ?? null) === 'pv_offered')<a class="btn small" href="{{ url('/eg/interviews/'.$iv->id.'/answer') }}">日程を回答する</a> @elseif($u->role === 'eg' && ($iv->stage ?? null) === 'eg_answered')<a class="btn ghost small" href="{{ url('/eg/interviews/'.$iv->id.'/answer') }}">回答を直す</a> @endif<a href="{{ url('/interviews/'.$iv->id) }}">Q&A・結果</a></td></tr>@endforeach
+@foreach($ivs as $iv)<tr><td>{{ $iv->round }}回目</td><td>{{ fmt_dt($iv->scheduled_at) }}</td><td>{{ $iv->place }}</td><td>{{ badge('ivResult', $iv->result) }}@if(!empty($iv->stage)) {{ badge('ivStage', $iv->stage) }}@endif</td><td>@if($u->role === 'eg' && ($iv->stage ?? null) === 'pv_offered')<a class="btn ghost small" href="{{ url('/eg/interviews/'.$iv->id.'/answer') }}">依頼の内容を見る</a> @elseif($u->role === 'eg' && ($iv->stage ?? null) === 'eg_asked')<a class="btn small" href="{{ url('/eg/interviews/'.$iv->id.'/answer') }}">日程を回答する</a> @elseif($u->role === 'eg' && ($iv->stage ?? null) === 'eg_answered')<a class="btn ghost small" href="{{ url('/eg/interviews/'.$iv->id.'/answer') }}">回答を直す</a> @endif<a href="{{ url('/interviews/'.$iv->id) }}">Q&A・結果</a></td></tr>@endforeach
 </x-table></x-card>
 
 @if($staff && $open && $locked)

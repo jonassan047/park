@@ -1,6 +1,7 @@
 @php $u = auth()->user(); @endphp
 @extends('layouts.app', ['title' => '受信メール', 'wide' => true])
 @section('content')
+<p><a class="btn ghost small" href="{{ url('/admin/upper') }}">上位調整に戻る</a></p>
 <x-card title="受信の状態">
 <x-slot:actions><x-post action="/admin/inbound/fetch" label="今すぐ取り込む" cls="ghost small" /></x-slot:actions>
 <dl class="dl">

@@ -102,6 +102,16 @@ git pull --ff-only
 - **無くしたもの**：［受注 SES に提案を頼む］（`/case-mails/{id}/handoff`）・最後の結果（`/outcome`）・「提案の依頼」の表。古い列・記録は消さず、小さな履歴として残す。
 - 以下は段階1（v0.45.0）の記録。
 
+### 先方の画面の見た目・担当者の同席・上位調整の画面の作り直し（v0.47.0。2026-12-11）
+
+計画は `PLAN-v0470.md`。反映には `php artisan migrate`（`2026_12_11_000001_upper_attend`。`interviews` に `staff_attend`・`staff_note`・`asked_at`・`asked_by`、`interview_slots` に `staff_ok` を足すだけ）が必要。
+
+- **先方の画面**（`layouts/pv`・`pv/*`）：本体と同じ `park.css`。メニューと PARK の中へのリンクは置かない。欄の出し分け（候補の指定の仕方・面談の形式・面談の結果）は CSS だけで、JavaScript が無くても送れる。
+- **面談の流れ**：先方の依頼（`pv_offered`。本人には「回答はまだ不要」）→ 担当者が同席を決めて本人に相談（`POST /interviews/{id}/upper/ask`。`eg_asked`）→ 本人の回答（`eg_answered`）→ 先方へ送付。同席するときは、担当者が出られる候補だけを本人に聞き、先方への文に同席の一文が入る。本人の回答（代理も）は `eg_asked`・`eg_answered` のときだけ。
+- **担当者の画面** `/applications/{id}/upper`：段階の帯（`UpperFlow::progress`・`partials/upper-steps`）と「いまやること」のカード1つ。ほかの操作は折りたたみ。
+- **「上位調整」のタブ**：下の段をやめて1画面。SES は「あなたの番」（`UpperFlow::turns`）・応募に結び付かない届いたメール（`Inbound::unreadWithoutApp`。一覧は `/inbound`）・すべての応募。管理者は「担当者の番」と受信メール（`/admin/inbound`）へのリンク。
+- **テスト**：`tests/Feature/V0470UpperRedesignTest.php`。
+
 ### エンジニア応募状況一覧：「提案」を P提・G提に分ける（v0.46.1。2026-12-11）
 
 SES の画面だけ。P提は自社のエンジニアの行の数、G提は紹介の依頼を送った企業の数（1社1件。他社の案件は空欄）で、ダッシュボードの考え方と同じ。管理者の表は「提案」のまま。
@@ -135,7 +145,7 @@ SES の画面（`/ses/applications`）だけの変更。管理者の表・ダッ
 ### 先方の返事 → 面談の日程調整 → 結果 → 契約（v0.44.0。2026-12-09）
 
 - **先方（プロバイダー）用のリンク** `/p/{token}/{action}`：ログインなし。48 字の乱数（DB はハッシュだけ）、期限 30 日、回答は 1 回。GET は表示だけで、記録は POST。ログイン中の人は答えられない。先方の画面（`layouts/pv.blade.php`）には PARK の名前を出し、ID は出さない。「応募したい」の返信メール（`ProviderReply::send`）に 3 択のリンクが付く（`app/Services/PvLinks.php`・`PvMail.php`・`ProviderLinkController`）。
-- **上位調整の画面** `/applications/{id}/upper`：見るのは管理者・受注企業の担当者・所属企業の担当者、先方とのやり取りの操作は受注企業の担当者だけ。流れは `app/Services/UpperFlow.php`。面談の段階（`interviews.stage`）は `pv_offered → eg_answered → sent_pv → confirmed → notified → done／canceled`（手で作った面談は空のまま）。合格・見送りは、担当者が「本人に伝える」まで、エンジニアと所属企業に出さない。
+- **上位調整の画面** `/applications/{id}/upper`：見るのは管理者・受注企業の担当者・所属企業の担当者、先方とのやり取りの操作は受注企業の担当者だけ。流れは `app/Services/UpperFlow.php`。面談の段階（`interviews.stage`）は `pv_offered → eg_asked → eg_answered → sent_pv → confirmed → notified → done／canceled`（`eg_asked` は v0.47.0。手で作った面談は空のまま）。合格・見送りは、担当者が「本人に伝える」まで、エンジニアと所属企業に出さない。
 - **エンジニアの回答** `/eg/interviews/{id}/answer`。**契約書** `/contracts/{id}/files`（`storage/app/private`。受注企業の担当者と管理者だけが読める。取り消しは印だけ）。
 - **テーブル**（`2026_12_09_000001_upper_flow`）：`pv_links`・`pv_replies`・`interview_slots`・`contract_files` を足し、`interviews`・`contracts` に列を足した。反映には `php artisan migrate` が必要。
 

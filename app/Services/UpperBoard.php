@@ -57,7 +57,19 @@ class UpperBoard
             $a->records = self::records($mine, collect(), collect(), $contracts->get($a->id));
             $latest = $mine->sortByDesc('round')->first();
             $a->stage = $latest->stage ?? null;
-            $a->answer_id = $latest && in_array($latest->stage, ['pv_offered', 'eg_answered'], true) ? (int) $latest->id : null; // 回答のあとも直せる
+            // v0.47.0 依頼の内容を見る（担当者の確認待ち）・回答する（相談が届いた）・回答を直す
+            $a->answer_id = $latest && in_array($latest->stage, ['pv_offered', 'eg_asked', 'eg_answered'], true) ? (int) $latest->id : null;
+            // 進んでいる面談だけ、段階の帯と「いまの番」を出す（伝える前のことは、上で隠した行から決める）
+            $running = $latest && in_array($latest->stage, UpperFlow::OPEN_STAGES, true) && !in_array($a->status, ['rejected', 'withdrawn'], true) && !$contracts->has($a->id);
+            $a->progress = $running ? UpperFlow::progress($a, $latest, collect(), collect(), true) : null;
+            $a->turn = $a->progress['turn'] ?? null;
+            // 「あなたの番」：日程の回答と、決まった面談の準備だけ
+            $a->my_turn = null;
+            if ($running && $latest->stage === 'eg_asked') {
+                $a->my_turn = ['do' => '担当者の相談を見て、日程を回答する', 'btn' => '日程を回答する', 'url' => '/eg/interviews/'.$latest->id.'/answer'];
+            } elseif ($running && $latest->stage === 'notified' && $latest->result === 'pending') {
+                $a->my_turn = ['do' => '面談の前に、面談対策の Q&A を見る', 'btn' => 'Q&A を見る', 'url' => '/interviews/'.$latest->id];
+            }
         }
         return $apps;
     }

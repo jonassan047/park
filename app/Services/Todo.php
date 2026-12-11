@@ -130,8 +130,8 @@ class Todo
             ->whereNotIn('a.status', ['rejected', 'withdrawn'])
             ->select('iv.id', 'iv.scheduled_at', 'iv.stage', 'c.title')->get();
         foreach ($ivs as $iv) {
-            // 上位調整の面談：日程の回答待ちと、通達のあとの準備だけを出す（v0.44.0）
-            if ($iv->stage === 'pv_offered') $out[] = self::item("面談の日程の回答「{$iv->title}」", '候補を見て、ご都合を回答する', "/eg/interviews/{$iv->id}/answer");
+            // 上位調整の面談：日程の回答待ちと、通達のあとの準備だけを出す（v0.44.0）。担当者の確認の間（pv_offered）は回答が要らないので出さない（v0.47.0）
+            if ($iv->stage === 'eg_asked') $out[] = self::item("面談の日程の回答「{$iv->title}」", '担当者からの相談を見て、ご都合を回答する', "/eg/interviews/{$iv->id}/answer");
             elseif (!$iv->stage || $iv->stage === 'notified') $out[] = self::item("面談「{$iv->title}」".($iv->scheduled_at ? '（'.fmt_dt($iv->scheduled_at).'）' : ''), '面談スクリプトを読んで、答えを練習する', "/interviews/{$iv->id}");
         }
         foreach (Workflow::historyTodo($engineerId) as $k) $out[] = self::item("経歴の更新「{$k->title}」", $k->status === 'ended' ? '終わった案件の経歴を書く' : '経験票に追加する', "/engineers/{$engineerId}/projects/new?contract={$k->id}");

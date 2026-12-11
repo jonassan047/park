@@ -76,6 +76,9 @@ class InboundController extends Controller
             $data['notifyName'] = !$isEg && $row->ses_id && (int) $row->ses_id !== (int) $row->case_source ? $row->ses_name : null;
         }
         if ($u->role === 'admin' && $row->status === 'unlinked') $data['search'] = $this->search($r);
+        // v0.47.0 このメールの案件・エンジニアの応募があり、扱える担当者なら、上位調整の画面へ行ける
+        $app = $row->case_id && $row->engineer_id ? DB::table('applications')->where('case_id', $row->case_id)->where('engineer_id', $row->engineer_id)->first() : null;
+        $data['upperApp'] = $app && \App\Services\UpperFlow::canView($u, $app) ? $app : null;
         return view('inbound.show', $data);
     }
 

@@ -1,6 +1,7 @@
 @php $u = auth()->user(); @endphp
-@extends('layouts.app', ['title' => '返信メール', 'wide' => true])
+@extends('layouts.app', ['title' => '届いたメール', 'wide' => true])
 @section('content')
+<p><a class="btn ghost small" href="{{ url('/ses/upper') }}">上位調整に戻る</a></p>
 <p class="muted">案内メールへの返信です。エンジニアからの返信は貴社のエンジニアの分、プロバイダー・追加の宛先からの返信は貴社が受注 SES の案件の分が出ます。ほかの企業のエンジニアの氏名・連絡先は伏せています。開くと「読んだ」になります（企業で 1 つ）。</p>
 <x-table :head="['受け取った日時', '差出人', '件名', '案件', '']" :count="$list->count()" empty="まだ返信メールはありません。">
 @foreach($list as $row)@php $m = \App\Services\Inbound::masked($u, $row); $unread = !$row->ses_read_at && !$row->auto; @endphp

@@ -123,8 +123,12 @@ class EgController extends Controller
 
     public function applications(Request $r)
     {
-        [$list, $pager] = page_slice(UpperBoard::forEngineer((int) $r->user()->engineer_id));
-        return view('eg.applications', compact('list', 'pager'));
+        $all = UpperBoard::forEngineer((int) $r->user()->engineer_id);
+        [$list, $pager] = page_slice($all);
+        // v0.47.0 上に出す「あなたの番」と、進んでいる面談の帯は、ページに関係なく全部から
+        $turns = $all->filter(fn ($a) => $a->my_turn !== null);
+        $running = $all->filter(fn ($a) => $a->progress !== null);
+        return view('eg.applications', compact('list', 'pager', 'turns', 'running'));
     }
 
     // ---------- 面談の日程の回答（v0.44.0） ----------
@@ -144,12 +148,18 @@ class EgController extends Controller
         [$iv, $a] = $this->interviewTarget($r, $id);
         $case = DB::table('cases')->find($a->case_id);
         $pending = UpperFlow::pendingRelay([$a->id])->get($a->id, collect());
+        $view = UpperFlow::viewInterview($r->user(), $iv, $case, $pending); // 本人に見せる行（伝える前のことは出さない）
+        $mine = clone $a;
+        $mine->status = UpperFlow::statusFor($r->user(), $a);
         return view('eg.interview-answer', [
-            'a' => $a, 'iv' => UpperFlow::viewInterview($r->user(), $iv, $case, $pending),
-            // 担当者が足した候補は、先方とのやり取り用なので出さない
-            'slots' => UpperFlow::slots((int) $iv->id)->where('source', '!=', 'staff'),
+            'a' => $a, 'iv' => $view,
+            // v0.47.0 段階の帯と、担当者が聞いた候補
+            'progress' => UpperFlow::progress($mine, $view, collect(), collect(), true),
+            // 見るだけの一覧（担当者の確認の前）。担当者が足した候補は、先方とのやり取り用なので出さない
+            'offered' => UpperFlow::slots((int) $iv->id)->where('source', 'pv'),
+            'asked' => UpperFlow::askedSlots($iv),
             'textFn' => fn (?string $t) => UpperFlow::scrubForHome($t, $case),
-            'open' => in_array($iv->stage, ['pv_offered', 'eg_answered'], true) && !in_array($a->status, ['rejected', 'withdrawn'], true),
+            'open' => in_array($view->stage, ['eg_asked', 'eg_answered'], true) && !in_array($a->status, ['rejected', 'withdrawn'], true),
         ]);
     }
 

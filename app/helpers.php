@@ -17,7 +17,8 @@ const PARK_LABELS = [
     'ivResult' => ['pending' => '結果待ち', 'pass' => '通過', 'fail' => '見送り', 'hold' => '保留（問合せ）'],
     'ivStyle' => ['online' => 'オンライン', 'onsite' => '対面', 'either' => 'どちらでも'],
     // v0.44.0 面談の段階（interviews.stage）・候補の時間帯・先方の見送りの理由
-    'ivStage' => ['pv_offered' => '日程の回答待ち', 'eg_answered' => '先方へ未送付', 'sent_pv' => '先方の確定待ち', 'confirmed' => '決定（本人へ未通達）', 'notified' => '決定', 'done' => '結果', 'canceled' => '取りやめ'],
+    // v0.47.0 担当者が同席を決めてから本人に聞く（eg_asked）
+    'ivStage' => ['pv_offered' => '担当者の確認待ち', 'eg_asked' => '本人の回答待ち', 'eg_answered' => '先方へ未送付','sent_pv' => '先方の確定待ち', 'confirmed' => '決定（本人へ未通達）', 'notified' => '決定', 'done' => '結果', 'canceled' => '取りやめ'],
     'slotPart' => ['am' => '午前', 'pm' => '午後', 'evening' => '夕方以降', 'allday' => '終日'],
     'pvDeclineReason' => ['skill' => 'スキル・経験が合わない', 'price' => '単価が合わない', 'timing' => '時期が合わない', 'filled' => 'ほかの方で決まった', 'canceled' => '案件の中止・変更', 'other' => 'その他'],
     'contractStatus' => ['active' => '稼働中', 'ended' => '終了'],
@@ -34,7 +35,7 @@ const PARK_TONE = [
     'draft' => 'mute', 'open' => 'ok', 'filled' => 'strong', 'closed' => 'mute', 'sent' => 'info', 'viewed' => 'info', 'declined' => 'mute',
     'applied' => 'info', 'submitted' => 'info', 'doc_passed' => 'ok', 'interview' => 'warn', 'interviewed' => 'warn', 'won' => 'strong', 'rejected' => 'mute', 'withdrawn' => 'mute',
     'pass' => 'ok', 'fail' => 'mute', 'ended' => 'mute', 'issued' => 'warn', 'paid' => 'ok', 'queued' => 'warn', 'failed' => 'bad', 'saved' => 'mute',
-    'hold' => 'warn', 'pv_offered' => 'warn', 'eg_answered' => 'warn', 'sent_pv' => 'info', 'confirmed' => 'warn', 'notified' => 'ok', 'done' => 'strong', 'canceled' => 'mute',
+    'hold' => 'warn', 'pv_offered' => 'warn', 'eg_asked' => 'warn', 'eg_answered' => 'warn','sent_pv' => 'info', 'confirmed' => 'warn', 'notified' => 'ok', 'done' => 'strong', 'canceled' => 'mute',
 ];
 
 // 設定（管理者の「設定」画面で変えられる。率は仮）
@@ -662,6 +663,7 @@ function notice_head(string $title): array
         '/^'.$who.'書類通過：/u' => '上位',
         '/^(面談が決まりました|面談の依頼が来ました|面談を通過しました|面談通過)：/u' => '上位',
         '/^(エンジニアが面談の日程を回答しました|面談の日程を先方へ送りました|先方が面談の日時を確定しました|面談の候補が出し直されました)：/u' => '上位', // v0.44.0
+        '/^(担当者から面談の日程の相談が届きました|本人に面談の日程を相談しました)：/u' => '上位', // v0.47.0
         '/^(成約の報告|成約しました|成約おめでとうございます|先方から合格の連絡がありました|グループの企業が案件を獲得しました)：/u' => '受注', // v0.45.1 獲得
         '/^(不成約の連絡|今回は見送りとなりました)：/u' => '失注',
     ];

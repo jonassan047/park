@@ -165,8 +165,10 @@ class SesController extends Controller
 
     public function upper(Request $r)
     {
-        // 「上位調整一覧」（2026-11-30 TEZZO の 261130_上位調整.xlsx）
-        return view('ses.upper', ['board' => \App\Services\UpperBoard::page($r->user(), (int) $r->query('page', 1))]);
+        // 「上位調整一覧」（2026-11-30 TEZZO の 261130_上位調整.xlsx）。v0.47.0 上に「あなたの番」と、応募に結び付かない届いたメール
+        $u = $r->user();
+        return view('ses.upper', ['board' => \App\Services\UpperBoard::page($u, (int) $r->query('page', 1)),
+            'turns' => \App\Services\UpperFlow::turns((int) $u->ses_id), 'otherMails' => \App\Services\Inbound::unreadWithoutApp($u)]);
     }
 
     public function contracts(Request $r)

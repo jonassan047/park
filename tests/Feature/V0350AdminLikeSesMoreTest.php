@@ -245,7 +245,10 @@ class V0350AdminLikeSesMoreTest extends TestCase
     public function test_menu_names_and_bands(): void
     {
         // 下の段は、開いているタブの分だけ出る
-        $this->inOrder($this->page('/admin/upper'), ['class="subtabs"', '>上位調整一覧<', '>受信メール<']);
+        // v0.47.0 上位調整は1画面。下の段は無く、受信メールは画面の中のリンクから
+        $upper = $this->page('/admin/upper');
+        $this->assertStringNotContainsString('class="subtabs"', $upper);
+        $this->inOrder($upper, ['担当者の番', 'href="'.url('/admin/inbound').'"']);
         $this->inOrder($this->page('/admin/contracts'), ['class="subtabs"', '>エンジニア契約状況一覧<', '>請求一覧<']);
         foreach (['/admin/applications' => 'エンジニア応募状況一覧', '/admin/upper' => '上位調整一覧', '/admin/contracts' => 'エンジニア契約状況一覧'] as $url => $t) {
             $h = $this->page($url);

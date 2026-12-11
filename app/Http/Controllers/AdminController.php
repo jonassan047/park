@@ -588,7 +588,9 @@ class AdminController extends Controller
     public function upper(Request $r)
     {
         $ses = $this->sesFilter();
-        return view('admin.upper', ['board' => UpperBoard::page($r->user(), (int) $r->query('page', 1), $ses), 'ses' => $ses, 'sesOptions' => $this->sesOptions()]);
+        return view('admin.upper', ['board' => UpperBoard::page($r->user(), (int) $r->query('page', 1), $ses), 'ses' => $ses, 'sesOptions' => $this->sesOptions(),
+            // v0.47.0 担当者の番（見るだけ）と、結び付いていない受信メールの数
+            'turns' => \App\Services\UpperFlow::turns($ses), 'unlinked' => \App\Services\Inbound::unlinkedCount()]);
     }
 
     public function contracts(Request $r)
