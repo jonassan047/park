@@ -272,7 +272,7 @@ class ParkTest extends TestCase
         $this->post("/case-mails/{$m->id}/reply", ['reply' => 'interested', 'note' => '単価は相談したい'])->assertRedirect();
         $this->assertDatabaseHas('case_mails', ['id' => $m->id, 'reply' => 'interested', 'reply_via' => 'ses']);
         $this->get("/case-mails/{$m->id}/doc/careersheet")->assertOk();
-        $this->get("/cases/$cid")->assertSee('案件提案先')->assertDontSee('返事・結果の記録'); // v0.48.0 返事の中身は、応募の内容の画面で
+        $this->get("/cases/$cid")->assertSee('案件提案先')->assertDontSee('返事・結果の記録'); // v0.48.1 返事の中身は、応募の内容の画面で
         $this->get("/ses/applications/$cid/{$m->engineer_id}")->assertSee('単価は相談したい')->assertSee("/case-mails/{$m->id}/doc/careersheet", false);
 
         // グループのほかの人（プラスα）：PARK から送り、名前を伏せた書類は「応募したい」のあとだけ
@@ -319,7 +319,7 @@ class ParkTest extends TestCase
         $this->assertSame(1, DB::table('applications')->where('case_id', $cid)->where('engineer_id', 1)->count());
         $appId = DB::table('applications')->where('case_id', $cid)->where('engineer_id', 1)->value('id');
         $this->assertDatabaseHas('applications', ['id' => $appId, 'status' => 'submitted']);
-        $this->get("/ses/applications/$cid/1")->assertOk()->assertSee('応募を開く'); // v0.48.0 応募の入口は、応募の内容の画面
+        $this->get("/ses/applications/$cid/1")->assertOk()->assertSee('応募を開く'); // v0.48.1 応募の入口は、応募の内容の画面
         // 応募の画面に「応募を確定させる」（先方に伝える前は、面談・次の手順を隠す）（案件の ID 付きのタイトルも）
         $this->get("/applications/$appId")->assertOk()->assertSee('応募を確定させる')->assertDontSee('面談依頼が来た')->assertSee('選考：'.DB::table('applications')->where('id', $appId)->value('code').'　'.DB::table('cases')->where('id', $cid)->value('code'));
         $this->post("/applications/$appId/interview", ['scheduled_at' => date('Y-m-d').'T10:00', 'place' => 'オンライン', 'request_note' => "設計の経験\nリーダー経験の有無"])->assertRedirect();

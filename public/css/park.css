@@ -917,9 +917,10 @@ table.my-turn td.go { text-align: right; white-space: nowrap; }
   label.seg { padding: 7px 14px; }
 }
 
-/* v0.48.0 送信済みの案件：大項目の帯を灰色に（一目で分かるように） */
-.role-hero.slim.sent { background-color: #6f7673; box-shadow: 0 6px 16px rgba(40, 44, 42, .22); }
-.role-hero.slim.sent::before { background: linear-gradient(100deg, rgba(86, 92, 89, .97), rgba(112, 119, 115, .95) 55%, rgba(150, 156, 153, .9)); }
+/* v0.48.1 送信済みの案件：大項目の帯は薄い灰色、文字は赤紫（一目で分かるように） */
+.role-hero.slim.sent { background: #e9ebea !important; border: 1px solid #d5d9d7; box-shadow: none; }
+.role-hero.slim.sent::before { content: none; }
+.role-hero.slim.sent p { color: #a8175a; text-shadow: none; }
 /* 文字のリンクの形の開け閉め（案件原文） */
 details.textlink > summary { color: var(--blue-dark); text-decoration: underline; margin-top: 14px; }
 /* 案件提案先：右の列でも、ボタンまで横に切れずに出す */

@@ -495,7 +495,7 @@ class V0130ProviderReplyTest extends TestCase
     public function test_case_page_shows_provider_card_and_result_for_staff_and_admin(): void
     {
         $this->sendMail(self::SES1, $this->eg1);
-        $this->as(self::SES1)->get("/cases/{$this->caseId}")->assertOk()->assertDontSee('応募を確定させる')->assertDontSee('プロバイダーからの結果報告'); // v0.48.0 送信済の画面には出さない
+        $this->as(self::SES1)->get("/cases/{$this->caseId}")->assertOk()->assertDontSee('応募を確定させる')->assertDontSee('プロバイダーからの結果報告'); // v0.48.1 送信済の画面には出さない
         $this->as(self::ADMIN)->get("/cases/{$this->caseId}")->assertOk()->assertSee('プロバイダーからの結果報告');
     }
 }

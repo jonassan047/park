@@ -119,11 +119,11 @@ class V0400Test extends TestCase
             $this->assertStringContainsString('架空 担当X', $h);
             $this->assertStringContainsString(self::BX, $h);
             $this->assertStringContainsString("/case-referrals/{$w['stid']}/sent", $h);
-            // A2 案件票は全項目をその場に出す（［詳細］の画面は無い。v0.48.0）。［編集］は出ない
+            // A2 案件票は全項目をその場に出す（［詳細］の画面は無い。v0.48.1）。［編集］は出ない
             $this->assertStringNotContainsString("/cases/{$w['cid']}/sheet", $h);
             $this->assertStringContainsString('<dt>募集人数</dt>', $h);
             $this->assertStringNotContainsString("/cases/{$w['cid']}/edit", $h);
-            // A7 返事・結果の記録は出さない。行の［状況］から開く（v0.48.0）
+            // A7 返事・結果の記録は出さない。行の［状況］から開く（v0.48.1）
             $this->assertStringNotContainsString('返事・結果の記録', $h);
             $this->assertStringContainsString("/ses/applications/{$w['cid']}/{$w['a1']}", $h);
         }

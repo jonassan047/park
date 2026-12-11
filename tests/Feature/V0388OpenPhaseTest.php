@@ -109,7 +109,7 @@ class V0388OpenPhaseTest extends TestCase
         $this->mailed($cid, $a1, self::SES1);
         $this->assertSame('sent', $this->phase(self::SES1, $cid));
         $r = $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('（送信済み）')->assertDontSee('エンジニア情報絞込み')->assertDontSee('必須項目決定');
-        $r->assertSee('案件提案先')->assertDontSee('返事・結果の記録'); // v0.48.0 返事・結果は、行の［状況］から
+        $r->assertSee('案件提案先')->assertDontSee('返事・結果の記録'); // v0.48.1 返事・結果は、行の［状況］から
 
         $cid2 = $this->mkCase();
         $this->referral($cid2, $this->mkEng(self::SES2, '他社 花子', 'B.B'));

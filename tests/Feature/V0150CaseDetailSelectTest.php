@@ -619,7 +619,7 @@ class V0150CaseDetailSelectTest extends TestCase
         $other = $this->mkEng(self::SES2, '他社 花子', 'H.T', ['Java', 'SQL']);
         $sid = $this->propose($cid);
         $this->sendVia($sid, ['pick' => [$own, $other]])->assertRedirect(); // 他社の人には直接送らない（担当者への依頼になる。v0.16.0）
-        $html = $this->as(self::SES1)->get("/ses/applications/$cid/$own")->assertOk()->getContent(); // v0.48.0 やり取りは、応募の内容の画面から
+        $html = $this->as(self::SES1)->get("/ses/applications/$cid/$own")->assertOk()->getContent(); // v0.48.1 やり取りは、応募の内容の画面から
         $this->assertStringContainsString("/cases/$cid/threads/$own", $html, '自社 EG の行に「やり取り」');
         $this->assertStringNotContainsString('他社 花子', $html);
         $this->assertStringNotContainsString('他社 花子', $this->as(self::SES1)->get("/cases/$cid")->getContent());
