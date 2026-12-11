@@ -306,7 +306,7 @@ class V070SearchTest extends TestCase
         $this->as(self::SES1)->get("/searches/$sid")->assertOk()->assertSee('自社 太郎')->assertSee('X.Q（あおぞらテック[', false)->assertDontSee('他社 花子')->assertSee('パートナー（他社のエンジニア）');
         $this->as(self::ADMIN)->get("/searches/$sid")->assertForbidden(); // 管理者は検索を開けない（v0.11.0）
         DB::table('cases')->where('id', $cid)->update(['status' => 'closed']);
-        $this->as(self::SES1)->get("/searches/$sid")->assertRedirect(url("/cases/$cid"))->assertSessionHas('flash', fn ($f) => str_contains($f['msg'], '募集中の案件だけ'));
+        $this->as(self::SES1)->get("/searches/$sid")->assertRedirect(url("/cases/$cid"))->assertSessionHas('flash', fn ($f) => str_contains($f['msg'], '進行中の案件だけ'));
         $this->as(self::SES1)->get("/cases/$cid/search")->assertRedirect(url("/cases/$cid"));
     }
 
@@ -573,7 +573,7 @@ class V070SearchTest extends TestCase
 
     public function test_t23_version(): void
     {
-        $this->assertSame('v0.48.1', config('park.version'));
-        $this->get('/login')->assertOk()->assertSee('v0.48.1');
+        $this->assertSame('v0.49.0', config('park.version'));
+        $this->get('/login')->assertOk()->assertSee('v0.49.0');
     }
 }

@@ -297,7 +297,7 @@ class V0290ApplyDetailTest extends TestCase
         $this->pm($cid, $e, $m);
         DB::table('cases')->where('id', $cid)->update(['status' => 'closed']);
         $this->as(self::SES1)->post("/case-mails/$m/submitted", ['back' => 'apply', 'case' => $cid, 'eg' => $e])
-            ->assertRedirect(self::URL."/$cid/$e")->assertSessionHas('flash.type', 'bad')->assertSessionHas('flash.msg', 'この案件は募集を終えています');
+            ->assertRedirect(self::URL."/$cid/$e")->assertSessionHas('flash.type', 'bad')->assertSessionHas('flash.msg', 'この案件は終了しています');
         $this->as(self::SES1)->post("/case-mails/$m/submitted")->assertRedirect("/cases/$cid#mails");
         $this->assertSame(0, DB::table('applications')->where('case_id', $cid)->count());
 

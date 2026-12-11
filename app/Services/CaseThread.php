@@ -168,7 +168,7 @@ class CaseThread
         if (!$reached) return 'この案件は、このエンジニアに届いていないので、書けません。';
         if ($c->status !== 'open'
             && !DB::table('applications')->where('case_id', $c->id)->where('engineer_id', $e->id)->whereIn('status', Affiliation::IN_SELECTION)->exists()) {
-            return '募集を終えた案件なので、読むだけです。';
+            return '終了した案件なので、読むだけです。';
         }
         return null;
     }

@@ -1,7 +1,7 @@
 {{-- 案件票の中身（読み取った項目・作業内容・その他の条件）。「案件票」のカードと、「メール本文」の下の折りたたみの両方で使う --}}
 <dl class="dl">
 <dt>ID</dt><dd><x-code :v="$c->code" /></dd>
-<dt>状態</dt><dd>@if(!empty($sentView) && $c->status === 'open')<span class="badge ok">返事の受付中</span>@else{{ badge('caseStatus', $c->status) }}@endif</dd>
+<dt>状態</dt><dd>{{ case_badge($c) }}</dd>
 {{-- 受注 SES ではない SES・担当者：プロバイダーからの金額・金額のメモ・元請けは出さない（v0.17.0）。
      v0.45.1 仮置き K3：紹介の依頼を受けた企業には、案件の金額・元請けも見せる（config の group_handler_sees_money で止められる） --}}
 @php $hideSource = $u->role === 'ses' && !\App\Services\CaseHandler::canSeeMoney($u, $c); @endphp

@@ -8,7 +8,8 @@ const PARK_LABELS = [
     'role' => ['admin' => '管理者', 'ses' => '担当者', 'eg' => 'エンジニア'], // 担当者＝PARK窓口担当者と一般担当者
     'sesStatus' => ['pending' => '申込済み', 'provisional' => '仮登録中', 'active' => '参加中', 'suspended' => '停止中', 'left' => '退会済み'],
     'engStatus' => ['available' => '待機中', 'proposing' => '提案中', 'working' => '稼働中', 'unavailable' => '休止中', 'left' => '退会済み'],
-    'caseStatus' => ['draft' => '下書き', 'open' => '募集中', 'filled' => '充足', 'closed' => '終了'],
+    // 保存する値（cases.status）の名前。入力欄・管理者の絞り込みで使う。一覧・案件の画面の「状態」は case_badge()
+    'caseStatus' => ['draft' => '下書き', 'open' => '進行中', 'filled' => '終了（受注）', 'closed' => '終了'],
     'offerStatus' => ['sent' => '配信済み', 'viewed' => '既読', 'declined' => '見送り', 'applied' => '応募'],
     'appStatus' => ['applied' => '応募', 'submitted' => '書類提出', 'doc_passed' => '書類通過', 'interview' => '面談調整', 'interviewed' => '面談済み', 'won' => '成約', 'rejected' => '見送り', 'withdrawn' => '辞退', 'note' => 'メモ',
         // v0.44.0 先方とのやり取りの出来事（状態ではなく、経過に残すだけ）
@@ -260,6 +261,33 @@ function list_back(string $path, ?string $query): string
 function badge(string $map, ?string $key): HtmlString
 {
     return new HtmlString('<span class="badge '.(PARK_TONE[$key] ?? '').'">'.e(lbl($map, $key)).'</span>');
+}
+
+// 案件の状態（2026-12-11 TEZZO）：下書き／候補選択／上位調整／終了。保存する値は変えず、見る人ごとに出す。
+// 上位調整は、プロバイダーから最初の面談の依頼が届いたあと。終了は、受注が決まったか、担当者が終了にしたとき。
+// 面談・受注は見る人の分だけを見る（SES は自社、エンジニアは本人。01_Rules/グループの見え方.md）
+const PARK_CASE_STAGES = ['draft' => ['下書き', 'mute'], 'select' => ['候補選択', 'ok'], 'upper' => ['上位調整', 'warn'], 'end' => ['終了', 'mute']];
+
+function case_stage(object $c): string
+{
+    if ($c->status === 'draft') return 'draft';
+    if ($c->status !== 'open') return 'end';
+    $u = auth()->user();
+    $apps = DB::table('applications')->where('case_id', $c->id);
+    if (($u->role ?? '') === 'ses') {
+        if (\App\Services\CaseBoard::wonFor((int) $u->ses_id)->has($c->id)) return 'end';
+        $apps->where('ses_id', $u->ses_id);
+    } elseif (($u->role ?? '') === 'eg') {
+        $apps->where('engineer_id', $u->engineer_id);
+    }
+    if ((clone $apps)->where('status', 'won')->exists()) return 'end';
+    return DB::table('interviews')->whereIn('application_id', $apps->select('id'))->exists() ? 'upper' : 'select';
+}
+
+function case_badge(object $c): HtmlString
+{
+    [$label, $tone] = PARK_CASE_STAGES[case_stage($c)];
+    return new HtmlString('<span class="badge '.$tone.'">'.$label.'</span>');
 }
 
 // 困ったときの相談先

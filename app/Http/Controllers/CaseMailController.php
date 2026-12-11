@@ -68,7 +68,7 @@ class CaseMailController extends Controller
     public function form(Request $r, int $id)
     {
         $c = $this->load($r, $id);
-        if ($c->status !== 'open') return $this->go("/cases/$id", '募集中の案件だけ案内できます。', 'bad');
+        if ($c->status !== 'open') return $this->go("/cases/$id", '進行中の案件だけ案内できます。', 'bad');
         $scope = $this->scope($r);
         return view('cases.mail', ['c' => $c, 'scope' => $scope, 'th' => Matcher::threshold(), 'cands' => CM::candidates($r->user(), $c, $scope),
             'subject' => CM::defaultSubject($c), 'body' => CM::defaultBody()]);

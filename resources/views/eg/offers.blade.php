@@ -3,7 +3,7 @@
 <x-table :head="['ID', '案件', '相性', '合う点', '金額', '開始', '状態', 'やり取り', '']" :count="$list->count()" empty="まだ届いていません。">
 @foreach($list as $o)@php $w = $why[$o->case_id]; $base = '/eg/offers/'.$o->case_id; @endphp
 <tr data-case="{{ $o->case_id }}"><td><x-code :v="$o->case_code" /></td><td>{{ $o->title }}</td><td><x-score :n="$o->score" /></td><td><small>{{ $o->reasons }}</small></td><td>{{ $o->price_text ?: \App\Services\CaseMail::NO_PRICE }}</td><td>{{ fmt_date($o->start_date) }}</td>
-<td>@if($o->case_status !== 'open' && $o->status !== 'applied')<span class="muted">募集終了</span>@else{{ badge('offerStatus', $o->status) }}@endif</td>
+<td>@if($o->case_status !== 'open' && $o->status !== 'applied')<span class="muted">終了</span>@else{{ badge('offerStatus', $o->status) }}@endif</td>
 <td>@if($o->thread_unread)<a href="{{ url($base.'/question') }}"><b class="bad-text">未読 {{ $o->thread_unread }}</b></a>@elseif($o->thread_posts)<a href="{{ url($base.'/question') }}">あり</a>@else<span class="muted">—</span>@endif</td>
 <td>
 {{-- できないボタンは、押せない見た目にして理由を title に出す --}}

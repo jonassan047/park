@@ -4,7 +4,7 @@
 <td>@if($c->provider_id && $c->provider_name)<a href="{{ url($base.'/'.$c->provider_id) }}">{{ $c->provider_name }}</a>@else—@endif</td>
 <td>{{ man($c->price) }}@if($c->price_note) <span class="muted">{{ $c->price_note }}</span>@endif</td>
 @if($withSes)<td>{{ $c->ses_name ?: '—' }}</td>@endif
-<td>{{ badge('caseStatus', $c->status) }}</td><td>{{ fmt_date($c->created_at) }}</td>
+<td>{{ case_badge($c) }}</td><td>{{ fmt_date($c->created_at) }}</td>
 <td>@if(trim((string) $c->raw_text) !== '')<details><summary>原文</summary><pre class="mailbody">{{ $c->raw_text }}</pre></details>@else—@endif</td>
 <td><a class="btn small" href="{{ url('/cases/'.$c->id) }}">開く</a></td></tr>@endforeach
 </x-table>

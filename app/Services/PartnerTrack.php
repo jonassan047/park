@@ -69,7 +69,7 @@ class PartnerTrack
         $c = $m ? DB::table('cases')->find($m->case_id) : null;
         if (!$m || !$c) return ['type' => 'bad', 'msg' => '案内が見つかりません。'];
         if ($m->handoff_at) return ['type' => 'warn', 'msg' => 'すでに頼んでいます。'];
-        if ($c->status !== 'open') return ['type' => 'bad', 'msg' => '募集を終えた案件では、提案を頼めません。'];
+        if ($c->status !== 'open') return ['type' => 'bad', 'msg' => '終了した案件では、提案を頼めません。'];
         if ($m->reply !== 'interested') return ['type' => 'bad', 'msg' => '返事が「応募する」の人だけ、提案を頼めます。先に返事を記録してください。'];
         $note = str_in($note);
         if ($note !== null && mb_strlen($note) > self::MAX_NOTE) return ['type' => 'bad', 'msg' => 'ひとことは '.self::MAX_NOTE.' 字までです。'];

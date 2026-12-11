@@ -31,7 +31,7 @@ $partnerSearch = $newLayout && !$canMail;
 @if($aiBtn)<x-post :action="'/cases/'.$c->id.'/ai-parse'" label="AI読み直し" cls="small" confirm="AI に必須・尚可を読み直してもらいます。終わると（1〜4分ほど）、今の必須・尚可・エンジニアに確認が AI の結果にそのまま入れ替わります。よろしいですか？" />@endif
 @if(\App\Support\Perms::caseEdit($u, $c))<a class="btn ghost small" href="{{ url('/cases/'.$c->id.'/edit') }}">編集</a>@endif
 </x-slot:actions>
-<p class="muted">状態{{ badge('caseStatus', $c->status) }}・{{ man($c->price) }}@if(isset($ai) && $ai['block'] && !config('park.case_ai_wip'))　<small>{{ $ai['block'] }}</small>@endif</p>
+<p class="muted">状態{{ case_badge($c) }}・{{ man($c->price) }}@if(isset($ai) && $ai['block'] && !config('park.case_ai_wip'))　<small>{{ $ai['block'] }}</small>@endif</p>
 @include('cases._ai_line')
 @if(trim((string) $c->raw_text) !== '')<pre class="mailbody">{{ $c->raw_text }}</pre>
 @else<p class="muted">元のメールはありません。</p>
@@ -101,7 +101,7 @@ $partnerSearch = $newLayout && !$canMail;
   {{-- 受注 SES ではない会社の SES・担当者：紹介の依頼（来ていれば一番上）、自社の人との相性（受注 SES の担当者は、新しい配置の「エンジニアを検索」から提案する） --}}
   @if(isset($referrals) && $referrals->count())@include('cases._card_referral')@endif
   <x-card title="エンジニアとの相性">
-  @if($c->status !== 'open')<p class="muted">募集を終えた案件です。</p>
+  @if($c->status !== 'open')<p class="muted">終了した案件です。</p>
   @else
   <x-table :head="['エンジニア', '点数', 'マッチした点', '']" :count="count($rows)" empty="登録しているエンジニアがいません。">
   @foreach($rows as $row)<tr><td><a href="{{ url('/engineers/'.$row['e']->id) }}">{{ $row['e']->name }}</a> <x-code :v="$row['e']->code" /><div class="muted">稼働状況：{{ work_badge($row['e']) }}</div></td>
@@ -124,7 +124,7 @@ $partnerSearch = $newLayout && !$canMail;
   @if($myApp)
     <x-card title="応募済み"><p>{{ badge('appStatus', \App\Services\UpperFlow::statusFor(auth()->user(), $myApp)) }}</p><p><a class="btn" href="{{ url('/applications/'.$myApp->id) }}">選考の状況を見る</a></p></x-card>
   @elseif($c->status !== 'open')
-    <x-card><p class="muted">この案件は募集を終えました。</p></x-card>
+    <x-card><p class="muted">この案件は終了しました。</p></x-card>
   @elseif($offer && $offer->status === 'declined')
     <x-card title="見送りました"><p class="muted">{{ $offer->decline_reason }}</p></x-card>
   @else

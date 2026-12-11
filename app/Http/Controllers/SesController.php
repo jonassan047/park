@@ -99,11 +99,15 @@ class SesController extends Controller
     {
         $mine = $r->query('mine') === '1';
         $q = DB::table('cases')->orderByDesc('id');
-        $mine ? $q->where('source_ses_id', $r->user()->ses_id) : $q->where('status', 'open');
+        // v0.49.0 他社の案件は、紹介の依頼が届いたものだけ（グループ全体に募集する画面ではない。2026-12-11 TEZZO）
+        $sid = (int) $r->user()->ses_id;
+        $mine ? $q->where('source_ses_id', $sid) : $q->where('status', 'open')->where(fn ($w) => $w->where('source_ses_id', $sid)
+            ->orWhereIn('id', DB::table('case_search_staff')->where('partner_ses_id', $sid)->whereNotNull('sent_at')->select('case_id')));
         $engs = Registration::usableEngineers(DB::table('engineers')->where('ses_id', $r->user()->ses_id)->whereIn('status', ['available', 'proposing']))->get();
         $idxs = Matcher::skillIndexMany($engs->pluck('id')->all()); // 案件の数によらず、1回だけまとめて読む
         $exps = SkillChecks::expMany($engs->pluck('id')->all());
         $cases = $q->get();
+        if (!$mine) $cases = $cases->reject(fn ($c) => case_stage($c) === 'end')->values();
         $texts = \App\Services\CaseMail::priceTextsForSes((int) $r->user()->ses_id, $cases->pluck('id')->map(fn ($x) => (int) $x)->all()); // 案件ごとに問い合わせず、まとめて読む
         $list = $cases->map(function ($c) use ($engs, $idxs, $exps, $r, $texts) {
             $best = $engs->map(fn ($e) => ['e' => $e, 's' => Matcher::score($c, $e, $idxs[$e->id] ?? [], $exps[$e->id] ?? [])['score']])->sortByDesc('s')->first();

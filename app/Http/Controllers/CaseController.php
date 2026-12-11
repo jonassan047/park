@@ -306,7 +306,7 @@ class CaseController extends Controller
     {
         abort_if($r->user()->role === 'admin', 403); // 管理者は案件を発信できない（v0.11.0）
         $c = $this->load($id);
-        if ($c->status !== 'open') return $this->go("/cases/$id", '募集中の案件だけ配信できます。', 'bad');
+        if ($c->status !== 'open') return $this->go("/cases/$id", '進行中の案件だけ配信できます。', 'bad');
         $ids = array_map('intval', (array) $r->input('engineer_id', []));
         if ($r->user()->role === 'ses') $ids = DB::table('engineers')->whereIn('id', $ids)->where('ses_id', $r->user()->ses_id)->pluck('id')->all();
         if (!$ids) return $this->go("/cases/$id", '配信するエンジニアを選んでください。', 'bad');
@@ -352,7 +352,7 @@ class CaseController extends Controller
         }
     }
 
-    // 見送り：自分に案内が届いていて、まだ応募も見送りもしていない募集中の案件だけ
+    // 見送り：自分に案内が届いていて、まだ応募も見送りもしていない進行中の案件だけ
     public function decline(Request $r, int $id)
     {
         $c = $this->load($id);
@@ -374,6 +374,6 @@ class CaseController extends Controller
         if ($st === 'draft' && CaseSearch::openPhase($r->user(), $c) === 'sent') return $this->go("/cases/$id", '提案メールを送った案件は、下書きに戻せません。', 'bad');
         DB::table('cases')->where('id', $id)->update(['status' => $st, 'updated_at' => now_str()]);
         N::audit($r->user()->id, 'case-status', "{$c->title} → ".lbl('caseStatus', $st));
-        return $this->go("/cases/$id", '「'.lbl('caseStatus', $st).'」にしました。');
+        return $this->go("/cases/$id", $st === 'open' ? '案件を再開しました。' : '「'.lbl('caseStatus', $st).'」にしました。');
     }
 }

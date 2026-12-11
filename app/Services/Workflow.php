@@ -986,7 +986,7 @@ class Workflow
         $c = DB::table('cases')->find($caseId);
         $e = DB::table('engineers')->find($engineerId);
         if (!$c || !$e) throw new \RuntimeException('案件またはエンジニアが見つかりません');
-        if ($c->status !== 'open') throw new \RuntimeException('この案件は募集を終えています');
+        if ($c->status !== 'open') throw new \RuntimeException('この案件は終了しています');
         if ($e->status === 'left') throw new \RuntimeException('このエンジニアは退会済みのため、応募できません。');
         if ($e->suspended_at) throw new \RuntimeException('このエンジニアは停止中のため、応募できません。');
         if (!$e->registered_at) throw new \RuntimeException('このエンジニアは、本登録がまだ済んでいないため、応募できません。');

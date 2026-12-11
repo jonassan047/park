@@ -262,7 +262,7 @@ class V0390FlowTest extends TestCase
 
         $l2 = $this->linked('十七テスト案件2');
         DB::table('cases')->where('id', $l2['cid'])->update(['status' => 'closed']);
-        $this->get("/r/{$l2['tok']}/declined")->assertOk()->assertSee('この案件は募集を終えました。')->assertDontSee('name="reason"', false);
+        $this->get("/r/{$l2['tok']}/declined")->assertOk()->assertSee('この案件は終了しました。')->assertDontSee('name="reason"', false);
         $this->post("/r/{$l2['tok']}", ['answer' => 'declined', 'reason' => '金額が合わない'])->assertOk();
         $this->assertNotSame('declined', $this->offer($l2)->status);
     }

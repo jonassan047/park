@@ -586,8 +586,8 @@ class V0101CaseThreadPartnerTest extends TestCase
     {
         $this->fPostsX();
         DB::table('cases')->where('id', $this->x)->update(['status' => 'closed']);
-        $this->bad($this->send(self::SB, $this->x, $this->f, '終了後'), '募集を終えた');
-        $this->bad($this->send(self::F_EMAIL, $this->x, $this->f, '終了後'), '募集を終えた');
+        $this->bad($this->send(self::SB, $this->x, $this->f, '終了後'), '終了した');
+        $this->bad($this->send(self::F_EMAIL, $this->x, $this->f, '終了後'), '終了した');
         $this->as(self::SB)->get("/cases/{$this->x}/threads/{$this->f}")->assertOk()->assertSee('SECRETQ');
         $this->assertSame(1, $this->posts());
     }
@@ -605,6 +605,6 @@ class V0101CaseThreadPartnerTest extends TestCase
     // ---------- 版 ----------
     public function test_version(): void
     {
-        $this->assertSame('v0.48.1', config('park.version'));
+        $this->assertSame('v0.49.0', config('park.version'));
     }
 }

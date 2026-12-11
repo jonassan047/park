@@ -11,7 +11,7 @@ class EgOffer
     const DECLINE_REASONS = ['スキルが合わない', '金額が合わない', '時期が合わない', '場所・働き方が合わない', '内容に興味がない', 'その他'];
     const OTHER = 'その他'; // この理由のときは、ひとことが必須
     const MAX_NOTE = 500;   // 見送りのひとこと（字）
-    const CLOSED ='この案件は募集を終えました。';
+    const CLOSED ='この案件は終了しました。';
     const DECLINED = '見送り済みです。';
 
     // 自分に届いた案内（無ければ null）

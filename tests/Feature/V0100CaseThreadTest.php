@@ -294,7 +294,7 @@ class V0100CaseThreadTest extends TestCase
         $this->send(self::EG1, $this->caseId, $this->eg1, '終了前の質問');
         DB::table('cases')->where('id', $this->caseId)->update(['status' => 'closed']);
         $this->as(self::EG1)->get("/cases/{$this->caseId}")->assertOk()->assertSee('終了前の質問')->assertSee('読むだけ')->assertDontSee('メッセージ（1〜2000 字）');
-        foreach ([self::EG1, self::SES1] as $who) $this->bad($this->send($who, $this->caseId, $this->eg1, '終了後の質問'), '募集を終えた');
+        foreach ([self::EG1, self::SES1] as $who) $this->bad($this->send($who, $this->caseId, $this->eg1, '終了後の質問'), '終了した');
         $this->bad($this->send(self::ADMIN, $this->caseId, $this->eg1, '終了後の質問'), '読むだけ');
         $this->assertSame(1, $this->posts());
     }
@@ -516,7 +516,7 @@ class V0100CaseThreadTest extends TestCase
     // T24：版
     public function test_t24_version(): void
     {
-        $this->assertSame('v0.48.1', config('park.version'));
+        $this->assertSame('v0.49.0', config('park.version'));
     }
 
     // T25：「質問がある」の画面に案内とリンク

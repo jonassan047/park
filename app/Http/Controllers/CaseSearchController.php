@@ -35,7 +35,7 @@ class CaseSearchController extends Controller
     // 募集中でなければ案件の画面へ戻す
     private function closed(object $c)
     {
-        return $c->status === 'open' ? null : $this->go("/cases/{$c->id}", '募集中の案件だけ案内できます。', 'bad');
+        return $c->status === 'open' ? null : $this->go("/cases/{$c->id}", '進行中の案件だけ案内できます。', 'bad');
     }
 
     // 古いリンク（検索画面）：条件は案件の画面の「エンジニアを検索」に移した

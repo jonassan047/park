@@ -12,7 +12,7 @@
 @section('content')
 <x-card title="案件">
 <dl class="dl">
-<dt>案件</dt><dd><a href="{{ url('/cases/'.$c->id) }}">{{ $c->title }}</a> <x-code :v="$c->code" /> {{ badge('caseStatus', $c->status) }}</dd>
+<dt>案件</dt><dd><a href="{{ url('/cases/'.$c->id) }}">{{ $c->title }}</a> <x-code :v="$c->code" /> {{ case_badge($c) }}</dd>
 <dt>エンジニア</dt><dd>{{ $egName }} @if($own || $formerSes)<x-code :v="$e->code" />@endif</dd>
 <dt>相手の企業</dt><dd>@if($formerSes)（貴社の所属ではなくなりました）@elseif($notPartner)（今は相手ではありません）@else{{ \App\Services\CaseThread::partnerName($partnerId) }}@endif</dd>
 </dl>

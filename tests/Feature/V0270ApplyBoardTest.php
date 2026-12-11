@@ -45,7 +45,7 @@ class V0270ApplyBoardTest extends TestCase
             $this->assertStringContainsString('進捗案件', $h);
             $this->assertStringContainsString('終了案件', $h);
             $this->assertSame(2, preg_match_all('/name="state\[\]" value="(progress|ended)" +checked/', $h));
-            $this->assertStringContainsString('v0.48.1', $h); // E1
+            $this->assertStringContainsString('v0.49.0', $h); // E1
         }
     }
 

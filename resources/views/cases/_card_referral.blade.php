@@ -19,7 +19,7 @@
 <x-field label="メモ（貴社の中だけ。なくてもかまいません）" name="note" type="textarea" rows="2" />
 <button class="btn ghost">今回は紹介しません</button></form>
 @else
-<p class="muted">募集を終えた案件です。</p>
+<p class="muted">終了した案件です。</p>
 @endif
 </div>
 @endforeach

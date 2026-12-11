@@ -176,7 +176,7 @@ class V0150CaseDetailSelectTest extends TestCase
         $this->as(self::STAFF)->get("/cases/$cid/search")->assertRedirect("/cases/$cid#keywords");
         DB::table('cases')->where('id', $cid)->update(['status' => 'closed']);
         $this->as(self::SES1)->get("/cases/$cid/search")->assertRedirect(url("/cases/$cid"));
-        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('募集を終えた案件です');
+        $this->as(self::SES1)->get("/cases/$cid")->assertOk()->assertSee('終了した案件です');
     }
 
     public function test_empty_raw_text_shows_notice(): void
@@ -378,7 +378,7 @@ class V0150CaseDetailSelectTest extends TestCase
         $this->assertNull(DB::table('case_mails')->where('token', $tok)->value('replied_at'));
         DB::table('case_offers')->where('case_id', $cid)->where('engineer_id', $a)->update(['status' => 'viewed']);
         DB::table('cases')->where('id', $cid)->update(['status' => 'closed']);
-        $this->get("/r/$tok/interested")->assertOk()->assertSee('募集を終えました');
+        $this->get("/r/$tok/interested")->assertOk()->assertSee('終了しました');
         $this->assertSame(0, DB::table('applications')->where('case_id', $cid)->count());
     }
 

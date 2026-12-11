@@ -1,6 +1,6 @@
 @isset($ai)
 {{-- AI の読み直し（直せる人だけ。エンジニア・ほかの会社の SES には、欄も AI の文も渡さない） --}}
-@php $aj = $ai['job']; $cmp = $ai['cmp']; $reasonText = ['count' => '規則と行数が違います', 'missing' => '本文に無い言い方があります', 'edited' => '登録の前か後に人が直したか、本文を変えた案件です', 'empty' => 'AI が必須も尚可も読めませんでした', 'offered' => 'もう案内・応募があります', 'closed' => '募集を終えた案件です']; @endphp
+@php $aj = $ai['job']; $cmp = $ai['cmp']; $reasonText = ['count' => '規則と行数が違います', 'missing' => '本文に無い言い方があります', 'edited' => '登録の前か後に人が直したか、本文を変えた案件です', 'empty' => 'AI が必須も尚可も読めませんでした', 'offered' => 'もう案内・応募があります', 'closed' => '終了した案件です']; @endphp
 {{-- config/park.php の case_ai_wip を true にすると、「（現在工事中）」のタイトル行だけになる（2026-11-26 に工事中、2026-12-02 に戻した。TEZZO） --}}
 @php $wip = config('park.case_ai_wip'); @endphp
 @if($wip)<x-card title="AI の読み直し（現在工事中）" id="ai" class="title-only"></x-card>

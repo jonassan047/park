@@ -2,7 +2,7 @@
      右の列：上＝必須項目決定（検索の条件）、下＝尚可・エンジニア確認項目（検索には使わず、メールで応募する人に確かめる）。
      左の列の「全体メッセージ」は form="kwForm" でこのフォームに入る。案件の必須・尚可は変わらない --}}
 @if($c->status !== 'open')
-<x-card title="必須項目決定" id="keywords"><p class="muted">募集を終えた案件です。</p></x-card>
+<x-card title="必須項目決定" id="keywords"><p class="muted">終了した案件です。</p></x-card>
 @else
 <form method="post" action="{{ url('/cases/'.$c->id.'/search') }}" id="kwForm">@csrf
 <input type="hidden" name="kw" value="1">
