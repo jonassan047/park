@@ -70,6 +70,14 @@ class Qa
                     '経験が無い・浅い場合は、正直に答える。近い技術の経験と、自分で学んでいること（期間・内容）を具体的に言う。盛らない。');
             }
         }
+        // v0.52.0 スキル登録に項目が無い①・②・③の文にも質問を作る（M026。取りこぼさない。〔AI〕の印は付けない）
+        $g = \App\Support\CaseReqs::groups($c);
+        foreach ([['①', $g['r1x']], ['②', $g['r2']], ['③', $g['r3']]] as [$mark, $texts]) {
+            foreach ($texts as $t) {
+                $add("必須{$mark}：{$t}", "「{$t}」について、ご経験や状況を教えてください。",
+                    '案件が必須としている条件。当てはまる経験があれば、案件名・期間・役割・成果を具体的に。当てはまらない・浅いときは、正直に答え、近い経験と学んでいることを言う。盛らない。');
+            }
+        }
         foreach (skill_items($c->preferred_skills) as $r) {
             if (Matcher::hasSkill($idx, $r)) {
                 $ps = self::projectsUsing($projects, $r);

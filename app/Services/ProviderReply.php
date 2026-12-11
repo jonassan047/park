@@ -74,7 +74,8 @@ class ProviderReply
             $exp = SkillChecks::expMany([(int) $e->id])[(int) $e->id] ?? [];
             $rows = CaseReqs::answerRows($case, CaseReqs::fit($case, Matcher::skillIndex((int) $e->id), $exp), $answers);
         }
-        return self::scrubText($e, CaseReqs::proposalText($rows));
+        // 伏せるのは本人の答え（理由・回答・アピール）だけ。案件の文（項目名）は、所属の会社名と同じ言葉があっても削らない
+        return CaseReqs::proposalText($rows, fn (string $t) => self::scrubText($e, $t));
     }
 
     // 先方に出る文から、エンジニアの氏名・連絡先・所属の会社名・URL を消す（extract と同じ伏せ方）

@@ -168,6 +168,7 @@ class CaseReqs
     const PROP_PREF = '■アピール（尚可）';
     const NO_ANS = '（回答はまだありません）';
     const REG_OK = 'スキル登録あり';
+    const NO_REG_REASON = '（スキル登録にありません。本人に確認してください）';
 
     // 案件の必須・尚可の項目に、そのエンジニアが合うか（スキル登録と経験の照合）。$idx＝Matcher::skillIndex、$exp＝SkillChecks::expMany の1人分。戻り：['req' => [行…], 'pref' => [行…]]（行は CaseSearch::judge と同じ）
     public static function fit(object $c, array $idx, array $exp): array
@@ -191,16 +192,43 @@ class CaseReqs
         $reasons = [];
         foreach ($a['required'] ?? [] as $r) $reasons[(string) ($r['name'] ?? '')] = trim((string) ($r['reason'] ?? ''));
         $out = ['r1' => [], 'r2' => [], 'r3' => [], 'pref' => [], 'appeal' => trim((string) ($a['appeal'] ?? ''))];
-        // ①：スキル登録に項目があるものは、合うか。合わなかったものは本人の理由。登録に項目が無いものは本人の回答
+        $usedSaid = [];
+        $usedReason = [];
+        // ①：スキル登録に項目があるものは、合うか。合わなかったものは本人の理由（無ければ、案内の時点では聞いていないので別の文）。登録に項目が無いものは本人の回答
         foreach ($fit['req'] as $row) {
-            $out['r1'][] = [$row['name'], $row['hit'] ? ($row['label'] !== '' ? self::REG_OK.'（'.$row['label'].'）' : self::REG_OK) : ($reasons[$row['name']] ?? '')];
+            if ($row['hit']) $text = $row['label'] !== '' ? self::REG_OK.'（'.$row['label'].'）' : self::REG_OK;
+            else {
+                $usedReason[$row['name']] = true;
+                $text = ($reasons[$row['name']] ?? '') !== '' ? $reasons[$row['name']] : self::NO_REG_REASON;
+            }
+            $out['r1'][] = [$row['name'], $text];
         }
-        foreach ($g['r1x'] as $n) $out['r1'][] = [$n, $said[$n] ?? ''];
-        foreach ($g['r2'] as $n) $out['r2'][] = [$n, $said[$n] ?? ''];
-        foreach ($g['r3'] as $n) $out['r3'][] = [$n, $said[$n] ?? ''];
+        foreach (['r1' => $g['r1x'], 'r2' => $g['r2'], 'r3' => $g['r3']] as $k => $names) {
+            foreach ($names as $n) {
+                $usedSaid[$n] = true;
+                $out[$k][] = [$n, $said[$n] ?? ''];
+            }
+        }
         // 尚可：合うものと、答えがあった文（尚可は任意なので、答えの無い文は出さない）
         foreach ($fit['pref'] as $row) if ($row['hit']) $out['pref'][] = [$row['name'], $row['label'] !== '' ? self::REG_OK.'（'.$row['label'].'）' : self::REG_OK];
-        foreach ($g['prefText'] as $n) if (($said[$n] ?? '') !== '') $out['pref'][] = [$n, $said[$n]];
+        foreach ($g['prefText'] as $n) {
+            $usedSaid[$n] = true;
+            if (($said[$n] ?? '') !== '') $out['pref'][] = [$n, $said[$n]];
+        }
+        // 案件の文を直したあと・区分が変わったあとでも、答えを消さない：今の行に合わなかった答えは、答えの印の区分の下に足す
+        foreach ($a['required'] ?? [] as $r) {
+            $n = (string) ($r['name'] ?? '');
+            if ($n !== '' && !isset($usedReason[$n]) && !isset($usedSaid[$n]) && trim((string) ($r['reason'] ?? '')) !== '') $out['r1'][] = [$n, trim((string) $r['reason'])];
+        }
+        foreach ($a['confirm'] ?? [] as $r) {
+            $item = (string) ($r['item'] ?? '');
+            $n = CaseConfirm::plain($item);
+            $ans = trim((string) ($r['answer'] ?? ''));
+            if ($n === '' || isset($usedSaid[$n]) || $ans === '') continue;
+            $usedSaid[$n] = true;
+            $k = match (CaseConfirm::pattern($item)) { CaseConfirm::P1 => 'r1', CaseConfirm::P2 => 'r2', CaseConfirm::P3 => 'r3', default => 'pref' };
+            $out[$k][] = [$n, $ans];
+        }
         return $out;
     }
 
@@ -211,19 +239,21 @@ class CaseReqs
     }
 
     // 先方への提案メール・上位調整の「この案件向けの要約」の文。中身が無ければ空。氏名・会社名を伏せるのは呼ぶ側（ProviderReply::reqBlock）
-    public static function proposalText(array $rows): string
+    // $scrub があれば、本人の答え（理由・回答・アピール）だけにかける（項目名＝案件の文は変えない）
+    public static function proposalText(array $rows, ?callable $scrub = null): string
     {
+        $s = fn (string $t) => $scrub && $t !== '' ? $scrub($t) : $t;
         $out = [];
         $req = [];
         foreach ([[self::PROP_H1, 'r1'], [self::PROP_H2, 'r2'], [self::PROP_H3, 'r3']] as [$head, $k]) {
             if (!$rows[$k]) continue;
             $req[] = $head;
-            foreach ($rows[$k] as [$name, $text]) $req[] = '・'.$name.'：'.($text !== '' ? $text : self::NO_ANS);
+            foreach ($rows[$k] as [$name, $text]) $req[] = '・'.$name.'：'.($text !== '' ? $s($text) : self::NO_ANS);
         }
         if ($req) $out[] = self::PROP_HEAD."\n".implode("\n", $req);
         $pref = [];
-        foreach ($rows['pref'] as [$name, $text]) $pref[] = '・'.$name.'：'.$text;
-        if ($rows['appeal'] !== '') $pref[] = '・'.str_replace("\n", "\n　", $rows['appeal']);
+        foreach ($rows['pref'] as [$name, $text]) $pref[] = '・'.$name.'：'.$s($text);
+        if ($rows['appeal'] !== '') $pref[] = '・'.str_replace("\n", "\n　", $s($rows['appeal']));
         if ($pref) $out[] = self::PROP_PREF."\n".implode("\n", $pref);
         return implode("\n\n", $out);
     }

@@ -139,6 +139,70 @@ class V0520UpperReqsTest extends TestCase
         $this->assertStringContainsString('・ZZ条件二：答え二', (string) DB::table('provider_mails')->find($id)->body);
     }
 
+    // 想定質問：スキル登録に無い①・②・③の文にも質問ができる（取りこぼさない）。印・〔AI〕は付かない
+    public function test_qa_has_questions_for_each_pattern(): void
+    {
+        $cid = $this->mkCase(['confirm_items' => self::CONFIRM]);
+        $eid = $this->mkEng(self::SES1, '自社 太郎', 'A.A');
+        $qa = \App\Services\Qa::generate($cid, $eid);
+        $cats = array_column($qa, 'category');
+        foreach (['必須①：ZZ登録なしの技術', '必須②：ZZ条件二', '必須③：ZZ条件三', '必須③：ZZ条件AI'] as $x) $this->assertContains($x, $cats, $x);
+        $this->assertStringNotContainsString('［', json_encode($qa, JSON_UNESCAPED_UNICODE));
+        $this->assertStringNotContainsString(CaseReqs::AI_TAG, json_encode($qa, JSON_UNESCAPED_UNICODE));
+    }
+
+    // 所属の会社名と同じ言葉が案件の文にあっても、項目名は削らない。伏せるのは本人の答えだけ
+    public function test_scrub_only_the_answers_not_the_item_names(): void
+    {
+        DB::table('ses_companies')->where('id', $this->sesId(self::SES1))->update(['name' => '株式会社AI']);
+        $cid = $this->mkCase(['confirm_items' => "［必須②］AIエンジニアの経験"]);
+        $eid = $this->mkEng(self::SES1, '自社 太郎', 'A.A');
+        $a = ['required' => [], 'confirm' => [['item' => '［必須②］AIエンジニアの経験', 'answer' => '株式会社AIで3年']], 'pref' => [], 'appeal' => ''];
+        $b = ProviderReply::compose(DB::table('cases')->find($cid), null, '架空企業', DB::table('engineers')->find($eid), 'interested', '', $a)['body'];
+        $this->assertStringContainsString('・AIエンジニアの経験：', $b);
+        $this->assertStringNotContainsString('株式会社AI', $b, '本人の答えの会社名は伏せる');
+        $this->assertStringContainsString('で3年', $b);
+    }
+
+    // 案件の文を直した・区分が変わったあとでも、答えを消さない。マッチしなかった①に理由が無いときは別の文
+    public function test_answers_that_no_longer_match_are_kept_and_missing_reason_text(): void
+    {
+        $cid = $this->mkCase(['confirm_items' => "［必須③］ZZ条件二\n［必須②］新しい文"]);
+        $c = DB::table('cases')->find($cid);
+        $a = ['required' => [['name' => 'Spring Boot', 'reason' => '独学中']], 'confirm' => [
+            ['item' => '［必須②］ZZ条件二', 'answer' => '区分が変わった答え'],
+            ['item' => '［必須②］古い文', 'answer' => 'むかしの答え'],
+            ['item' => '［尚可］古い尚可', 'answer' => '尚可の答え'],
+        ], 'pref' => [], 'appeal' => ''];
+        $fit = ['req' => [['name' => 'Kubernetes', 'kind' => 'skill', 'hit' => false, 'label' => '']], 'pref' => []];
+        $rows = CaseReqs::answerRows($c, $fit, $a);
+        $this->assertContains(['ZZ条件二', '区分が変わった答え'], $rows['r3'], '今の区分（③）の下に答えが付く');
+        $this->assertContains(['新しい文', ''], $rows['r2']);
+        $this->assertContains(['古い文', 'むかしの答え'], $rows['r2'], '今の行に無い答えも、答えの印の区分の下に残る');
+        $this->assertContains(['Spring Boot', '独学中'], $rows['r1']);
+        $this->assertContains(['古い尚可', '尚可の答え'], $rows['pref']);
+        $this->assertContains(['Kubernetes', CaseReqs::NO_REG_REASON], $rows['r1']);
+        $text = CaseReqs::proposalText($rows);
+        $this->assertStringContainsString('・Kubernetes：'.CaseReqs::NO_REG_REASON, $text);
+        $this->assertStringContainsString('・古い文：むかしの答え', $text);
+    }
+
+    // redraft の経路：A の担当者が作り直しても、B のエンジニアの答えは読まない。B の担当者なら読める
+    public function test_redraft_reads_only_the_handling_companys_answer(): void
+    {
+        $cid = $this->mkCase(['confirm_items' => self::CONFIRM]);
+        $b1 = $this->mkEng(self::SES2, '他社 花子', 'B.B');
+        $this->answer($cid, $b1, self::SES2, 'ZB');
+        $mk = fn (string $sesEmail) => (int) DB::table('provider_mails')->insertGetId(['case_id' => $cid, 'ses_id' => $this->sesId($sesEmail), 'engineer_id' => $b1, 'reply' => 'interested',
+            'subject' => '件名', 'body' => '本文', 'status' => 'draft', 'created_at' => now_str(), 'updated_at' => now_str()]);
+        $idA = $mk(self::SES1);
+        $this->assertSame('ok', ProviderReply::redraft(\App\Models\User::find($this->user(self::SES1)->id), $idA)['type']);
+        $this->assertStringNotContainsString('答え二ZB', (string) DB::table('provider_mails')->find($idA)->body);
+        $idB = $mk(self::SES2);
+        $this->assertSame('ok', ProviderReply::redraft(\App\Models\User::find($this->user(self::BX)->id), $idB)['type']);
+        $this->assertStringContainsString('答え二ZB', (string) DB::table('provider_mails')->find($idB)->body);
+    }
+
     // グループの見え方：振った企業（A）は、振られた企業（B）のエンジニアの答え・推薦を見ない。B は自社の分を見られる
     public function test_group_a_cannot_see_b_answers_on_the_upper_board(): void
     {
