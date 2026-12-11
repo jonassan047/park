@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Storage;
 // 結果は下書きとして見せ、採用するかどうかは人が決める（AI は確定しない）。
 class AiJobs
 {
-    const KINDS = ['script' => '面談スクリプトの言い回し', 'resume' => '経歴書から経験票の下書き', 'case_skills' => '案件の必須・尚可の読み直し'];
+    const KINDS = ['script' => '面談スクリプトの言い回し', 'resume' => '経歴書から経験票の下書き', 'case_skills' => '案件の必須・尚可の読み直し', 'case_implied' => '案件の本文から読み取る必須'];
     const STATUS = ['queued' => '順番待ち', 'running' => 'AI が作業中', 'done' => '下書きができた', 'failed' => '失敗', 'applied' => '採用した', 'dropped' => '捨てた'];
 
     public static function latest(string $refType, int $refId, string $kind)
@@ -34,6 +34,12 @@ class AiJobs
     public static function queueCase(int $caseId, array $input, $actor): int
     {
         return self::queue('case_skills', 'case', $caseId, $input, $actor);
+    }
+
+    // ---------- 案件の本文から読み取る必須（中身は CaseImplied） ----------
+    public static function queueImplied(int $caseId, array $input, $actor): int
+    {
+        return self::queue('case_implied', 'case', $caseId, $input, $actor);
     }
 
     // ---------- 面談スクリプトの言い回し ----------
@@ -126,6 +132,16 @@ class AiJobs
             };
             return ['required' => $clean($d['required'] ?? null), 'preferred' => $clean($d['preferred'] ?? null)];
         }
+        if ($j->kind === 'case_implied') {
+            if (!is_array($d['implied'] ?? null)) return null;
+            $out = [];
+            foreach ($d['implied'] as $x) {
+                if (!is_string($x)) continue;
+                $x = preg_replace('/^[\s　]+|[\s　]+$/u', '', $x) ?? $x;
+                if ($x !== '') $out[] = mb_substr($x, 0, 300);
+            }
+            return ['implied' => array_slice($out, 0, 30)];
+        }
         if ($j->kind === 'script') {
             $list = $d['items'] ?? (array_is_list($d) ? $d : null);
             if (!is_array($list)) return null;
@@ -157,6 +173,8 @@ class AiJobs
             'error' => $ok ? null : ($error ?: ($j->kind === 'script' ? 'AI の答えの形が違うか、項目の数が合いませんでした。もう一度頼んでください'
                 : ($j->kind === 'case_skills' ? 'AI の答えの形が違いました。もう一度頼むか、規則の結果のまま使ってください' : 'AI の答えの形が違いました。もう一度頼んでください')))]);
         if ($ok && $j->kind === 'case_skills') { CaseAi::settle($id); return; } // 案件は、本文と突き合わせて自動か選ぶかを決める
+        if ($ok && $j->kind === 'case_implied') { CaseImplied::settle($id); return; } // 本文に戻して照らし、③に足す（知らせも CaseImplied が出す）
+        if (!$ok && $j->kind === 'case_implied') return; // 失敗は静かに終える（規則の③だけで進む）
         if ($ok && $j->created_by) {
             $link = $j->ref_type === 'interview' ? "/interviews/{$j->ref_id}" : '/engineers/'.(json_decode($j->input, true)['engineer_id'] ?? '').'#docs';
             N::notify((int) $j->created_by, 'AI の下書きができました：'.self::KINDS[$j->kind], '中身を確かめて、採用するか捨ててください。', $link, false, 'ai', json_decode($j->input, true)['actor_role'] ?? null);

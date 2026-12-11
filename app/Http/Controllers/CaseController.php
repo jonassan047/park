@@ -7,6 +7,7 @@ use App\Services\ApplyAnswers;
 use App\Services\ReplyCheck;
 use App\Services\CaseMail as CM;
 use App\Services\CaseAi;
+use App\Services\CaseImplied;
 use App\Services\CaseParser;
 use App\Services\CaseSearch;
 use App\Services\CaseThread;
@@ -85,6 +86,7 @@ class CaseController extends Controller
         if (!str_in($r->input('title'))) return $this->go('/cases/new', '案件名を入れてください。', 'bad');
         $id = W::saveCase($r->all(), $r->user());
         $queued = CaseAi::queue($id, $r->user(), true); // 本文があれば、手元の AI に必須・尚可を読み直してもらう（入れられなくても登録は成功）
+        CaseImplied::queue($id, $r->user(), true); // 続けて、本文から読み取る必須（③）も頼む
         return $this->go("/cases/$id", '登録しました。続けて「エンジニアに案内する」で、合うエンジニアにメールで案内できます。'
             .($queued ? ' 手元の AI が必須・尚可を読み直しています。' : '').$this->zeroNotice($id));
     }
@@ -120,7 +122,7 @@ class CaseController extends Controller
         if ($e = $this->providerError($r)) return back()->withInput()->with('flash', ['msg' => $e, 'type' => 'bad']);
         W::saveCase($r->all(), $r->user(), $id);
         $new = (string) DB::table('cases')->where('id', $id)->value('raw_text');
-        if ($new !== (string) $c->raw_text) CaseAi::queue($id, $r->user(), true); // 本文を変えたときだけ、読み直しを入れ直す
+        if ($new !== (string) $c->raw_text) { CaseAi::queue($id, $r->user(), true); CaseImplied::queue($id, $r->user(), true); } // 本文を変えたときだけ、読み直しを入れ直す
         // 前は0項目でなかったのに、0項目になったときだけ知らせる
         $wasZero = !$c->required_skills && !CaseExp::split($c->required_exp ?? null);
         return $this->go("/cases/$id", '保存しました。'.(!$wasZero ? $this->zeroNotice($id) : ''));
@@ -142,7 +144,9 @@ class CaseController extends Controller
         abort_unless(Perms::caseEdit($r->user(), $c), 403);
         if ($back = $this->sentLock($r, $c)) return $back; // v0.40.0 送った案件は、AI の読み直しでも内容を変えない
         if ($why = CaseAi::blocked($c)) return $this->go("/cases/$id#ai", $why, 'bad');
-        if (!CaseAi::queue($id, $r->user())) return $this->go("/cases/$id#ai", 'すでに AI が読み直しています。結果が出るまでお待ちください。', 'bad');
+        $skills = CaseAi::queue($id, $r->user());
+        $implied = CaseImplied::queue($id, $r->user()); // ［AI読み直し］では③の読み取りも頼む（足すだけ）
+        if (!$skills && !$implied) return $this->go("/cases/$id#ai", 'すでに AI が読み直しています。結果が出るまでお待ちください。', 'bad');
         return $this->go("/cases/$id#ai", 'AI に読み直しを頼みました。手元の PC の AI が順に作業し、終わると必須・尚可がそのまま入れ替わります（1件 1〜4分ほどかかります）。');
     }
 

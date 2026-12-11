@@ -260,6 +260,12 @@ class CaseParser
         return $out;
     }
 
+    // ③を手元の AI に拾わせるときの材料：必須・尚可の節に入らなかった行の文（v0.53.0。3-3 の対象の文。契約の条件の文は外してある）
+    public static function impliedSentences(string $text): array
+    {
+        return self::sentencesOf(self::outsideLines($text));
+    }
+
     // ③に入れない企業名の言葉（案件の元請けの伏せ字・プロバイダーの名前）。振られた企業とエンジニアに企業名が見えないようにする
     public static function companyWords(?object $case): array
     {
