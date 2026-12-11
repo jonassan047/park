@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\CaseReqs;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -27,7 +28,7 @@ class UpperBoard
                 ->orWhereExists(fn ($q) => $q->select(DB::raw(1))->from('pv_replies as pr')->whereColumn('pr.application_id', 'applications.id')))
             ->get(['id', 'code', 'case_id', 'engineer_id', 'ses_id', 'status']);
         $cases = DB::table('cases')->whereIn('id', $apps->pluck('case_id')->unique()->values()->all())
-            ->orderByDesc('id')->get(['id', 'code', 'title', 'required_skills', 'start_date', 'source_ses_id', 'provider_id']);
+            ->orderByDesc('id')->get(['id', 'code', 'title', 'required_skills', 'required_exp', 'preferred_skills', 'preferred_exp', 'confirm_items', 'start_date', 'source_ses_id', 'provider_id']);
         $total = $cases->count();
         $pages = max(1, (int) ceil($total / self::PER_PAGE));
         $page = min(max(1, $page), $pages);
@@ -120,8 +121,16 @@ class UpperBoard
             ->when($admin && $sid === null, fn ($q) => $q->where('i.status', 'linked'))
             ->select('i.id', 'i.case_id', 'i.engineer_id', 'i.received_at')->get()->groupBy($key);
 
+        // v0.52.0 応募の答え（応募した企業の分だけ読む）と、エンジニアのスキル（必須①の照合用）
+        $answers = ApplyAnswers::latestByCompany($caseIds, $egIds, $apps->pluck('ses_id')->unique()->all());
+        $idxs = Matcher::skillIndexMany($egIds);
+        $exps = $egIds ? SkillChecks::expMany($egIds) : [];
+
         foreach ($rows as $c) {
             $c->skills = implode('、', skill_items($c->required_skills));
+            // 必須 ①②③・尚可に分けて数える（案件票へのリンクの横に出す）。〔AI〕の印・元の文は、ここには出さない
+            $c->reqs = CaseReqs::groups($c);
+            $c->req_summary = CaseReqs::summary($c->reqs);
             $egs = collect();
             foreach ($apps->where('case_id', $c->id) as $app) {
                 $e = $engs->get($app->engineer_id);
@@ -141,7 +150,13 @@ class UpperBoard
                     usort($records, fn ($a, $b) => [$b['at'], $b['rank'], $b['id']] <=> [$a['at'], $a['rank'], $a['id']]);
                 }
                 $latest = $mine->sortByDesc('round')->first();
+                // v0.52.0 この人の、①②③への対応と尚可のアピール。先方への提案メールの下書きと同じ中身の要約（氏名・会社名は伏せる）
+                $reqView = CaseReqs::answerRows($c, CaseReqs::fit($c, $idxs[(int) $e->id] ?? [], $exps[(int) $e->id] ?? []), $answers[$c->id.'-'.$app->engineer_id.'-'.$app->ses_id] ?? null);
+                $hasReq = CaseReqs::hasRows($reqView);
                 $egs->push((object) [
+                    'req_view' => $hasReq ? $reqView : null,
+                    'req_text' => $hasReq ? ProviderReply::reqBlock($c, $e, null, $reqView) : '',
+                    'answered' => isset($answers[$c->id.'-'.$app->engineer_id.'-'.$app->ses_id]),
                     'id' => (int) $e->id, 'engineer_id' => (int) $e->id, 'eg_code' => $partner ? null : $e->code, 'eg_name' => $partner ? ($e->initials ?: '—') : $e->name,
                     'own' => !$partner && ($sid === null || (int) $e->ses_id === $sid), // ほかの企業へ移った人は、詳細へのリンクを出さない
                     'partner' => $partner,

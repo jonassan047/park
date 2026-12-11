@@ -43,12 +43,16 @@ class AiJobs
         $a = Workflow::loadApp($iv->application_id);
         $c = DB::table('cases')->find($a->case_id);
         $n = count(json_decode($iv->qa_json ?: '[]', true));
+        // v0.52.0 必須は ①②③ と尚可に分けて渡す（M026。手元の AI だけ。〔AI〕の印は付けない）
+        $g = \App\Support\CaseReqs::groups($c);
+        $reqText = '必須①（スキル）：'.implode('、', array_merge($g['r1'], $g['r1x']))."\n必須②：".implode(' / ', $g['r2'])."\n必須③：".implode(' / ', $g['r3'])
+            ."\n尚可：".implode('、', array_merge($g['pref'], $g['prefText']));
         $prompt = "あなたは、IT エンジニアの面談の準備を手伝う担当者です。\n"
             ."次の「想定質問と答え方のヒント」の言い回しを、面談の前に本人が読みやすい、自然でわかりやすい日本語に整えてください。\n"
             ."守ること：\n- 事実を足さない。経験や数字を作らない（盛らない）。\n- 項目の数・順番・category は変えない。\n- 案件名・技術名・期間などの固有の言葉はそのまま残す。\n"
             ."- 全部の項目（{$n}個）を、同じ順番で返す。1つも省かない。\n"
             ."- 出力は JSON だけ。形：{\"items\": [{\"category\": \"...\", \"q\": \"...\", \"hint\": \"...\"}, ...]}\n\n"
-            ."案件：{$c->title}\n必須：{$c->required_skills}\n\n想定質問と答え方のヒント（JSON）：\n".$iv->qa_json;
+            ."案件：{$c->title}\n{$reqText}\n\n想定質問と答え方のヒント（JSON）：\n".$iv->qa_json;
         return self::queue('script', 'interview', $interviewId, ['prompt' => $prompt, 'count' => $n], $actor);
     }
 

@@ -158,6 +158,18 @@ class ApplyAnswers
         return (json_decode((string) $row->answers, true) ?: []) + ['at' => $row->created_at, 'via' => $row->via];
     }
 
+    // v0.52.0 上位調整用：応募した企業（ses_id）ごとの新しい1件。キーは "case-eng-ses"。読むのは $sesIds の企業の答えだけ（振った企業が、振られた企業の答えを読まない）
+    public static function latestByCompany(array $caseIds, array $engineerIds, array $sesIds): array
+    {
+        $sesIds = array_values(array_filter(array_map('intval', $sesIds)));
+        if (!$caseIds || !$engineerIds || !$sesIds) return [];
+        $out = [];
+        foreach (DB::table('apply_answers')->whereIn('case_id', $caseIds)->whereIn('engineer_id', $engineerIds)->whereIn('ses_id', $sesIds)->orderBy('id')->get() as $r) {
+            $out[$r->case_id.'-'.$r->engineer_id.'-'.$r->ses_id] = (json_decode((string) $r->answers, true) ?: []) + ['at' => $r->created_at, 'via' => $r->via];
+        }
+        return $out;
+    }
+
     // 複数の組の新しい1件を、まとめて読む。$pairs＝[[case_id, engineer_id], …]。戻り：["case-eng" => 答え]
     public static function latestMany(array $caseIds, array $engineerIds, ?int $sesId): array
     {

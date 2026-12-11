@@ -6,11 +6,13 @@
 @forelse($board['rows'] as $c)
 <tr class="upper-case" data-case="{{ $c->id }}"><td><x-code :v="$c->code" /></td>
 <td colspan="4" class="cut" title="{{ $c->title }}"><a href="{{ url('/cases/'.$c->id) }}">{{ $c->title }}</a></td>
-<td colspan="2" class="cut" title="{{ $c->skills }}">{{ $c->skills }}</td>
+{{-- v0.52.0 必須を ①②③・尚可に分けた件数。くわしくは案件票（エンジニアの行の「必須への対応」に、その人の分） --}}
+<td colspan="2" class="cut" title="{{ $c->skills }}">{{ $c->req_summary }}　<a href="{{ url('/cases/'.$c->id) }}">案件票</a></td>
 <td class="date">{{ $c->start_date ? fmt_date($c->start_date) : 'ー' }}</td><td class="blank"></td>
 </tr>
 {{-- 左の空き（ID の列）は、その案件のエンジニアの行ぜんぶを縦に結合する --}}
-@php $caseSpan = $c->egs->sum(fn ($g) => max(1, array_sum(array_map(fn ($r) => count($r['lines']), $g->records)))); @endphp
+{{-- 「必須への対応」の行がある人は、その分の1行も数える --}}
+@php $caseSpan = $c->egs->sum(fn ($g) => max(1, array_sum(array_map(fn ($r) => count($r['lines']), $g->records))) + ($g->req_view ? 1 : 0)); @endphp
 @foreach($c->egs as $g)
 @php
     // 記録の行の数だけ、エンジニアの欄を縦に結合する（記録が無い人は 1 行）
@@ -62,6 +64,12 @@
 </tr>
 @endforeach
 @endforeach
+@if($g->req_view)
+<tr class="upper-reqs" data-eg="{{ $g->engineer_id }}"><td colspan="8">
+<details><summary>必須への対応（{{ $g->answered ? '応募の答えから' : 'まだ応募の答えはありません' }}）</summary>
+@include('partials.upper-reqs', ['v' => $g->req_view, 'text' => $g->req_text])
+</details></td></tr>
+@endif
 @endforeach
 @empty
 <tr><td colspan="9" class="muted">プロバイダーが承認した（書類通過の）{{ $asAdmin ? '' : '貴社の' }}エンジニアの応募は、まだありません。</td></tr>

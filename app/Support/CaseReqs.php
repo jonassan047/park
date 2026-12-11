@@ -2,6 +2,8 @@
 
 namespace App\Support;
 
+use App\Services\CaseSearch;
+
 // 案件の必須を①②③に分けて、尚可と並べて出すための材料（v0.50.0。マッチングのルール M026）。
 // 印（［必須①］など）の定義は CaseConfirm の1か所。ここは「案件・控えの行 → 区分ごとの並び」と、決まった見出しの文だけを持つ。
 // 案件票・メール・応募の答えは、どれもここを通して小見出しに分ける（段階2以降も同じ）。
@@ -156,6 +158,74 @@ class CaseReqs
         foreach (array_keys($old3) as $n) if (!isset($kept[(string) $n])) $dropped[] = (string) $n;
         $dropped = array_values(array_filter(array_unique($dropped), fn ($n) => !isset($kept[(string) $n])));
         return ['confirm' => $out ? implode("\n", $out) : null, 'dropped' => $dropped ? implode("\n", $dropped) : null];
+    }
+
+    // ---------- v0.52.0 上位調整・先方への提案：1人のエンジニアの、①②③・尚可への対応 ----------
+    const PROP_HEAD = '■必須条件への対応';
+    const PROP_H1 = '【①必須と書かれたスキル】';
+    const PROP_H2 = '【②必須と書かれた条件】';
+    const PROP_H3 = '【③本文から読み取った必須の条件】';
+    const PROP_PREF = '■アピール（尚可）';
+    const NO_ANS = '（回答はまだありません）';
+    const REG_OK = 'スキル登録あり';
+
+    // 案件の必須・尚可の項目に、そのエンジニアが合うか（スキル登録と経験の照合）。$idx＝Matcher::skillIndex、$exp＝SkillChecks::expMany の1人分。戻り：['req' => [行…], 'pref' => [行…]]（行は CaseSearch::judge と同じ）
+    public static function fit(object $c, array $idx, array $exp): array
+    {
+        $items = ['req' => [], 'pref' => []];
+        foreach (['req' => ['required_skills', 'required_exp'], 'pref' => ['preferred_skills', 'preferred_exp']] as $side => [$skillCol, $expCol]) {
+            foreach (skill_items($c->$skillCol ?? null) as $n) $items[$side][] = ['name' => $n, 'kind' => 'skill'];
+            foreach (CaseExp::split($c->$expCol ?? null) as $n) $items[$side][] = ['name' => $n, 'kind' => 'exp'];
+        }
+        $j = CaseSearch::judge($items, $idx, $exp);
+        return ['req' => $j['req'], 'pref' => $j['pref']];
+    }
+
+    // 1人の応募の答え（apply_answers の1件。無ければ null）を、①②③・尚可に並べる。名前（エンジニアの氏名）は入らない。〔AI〕の印も出さない。
+    // 戻り：['r1' => [[項目, 文]…], 'r2' => …, 'r3' => …, 'pref' => [[項目, 文]…], 'appeal' => アピールの文]。文が空のものは「まだ答えがない」こと
+    public static function answerRows(object $c, array $fit, ?array $a): array
+    {
+        $g = self::groups($c);
+        $said = [];
+        foreach ($a['confirm'] ?? [] as $r) $said[CaseConfirm::plain((string) ($r['item'] ?? ''))] = trim((string) ($r['answer'] ?? ''));
+        $reasons = [];
+        foreach ($a['required'] ?? [] as $r) $reasons[(string) ($r['name'] ?? '')] = trim((string) ($r['reason'] ?? ''));
+        $out = ['r1' => [], 'r2' => [], 'r3' => [], 'pref' => [], 'appeal' => trim((string) ($a['appeal'] ?? ''))];
+        // ①：スキル登録に項目があるものは、合うか。合わなかったものは本人の理由。登録に項目が無いものは本人の回答
+        foreach ($fit['req'] as $row) {
+            $out['r1'][] = [$row['name'], $row['hit'] ? ($row['label'] !== '' ? self::REG_OK.'（'.$row['label'].'）' : self::REG_OK) : ($reasons[$row['name']] ?? '')];
+        }
+        foreach ($g['r1x'] as $n) $out['r1'][] = [$n, $said[$n] ?? ''];
+        foreach ($g['r2'] as $n) $out['r2'][] = [$n, $said[$n] ?? ''];
+        foreach ($g['r3'] as $n) $out['r3'][] = [$n, $said[$n] ?? ''];
+        // 尚可：合うものと、答えがあった文（尚可は任意なので、答えの無い文は出さない）
+        foreach ($fit['pref'] as $row) if ($row['hit']) $out['pref'][] = [$row['name'], $row['label'] !== '' ? self::REG_OK.'（'.$row['label'].'）' : self::REG_OK];
+        foreach ($g['prefText'] as $n) if (($said[$n] ?? '') !== '') $out['pref'][] = [$n, $said[$n]];
+        return $out;
+    }
+
+    // 答えの並びに、中身があるか
+    public static function hasRows(array $rows): bool
+    {
+        return $rows['r1'] || $rows['r2'] || $rows['r3'] || $rows['pref'] || $rows['appeal'] !== '';
+    }
+
+    // 先方への提案メール・上位調整の「この案件向けの要約」の文。中身が無ければ空。氏名・会社名を伏せるのは呼ぶ側（ProviderReply::reqBlock）
+    public static function proposalText(array $rows): string
+    {
+        $out = [];
+        $req = [];
+        foreach ([[self::PROP_H1, 'r1'], [self::PROP_H2, 'r2'], [self::PROP_H3, 'r3']] as [$head, $k]) {
+            if (!$rows[$k]) continue;
+            $req[] = $head;
+            foreach ($rows[$k] as [$name, $text]) $req[] = '・'.$name.'：'.($text !== '' ? $text : self::NO_ANS);
+        }
+        if ($req) $out[] = self::PROP_HEAD."\n".implode("\n", $req);
+        $pref = [];
+        foreach ($rows['pref'] as [$name, $text]) $pref[] = '・'.$name.'：'.$text;
+        if ($rows['appeal'] !== '') $pref[] = '・'.str_replace("\n", "\n　", $rows['appeal']);
+        if ($pref) $out[] = self::PROP_PREF."\n".implode("\n", $pref);
+        return implode("\n\n", $out);
     }
 
     // 1行で見る所の件数の文：「必須 ①3・②2・③4／尚可 5」

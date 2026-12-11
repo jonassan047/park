@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Services\Notifier as N;
+use App\Support\CaseReqs;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 
@@ -46,20 +47,50 @@ class ProviderReply
     // ---------- 文面 ----------
 
     // 件名と本文をルールで作る。$quote は、エンジニアの返信から取り出して伏せたもの（空なら「コメントなし」）
-    public static function compose(object $case, ?object $provider, string $sesName, ?object $e, string $reply, string $quote): array
+    // v0.52.0 $answers は、そのエンジニアの応募の答え（見ている企業の分だけ。無ければ null）。「応募したい」の提案には、必須条件への対応とアピールを入れる
+    public static function compose(object $case, ?object $provider, string $sesName, ?object $e, string $reply, string $quote, ?array $answers = null): array
     {
         [$intent, $closing] = self::INTENTS[$reply] ?? self::INTENTS['interested'];
         $initials = ($e->initials ?? null) ?: 'エンジニア';
         $head = $provider ? $provider->name."\n".trim($provider->sei.($provider->mei ?? '')).' 様' : 'ご担当者 様';
         $quoted = trim($quote) === '' ? self::NO_COMMENT : implode("\n", array_map(fn ($l) => trim($l) === '' ? '' : '　'.$l, preg_split('/\r\n|\r|\n/', trim($quote))));
+        $req = $reply === 'interested' ? self::reqBlock($case, $e, $answers) : '';
         $body = $head."\n\n"
             ."いつもお世話になっております。{$sesName}です。\n"
             ."ご紹介いただいた案件「{$case->title}」について、エンジニアの意向を確認しましたので、ご連絡いたします。\n\n"
             ."■エンジニア：{$initials}\n"
             ."■本人の意向：{$intent}\n"
             ."■本人からのコメント：\n{$quoted}\n\n"
+            .($req !== '' ? $req."\n\n" : '')
             .$closing;
         return ['subject' => '【ご返事】'.$case->title, 'body' => $body];
+    }
+
+    // v0.52.0 「必須条件への対応」（①②③）と「アピール（尚可）」の文。氏名・所属の会社名・URL は消す（先方に出るため）。中身が無ければ空
+    public static function reqBlock(object $case, ?object $e, ?array $answers, ?array $rows = null): string
+    {
+        if (!$e) return '';
+        if ($rows === null) {
+            $exp = SkillChecks::expMany([(int) $e->id])[(int) $e->id] ?? [];
+            $rows = CaseReqs::answerRows($case, CaseReqs::fit($case, Matcher::skillIndex((int) $e->id), $exp), $answers);
+        }
+        return self::scrubText($e, CaseReqs::proposalText($rows));
+    }
+
+    // 先方に出る文から、エンジニアの氏名・連絡先・所属の会社名・URL を消す（extract と同じ伏せ方）
+    public static function scrubText(object $e, string $text): string
+    {
+        $text = preg_replace('~https?://\S+~u', '', $text);
+        $hide = self::companyWords($e);
+        usort($hide, fn ($a, $b) => mb_strlen($b) <=> mb_strlen($a));
+        foreach (array_unique($hide) as $w) $text = str_ireplace($w, '', $text);
+        return trim(Inbound::scrubEngineer($e, $text, ($e->initials ?? null) ?: 'エンジニア'));
+    }
+
+    // 下書きに入れる、応募の答え。見ている企業（$sesId）の分だけ読む（企業が決まらなければ読まない）
+    private static function answersOf(object $case, ?object $e, ?int $sesId): ?array
+    {
+        return $e && $sesId ? ApplyAnswers::latest((int) $case->id, (int) $e->id, $sesId) : null;
     }
 
     // エンジニアの返信の本文から、本人が書いた要点だけを取り出す（引用・署名・案内メールの写し・返事のリンク・URL を取り除き、エンジニアの氏名・連絡先を伏せる）
@@ -150,7 +181,7 @@ class ProviderReply
         // ほかの企業のエンジニアの返信（前に直接送った案内）は、下書きを作らない（送った企業に中身を見せない）
         if ($e && CaseHandler::sesFor((int) $case->id, (int) $e->id) !== (int) $m->ses_id) return null;
         $reply = self::intentOf($cm);
-        $text = self::compose($case, self::providerOf($case), self::sesName((int) $m->ses_id), $e, $reply, self::extract((string) $m->body_text, $e, $m));
+        $text = self::compose($case, self::providerOf($case), self::sesName((int) $m->ses_id), $e, $reply, self::extract((string) $m->body_text, $e, $m), self::answersOf($case, $e, (int) $m->ses_id));
         try {
             return (int) DB::table('provider_mails')->insertGetId(self::row($case, (int) $m->ses_id, $e, $cm, $inboundId, $reply, $text, null));
         } catch (QueryException $ex) {
@@ -170,7 +201,7 @@ class ProviderReply
         $case = DB::table('cases')->find($cm->case_id);
         $e = DB::table('engineers')->find($cm->engineer_id);
         $reply = $intent !== null && isset(self::INTENTS[$intent]) ? $intent : self::intentOf($cm);
-        $text = self::compose($case, self::providerOf($case), self::sesName((int) $u->ses_id), $e, $reply, '');
+        $text = self::compose($case, self::providerOf($case), self::sesName((int) $u->ses_id), $e, $reply, '', self::answersOf($case, $e, (int) $u->ses_id));
         return (int) DB::table('provider_mails')->insertGetId(self::row($case, (int) $u->ses_id, $e, $cm, null, $reply, $text, (int) $u->id));
     }
 
@@ -187,7 +218,7 @@ class ProviderReply
         $reply = self::intentOf($cm);
         // 登録と違うアドレスからの返信は、本人のものと確かめられないので、中身を引かない
         $quote = $in && !$in->from_mismatch ? self::extract((string) $in->body_text, $e, $in) : '';
-        $text = self::compose($case, self::providerOf($case), self::sesName((int) $u->ses_id), $e, $reply, $quote);
+        $text = self::compose($case, self::providerOf($case), self::sesName((int) $u->ses_id), $e, $reply, $quote, self::answersOf($case, $e, (int) ($u->ses_id ?? $pm->ses_id ?? 0)));
         // 送ったあとに作り直さないよう、状態を条件に入れる
         $done = DB::table('provider_mails')->where('id', $id)->whereIn('status', ['draft', 'discarded'])->update(['provider_id' => $case->provider_id ?? null, 'reply' => $reply, 'subject' => $text['subject'], 'body' => $text['body'],
             'status' => 'draft', 'note' => null, 'updated_by' => $u->id, 'updated_at' => now_str()]);
