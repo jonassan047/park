@@ -251,7 +251,7 @@ class V070SearchTest extends TestCase
         $sid = $this->search(self::SES1, $cid, ['add_req' => 'ZZ架空の技術']);
         $cond = json_decode(DB::table('case_searches')->where('id', $sid)->value('conditions'), true);
         $this->assertNotContains('ZZ架空の技術', array_column($cond['req'], 'name'));
-        $this->assertContains('［必須］ZZ架空の技術', array_column($cond['confirm'], 'name'));
+        $this->assertContains('［必須①］ZZ架空の技術', array_column($cond['confirm'], 'name'));
     }
 
     public function test_t8_off_item_is_not_judged(): void
@@ -573,7 +573,7 @@ class V070SearchTest extends TestCase
 
     public function test_t23_version(): void
     {
-        $this->assertSame('v0.49.0', config('park.version'));
-        $this->get('/login')->assertOk()->assertSee('v0.49.0');
+        $this->assertSame('v0.50.0', config('park.version'));
+        $this->get('/login')->assertOk()->assertSee('v0.50.0');
     }
 }

@@ -46,7 +46,10 @@ class EngineerDetailTest extends TestCase
     {
         $p = CaseParser::parse("【案件名】在庫システム\n【必須】PHP、Laravel\n【概要】Docker と AWS 上で、Vue.js の画面も触ります");
         $this->assertContains('Docker', $p['detected']);
-        $this->assertStringContainsString('Vue.js', $p['preferred_skills']);
+        // v0.50.0（M026）：本文の技術は尚可に足さず、③（本文から読み取った必須）の確認の行に入る
+        $this->assertStringNotContainsString('Vue.js', $p['preferred_skills']);
+        $this->assertStringContainsString('［必須③］', $p['confirm_items']);
+        $this->assertStringContainsString('Vue.js', $p['confirm_items']);
         $this->as('ses1@park.example'); // 案件の登録は担当者（管理者は見るだけ。v0.35.0）
         $this->post('/cases', ['title' => '新技術の案件', 'required_skills' => 'PHP、Hotwire', 'preferred_skills' => 'Postgres', 'status' => 'open'])->assertRedirect();
         $this->assertDatabaseHas('skill_terms', ['name' => 'Hotwire', 'source' => 'auto', 'reviewed' => 0]);

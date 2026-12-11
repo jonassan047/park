@@ -130,17 +130,17 @@ class V0383UnregisteredConfirmTest extends TestCase
     {
         $c = $this->register(['required_skills' => 'PHP、AIエンジニア、生成AI', 'confirm_items' => '生成AI']);
         $this->assertSame('PHP', $c->required_skills);
-        $this->assertSame(['［必須］生成AI', '［必須］AIエンジニア'], $this->confirmLines($c), '同じ名前の印なしの行は、印つきに置き換わる（L1）');
+        $this->assertSame(['［必須①］生成AI', '［必須①］AIエンジニア'], $this->confirmLines($c), '同じ名前の印なしの行は、印つきに置き換わる（L1）');
         $this->registerOther('AIエンジニア');
         $form = ['title' => $c->title, 'status' => 'open', 'required_skills' => $c->required_skills, 'confirm_items' => $c->confirm_items];
         $this->as(self::SES1)->post("/cases/{$c->id}", $form)->assertRedirect();
         $n = DB::table('cases')->find($c->id);
         $this->assertSame('PHP', $n->required_skills, '自動では戻らない');
-        $this->assertContains('［必須］AIエンジニア', $this->confirmLines($n));
+        $this->assertContains('［必須①］AIエンジニア', $this->confirmLines($n));
         $this->as(self::SES1)->post("/cases/{$c->id}", ['required_skills' => 'PHP、AIエンジニア'] + $form)->assertRedirect();
         $n = DB::table('cases')->find($c->id);
         $this->assertContains('AIエンジニア', skill_items($n->required_skills), '欄に書き直すと、判定し直す');
-        $this->assertNotContains('［必須］AIエンジニア', $this->confirmLines($n), '必須に戻した名前は、印つきの行から外す');
+        $this->assertNotContains('［必須①］AIエンジニア', $this->confirmLines($n), '必須に戻した名前は、印つきの行から外す');
     }
 
     // T4（A9）：取り込み
@@ -148,10 +148,11 @@ class V0383UnregisteredConfirmTest extends TestCase
     {
         $raw = "【案件名】取り込み\n【必須】\n・生成AIを活用した開発経験\n【概要】生成AI を使います";
         $html = $this->as(self::SES1)->post('/cases/import', ['raw_text' => $raw])->assertOk()->getContent();
-        preg_match('#<textarea name="confirm_items"[^>]*>(.*?)</textarea>#s', $html, $m1);
+        preg_match('#<textarea name="req2_items"[^>]*>(.*?)</textarea>#s', $html, $m1);
         preg_match('#<textarea name="required_skills"[^>]*>(.*?)</textarea>#s', $html, $m2);
-        $this->assertStringContainsString('［必須］生成AI', $m1[1] ?? '');
-        $this->assertStringNotContainsString('生成AI', $m2[1] ?? '');
+        // v0.50.0：スキル登録に項目が無い①は、①の欄に並ぶ（保存すると［必須①］の印つきの行になる）。②の欄には入らない
+        $this->assertStringContainsString('生成AI', $m2[1] ?? '');
+        $this->assertStringNotContainsString('生成AI', $m1[1] ?? '');
     }
 
     // T5（A9）：AI の自動の差し替えは、今の「エンジニアに確認」を消さずに足す。人が押したときは置き換える
@@ -162,9 +163,9 @@ class V0383UnregisteredConfirmTest extends TestCase
         $cmp = ['req' => [$row('AI開発支援ツールの活用経験')], 'pref' => []];
         CaseAi::apply($c, $cmp, false);
         $n = DB::table('cases')->find($c->id);
-        $this->assertSame(['社員相当としての活躍', '［必須］AIエンジニア'], $this->confirmLines($n));
+        $this->assertSame(['社員相当としての活躍', '［必須①］AIエンジニア'], $this->confirmLines($n));
         CaseAi::apply($n, $cmp, true);
-        $this->assertSame(['［必須］AIエンジニア'], $this->confirmLines(DB::table('cases')->find($c->id)));
+        $this->assertSame(['社員相当としての活躍', '［必須①］AIエンジニア'], $this->confirmLines(DB::table('cases')->find($c->id)), '人が書いた印なしの確認は、AI の結果を使っても残る');
     }
 
     // T6（A4）：「エンジニアに確認」の印つきの行は、点数・合否に使わない
@@ -241,7 +242,7 @@ class V0383UnregisteredConfirmTest extends TestCase
         $s = DB::table('case_searches')->where('case_id', $c->id)->first();
         $cond = json_decode($s->conditions, true);
         $this->assertSame([], array_values(array_filter($cond['req'], fn ($it) => $it['name'] === '生成AI')));
-        $moved = array_values(array_filter($cond['confirm'], fn ($it) => $it['name'] === '［必須］生成AI'));
+        $moved = array_values(array_filter($cond['confirm'], fn ($it) => $it['name'] === '［必須①］生成AI'));
         $this->assertCount(1, $moved);
         $this->assertSame(['added', true], [$moved[0]['src'], $moved[0]['on']]);
         // 保存済みの検索の、手で足した必須（該当の無いもの）
@@ -250,7 +251,7 @@ class V0383UnregisteredConfirmTest extends TestCase
         $s = DB::table('case_searches')->find($s->id);
         $new = CS::conditions($c, $s);
         $this->assertSame([], array_values(array_filter($new['req'], fn ($it) => $it['name'] === 'テックリード')));
-        $this->assertContains('［必須］テックリード', array_column($new['confirm'], 'name'));
+        $this->assertContains('［必須①］テックリード', array_column($new['confirm'], 'name'));
         // 開いただけでは、一覧の並びは変わらない
         $before = DB::table('case_search_members')->where('search_id', $s->id)->orderBy('id')->get()->all();
         $this->as(self::SES1)->get("/cases/{$c->id}")->assertOk();
@@ -277,10 +278,10 @@ class V0383UnregisteredConfirmTest extends TestCase
         Artisan::call('park:case-keywords', ['--unregistered' => true, '--apply' => true]);
         $na = DB::table('cases')->find($a);
         $this->assertSame('PHP', $na->required_skills);
-        $this->assertSame('［必須］AIエンジニア', $na->confirm_items);
+        $this->assertSame('［必須①］AIエンジニア', $na->confirm_items);
         $nb = DB::table('cases')->find($b);
         $this->assertNull($nb->required_skills);
-        $this->assertSame("［必須］AIエンジニア\n［必須］生成AI", $nb->confirm_items);
+        $this->assertSame("［必須①］AIエンジニア\n［必須①］生成AI", $nb->confirm_items);
         $this->assertSame('生成AI', DB::table('cases')->find($closed)->required_skills);
         $this->assertSame(2, DB::table('audit_log')->where('action', 'case-keywords-unregistered')->count());
         Artisan::call('park:case-keywords', ['--unregistered' => true]);
@@ -293,7 +294,7 @@ class V0383UnregisteredConfirmTest extends TestCase
         $this->assertStringContainsString('必須・尚可に戻す：生成AI', Artisan::output());
         $nb = DB::table('cases')->find($b);
         $this->assertSame('生成AI', $nb->required_skills);
-        $this->assertSame('［必須］AIエンジニア', $nb->confirm_items);
+        $this->assertSame('［必須①］AIエンジニア', $nb->confirm_items);
     }
 
     // T11（A5）：案件の画面の案内（CaseMail::render）
@@ -385,7 +386,7 @@ class V0383UnregisteredConfirmTest extends TestCase
     {
         $r = \App\Services\CaseParser::finishSkills(['生成AIを活用した開発経験'], [], "生成AIを活用した開発経験\nPHP と Docker を使います");
         $this->assertSame('', $r['required_skills'], '本文の PHP・Docker を必須にしない');
-        $this->assertStringContainsString('［必須］生成AI', $r['confirm_items']);
+        $this->assertStringContainsString('［必須①］生成AI', $r['confirm_items']);
         // 必須が元から空の案件は、今までどおり本文の技術を必須にする
         $r = \App\Services\CaseParser::finishSkills([], [], 'PHP を使います');
         $this->assertStringContainsString('PHP', $r['required_skills']);
@@ -453,16 +454,22 @@ class V0383UnregisteredConfirmTest extends TestCase
     {
         $k = CaseKeywords::sortOut(['PHP または AIエンジニア'], []);
         $this->assertSame(['PHP または AIエンジニア'], $k['req']);
-        $this->assertSame(['［必須］AIエンジニア（「PHP または AIエンジニア」のうち、スキル登録に項目が無いもの）'], $k['confirm']);
+        $this->assertSame(['［必須①］AIエンジニア（「PHP または AIエンジニア」のうち、スキル登録に項目が無いもの）'], $k['confirm']);
         $k = CaseKeywords::sortOut(['AIエンジニア または 生成AI'], []);
         $this->assertSame([], $k['req']);
-        $this->assertSame(['［必須］AIエンジニア または 生成AI'], $k['confirm']);
+        $this->assertSame(['［必須①］AIエンジニア または 生成AI'], $k['confirm']);
     }
 
     // 印の文字の扱い（CaseConfirm）
     public function test_case_confirm_helpers(): void
     {
-        $this->assertSame('［必須］X', CaseConfirm::mark('req', 'X'));
+        $this->assertSame('［必須①］X', CaseConfirm::mark('req', 'X')); // v0.50.0 ①②③の印。古い［必須］は①として読む
+        $this->assertSame('［必須②］X', CaseConfirm::mark('req', 'X', '2'));
+        $this->assertSame('［必須③AI］X', CaseConfirm::mark('req', 'X', '3ai'));
+        $this->assertSame(['1', '1', '2', '3', '3', null, null], array_map([CaseConfirm::class, 'pattern'], ['［必須］X', '［必須①］X', '［必須②］X', '［必須③］X', '［必須③AI］X', '［尚可］X', 'X']));
+        $this->assertTrue(CaseConfirm::isAi('［必須③AI］X'));
+        $this->assertFalse(CaseConfirm::isAi('［必須③］X'));
+        $this->assertSame('X', CaseConfirm::plain('［必須③AI］X'));
         $this->assertSame('X', CaseConfirm::plain('［尚可］X'));
         $this->assertSame('req', CaseConfirm::side('［必須］X'));
         $this->assertNull(CaseConfirm::side('X'));

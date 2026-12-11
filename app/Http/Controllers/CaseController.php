@@ -20,6 +20,7 @@ use App\Services\SkillChecks;
 use App\Services\Workflow as W;
 use App\Support\CaseConfirm;
 use App\Support\CaseExp;
+use App\Support\CaseReqs;
 use App\Support\Perms;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -61,15 +62,17 @@ class CaseController extends Controller
         $c = (object) (CaseParser::parse($r->input('raw_text')) + ['raw_text' => $r->input('raw_text')]);
         $found = $c->detected ?? [];
         $confirmLines = array_filter(preg_split('/\R/u', (string) ($c->confirm_items ?? '')), fn ($x) => trim($x) !== '');
-        $nMarked = count(array_filter($confirmLines, fn ($x) => CaseConfirm::side($x) !== null)); // スキル登録に該当する項目が無い必須・尚可（M019）
+        $nMarked = count(array_filter($confirmLines, fn ($x) => CaseConfirm::side($x) !== null)); // 印つきの行（スキル登録に項目が無い①・②・③・尚可）
         $nConfirm = count($confirmLines) - $nMarked;
+        $g = CaseReqs::groups($c);
         $expText = [];
         if (!empty($c->required_exp)) $expText[] = implode('、', CaseExp::split($c->required_exp)).'（必須）';
         if (!empty($c->preferred_exp)) $expText[] = implode('、', CaseExp::split($c->preferred_exp)).'（尚可）';
-        session()->now('flash', ['msg' => '取り込みました。内容を確かめて、足りないところを直してから登録してください。'.($found ? '本文から見つかった技術：'.implode('、', $found).'（必須に無いものは尚可に入れました）。' : '')
+        session()->now('flash', ['msg' => '取り込みました。内容を確かめて、足りないところを直してから登録してください。'
+            .'必須は「'.CaseReqs::summary($g).'」に分けました（②・③は、エンジニアに必ずお答えいただく項目になります）。'
+            .($found ? '本文から見つかった技術：'.implode('、', $found).'（このうち、必須・尚可の欄に書かれていない技術は、その文を③に入れました。尚可には足していません）。' : '')
             .($expText ? '本文の必須・尚可から見つかった業務：'.implode('、', $expText).'。' : '')
-            .($nConfirm ? "マスタに当たらない文 {$nConfirm} 件は「エンジニアに確認」に入れました。" : '')
-            .($nMarked ? "スキル登録に該当する項目が無い必須・尚可 {$nMarked} 件も「エンジニアに確認」に入れました。" : '')
+            .($nConfirm ? "分類のつかない確認 {$nConfirm} 件は「その他の確認」に入れました。" : '')
             .($nMarked && empty($c->required_skills) && empty($c->required_exp) ? '【注意】必須が0項目になりました。このままだと、エンジニア検索では対象の全員が合格になります。' : '')
             .(CaseAi::blocked((object) ['raw_text' => $r->input('raw_text')]) === null ? '登録すると、手元の AI が必須・尚可を読み直します（1件 1分ほど）。結果は案件の画面に出ます。' : ''), 'type' => 'ok']);
         return view('cases.form', ['c' => $c, 'action' => '/cases', 'submit' => '登録する', 'providers' => $this->providerList(), 'import' => false]);
@@ -289,7 +292,7 @@ class CaseController extends Controller
             $hasLines = $c->required_lines !== null || $c->preferred_lines !== null;
             $now = $hasLines ? ['req' => $lines($c->required_lines), 'pref' => $lines($c->preferred_lines)]
                 : ['req' => skill_items($c->required_skills), 'pref' => skill_items($c->preferred_skills)];
-            $fin = CaseParser::finishSkills(array_column($cmp['req'], 'text'), array_column($cmp['pref'], 'text'), (string) $c->raw_text);
+            $fin = CaseParser::finishSkills(array_column($cmp['req'], 'text'), array_column($cmp['pref'], 'text'), (string) $c->raw_text, \App\Support\CaseKeywords::lines($c->req3_dropped ?? null), $c);
             $v['cmp'] = $cmp;
             $v['now'] = $now;
             $v['diff'] = ['req' => CaseAi::diff($now['req'], array_column($cmp['req'], 'text')), 'pref' => CaseAi::diff($now['pref'], array_column($cmp['pref'], 'text'))];

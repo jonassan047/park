@@ -122,7 +122,7 @@ class V0382OrItemTest extends TestCase
         $html = $this->as(self::SES1)->post('/cases/import', ['raw_text' => self::RAW])->assertOk()->getContent();
         preg_match('#<textarea name="required_skills"[^>]*>(.*?)</textarea>#s', $html, $m);
         $req = html_entity_decode(trim($m[1] ?? ''));
-        $this->assertSame(self::OR_ITEM.'、Java', $req);
+        $this->assertSame(self::OR_ITEM."\nJava", str_replace("\r", '', $req)); // v0.50.0 欄は1行に1項目（改行区切り）
         preg_match('#<textarea name="preferred_skills"[^>]*>(.*?)</textarea>#s', $html, $m);
         $pref = html_entity_decode($m[1] ?? '');
         $this->assertStringNotContainsString('MySQL', $pref, '尚可に MySQL を足さない');
@@ -347,7 +347,7 @@ class V0382OrItemTest extends TestCase
         $this->assertStringContainsString('### 必須・尚可の“どちらか”の項目（v0.38.2。2026-12-03）', $readme);
         $this->assertStringContainsString('CaseKeywords::OR_SEP', $readme);
         $this->assertStringContainsString('park:case-keywords --or', $readme);
-        $this->assertSame('v0.49.0', config('park.version'));
-        $this->get('/login')->assertOk()->assertSee('v0.49.0');
+        $this->assertSame('v0.50.0', config('park.version'));
+        $this->get('/login')->assertOk()->assertSee('v0.50.0');
     }
 }

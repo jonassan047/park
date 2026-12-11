@@ -210,7 +210,8 @@ class CaseKeywords
         foreach ([[$reqLines, 'req'], [$prefLines, 'pref']] as [$lines, $kind]) {
             foreach ($lines as $l) {
                 $r = self::line($l);
-                if (!$r['skills'] && (!$r['exp'] || $expToConfirm)) { $confirm[$l] = true; continue; }
+                // v0.50.0（M026）拾えなかった文は印をつけて残す：必須の行＝②（返事が必須）、尚可の行＝［尚可］。①と②・必須と尚可の区別を消さない
+                if (!$r['skills'] && (!$r['exp'] || $expToConfirm)) { $confirm[CaseConfirm::mark($kind, $l, CaseConfirm::P2)] = true; continue; }
                 foreach ($r['skills'] as $s) {
                     if ($kind === 'req') $req[$s] = true; else $pref[$s] = true;
                 }
@@ -288,6 +289,17 @@ class CaseKeywords
             $all = $parts !== [];
             foreach ($parts as $q) if (!self::master($q)) { $all = false; break; }
             if ($all) array_push($out, ...$parts); else $out[] = $p;
+        }
+        return $out;
+    }
+
+    // 欄の文字列を1行1項目に分ける（v0.50.0。案件票の編集の欄。「、」で割らない＝文の中の読点で壊さない）。空行は捨てる
+    public static function lines(?string $s): array
+    {
+        $out = [];
+        foreach (preg_split('/\R/u', (string) $s) as $p) {
+            $p = preg_replace('/^[\s　]+|[\s　]+$/u', '', $p) ?? $p;
+            if ($p !== '') $out[] = $p;
         }
         return $out;
     }

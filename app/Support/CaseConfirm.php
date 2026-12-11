@@ -8,21 +8,49 @@ namespace App\Support;
 // 印の文字はここの定数だけで扱う（ほかで直書きしない）。
 class CaseConfirm
 {
-    const REQ = '［必須］';
+    // v0.50.0（M026）：必須を①②③に分ける印。印の定義はここの1か所だけ（段階2以降もここを使う）
+    //   ①＝「必須」と書かれていて、言葉で拾えたもの（スキル登録に項目が無いもの）
+    //   ②＝「必須」と書かれているが、言葉では拾えない文
+    //   ③＝「必須」とは書かれていないが、本文から必須と読めるもの（REQ3AI は手元の AI が拾ったもの）
+    const REQ = '［必須］'; // 前の版の印。①として読む（新しくは付けない）
+    const REQ1 = '［必須①］';
+    const REQ2 = '［必須②］';
+    const REQ3 = '［必須③］';
+    const REQ3AI = '［必須③AI］';
     const PREF = '［尚可］';
+
+    // 必須の区分（pattern() の戻り）
+    const P1 = '1';
+    const P2 = '2';
+    const P3 = '3';
 
     const NOTE = '※不明箇所に関してはSES・担当者へお問い合わせください。';
     const CHECK_HEAD = "以下の項目も必須になっています。\nご確認の上、項目にチェックが抜けていた場合は追加をお願いします。";
     const OTHER_HEAD ='次の点についても、ご確認ください。';
 
-    // 印を付ける。$side は req か pref
-    public static function mark(string $side, string $name): string
+    // 印を付ける。$side は req か pref。$pattern は必須の区分（'1'・'2'・'3'・'3ai'。省くと①）
+    public static function mark(string $side, string $name, ?string $pattern = null): string
     {
-        return ($side === 'req' ? self::REQ : self::PREF).$name;
+        if ($side !== 'req') return self::PREF.$name;
+        $head = match (strtolower((string) $pattern)) { self::P2 => self::REQ2, self::P3 => self::REQ3, '3ai' => self::REQ3AI, default => self::REQ1 };
+        return $head.$name;
     }
 
-    // 印の見つけ方（v0.38.3 L4）：前の空白（全角も）と、半角の [必須]・[尚可] にも寛容にする
-    const MARK_RE = '/^[\s　]*[\[［][\s　]*(必須|尚可)[\s　]*[\]］][\s　]*/u';
+    // 印の見つけ方（v0.38.3 L4）：前の空白（全角も）と、半角の [必須]・[尚可] にも寛容にする。v0.50.0：［必須①］［必須②］［必須③］［必須③AI］も読む
+    const MARK_RE = '/^[\s　]*[\[［][\s　]*(必須|尚可)[\s　]*(③AI|[①②③])?[\s　]*[\]］][\s　]*/u';
+
+    // 必須の行の区分：'1'・'2'・'3'（必須でない行・印なしは null）。古い［必須］は①
+    public static function pattern(string $line): ?string
+    {
+        if (!preg_match(self::MARK_RE, $line, $m) || $m[1] !== '必須') return null;
+        return match ($m[2] ?? '') { '②' => self::P2, '③', '③AI' => self::P3, default => self::P1 };
+    }
+
+    // 手元の AI が拾った③の行か
+    public static function isAi(string $line): bool
+    {
+        return preg_match(self::MARK_RE, $line, $m) === 1 && ($m[2] ?? '') === '③AI';
+    }
 
     // 印を外した名前
     public static function plain(string $line): string
@@ -110,20 +138,51 @@ class CaseConfirm
         return $out;
     }
 
+    // 行の並びを、必須の区分ごとに分ける：['r1' => [①の名前…], 'r2' => [②の文…], 'r3' => [③の文…], 'r3ai' => [③のうち AI が拾った文…], 'pref' => [尚可…], 'other' => [印なし…]]。
+    // 空行は捨て、同じ区分の中で同じ名前は1つにする（印を外した名前で比べる）。r3ai は r3 にも入る
+    public static function parseGroups($lines): array
+    {
+        if (!is_array($lines)) $lines = preg_split('/\R/u', (string) $lines);
+        $out = ['r1' => [], 'r2' => [], 'r3' => [], 'r3ai' => [], 'pref' => [], 'other' => []];
+        foreach ($lines as $l) {
+            $l = trim((string) $l);
+            if ($l === '') continue;
+            $name = self::plain($l);
+            if ($name === '') continue;
+            $key = match (self::pattern($l)) {
+                self::P1 => 'r1', self::P2 => 'r2', self::P3 => 'r3',
+                default => self::side($l) === 'pref' ? 'pref' : 'other',
+            };
+            if (in_array($name, $out[$key], true)) continue;
+            $out[$key][] = $name;
+            if ($key === 'r3' && self::isAi($l)) $out['r3ai'][] = $name;
+        }
+        return $out;
+    }
+
     // 「エンジニアに確認」の節の、見出しの次から「・」までの行（返事が必須の一文は含めない）。
     // 並び：M019 の必須 → M019 の尚可 → ※（M019 があるとき1回）→ M011 の項目。
     // M011 だけのときは、今までどおり「・項目」だけ。$lines は印つきを含む行。$code は案件 ID（空なら「今回の案件では」）
     public static function textLines(array $lines, ?string $code): array
     {
-        $p = self::parse($lines);
+        // v0.50.0（M026）M019 の決まった文は、スキル登録に項目が無い①と尚可だけ。②③は小見出しの下に並べる（決まった文は付けない。②③は登録の話ではないため）
+        $g = self::parseGroups($lines);
+        $p = ['req' => $g['r1'], 'pref' => array_values(array_diff($g['pref'], $g['r1'], $g['r2'], $g['r3'])), 'other' => $g['other']];
         $out = [];
         $label = $code ? "今回の案件{$code} では" : '今回の案件では';
-        foreach (['req' => '必須', 'pref' => '尚可'] as $side => $word) {
-            if (!$p[$side]) continue;
+        $block = function (string $side, string $word) use (&$out, $p, $label) {
+            if (!$p[$side]) return;
             $out[] = "{$label}{$word}項目として以下が設定されていますが、スキル登録項目に該当する項目が無かったため、ご確認の上応募のご判断をお願いいたします。";
             foreach ($p[$side] as $n) $out[] = '・'.$n;
+        };
+        $block('req', '必須');
+        foreach ([[CaseReqs::MAIL_H2, $g['r2']], [CaseReqs::MAIL_H3, $g['r3']]] as [$head, $names]) {
+            if (!$names) continue;
+            $out[] = $head;
+            foreach ($names as $n) $out[] = '・'.$n;
         }
-        if ($p['req'] || $p['pref']) {
+        $block('pref', '尚可');
+        if ($p['req'] || $p['pref'] || $g['r2'] || $g['r3']) {
             $out[] = self::NOTE;
             if ($p['other']) $out[] = self::OTHER_HEAD;
         }

@@ -9,6 +9,7 @@ use App\Services\Notifier as N;
 use App\Support\CaseConfirm;
 use App\Support\CaseExp;
 use App\Support\CaseKeywords;
+use App\Support\CaseReqs;
 use App\Support\Requirements;
 use App\Support\SkillCatalog;
 
@@ -827,9 +828,11 @@ class Workflow
 
     // 必須・尚可の欄を、マスタの正式な名前だけにする（v0.14.0）。拾えない文は「エンジニアに確認」の後ろに足す（重ねない）。
     // ['v' => 欄を直した配列, 'new' => マスタに足してよい英数字1語の一覧]。DB には書かない
-    public static function keywordColumns(array $v): array
+    // $byLine：案件票の編集の欄（①と尚可の欄は1行に1項目。「、」で割らない。v0.50.0）
+    public static function keywordColumns(array $v, bool $byLine = false): array
     {
-        $k = CaseKeywords::split(CaseKeywords::items($v['required_skills'] ?? ''), CaseKeywords::items($v['preferred_skills'] ?? ''), true);
+        $items = fn ($s) => $byLine ? CaseKeywords::lines($s) : CaseKeywords::items($s);
+        $k = CaseKeywords::split($items($v['required_skills'] ?? ''), $items($v['preferred_skills'] ?? ''), true);
         $trim = fn ($s) => preg_replace('/^[\s　]+|[\s　]+$/u', '', $s) ?? $s; // 全角の空白も取る
         $confirm = array_values(array_filter(array_map($trim, preg_split('/\R/u', (string) ($v['confirm_items'] ?? ''))), fn ($x) => $x !== ''));
         // 印つきの行（M019）で、人が必須・尚可の欄に書き直して今は欄に残っている名前は、印つきの行から外す（重ねない）。
@@ -845,9 +848,9 @@ class Workflow
 
     // 必須・尚可の技術を正式な名前にそろえ、新しい英数字1語だけマスタに足して管理者に知らせる（案件の保存と、AI の結果の差し替えで使う）。
     // 文はマスタに足さない
-    public static function normalizeCaseSkills(array $v, string $title): array
+    public static function normalizeCaseSkills(array $v, string $title, bool $byLine = false): array
     {
-        $r = self::keywordColumns($v);
+        $r = self::keywordColumns($v, $byLine);
         $added = [];
         foreach ($r['new'] as $w) if ($name = SkillCatalog::ensure($w)) $added[] = $name;
         if ($added) N::toAdmins('案件から新しい技術を技術マスタに追加しました', '「'.$title.'」に、マスタに無い技術がありました：'.implode('、', $added)."\n分類（言語・フレームワーク・DB など）と別名を確かめてください。", '/admin/skills', false);
@@ -865,14 +868,39 @@ class Workflow
         $v['provider_id'] = int_or_null($d['provider_id'] ?? null); // 画面側で必須を確かめる（見本・AI など画面を通らない保存は空のままでよい）
         $v['work_style'] = $v['work_style'] ?: 'any';
         $v['status'] = $v['status'] ?: 'open';
-        $v = self::normalizeCaseSkills($v, $v['title']);
+        // v0.50.0（M026）案件票の編集の欄（①・②・③・尚可・その他）から来たときは、②③の欄と「その他」から確認の行を組み立てる
+        $old = $id ? DB::table('cases')->find($id) : null;
+        $byLine = array_key_exists('_reqs', $d);
+        if ($byLine) {
+            $built = CaseReqs::fromForm($d, $old);
+            $v['confirm_items'] = $built['confirm'];
+            if ($id) $v['req3_dropped'] = $built['dropped'];
+        }
+        $v = self::normalizeCaseSkills($v, $v['title'], $byLine);
+        // 新しい取り込み（案件票の欄から登録）だけ印をつける。古い案件は park:case-reqs で分け直すまで null のまま（編集の保存では入れない）
+        if (!$id && $byLine) $v['reqs_sorted_at'] = now_str();
         // 元の必須・尚可の行：新しい案件と、本文を変えた保存だけ、規則で読み直す（AI が入れた行を、ほかの保存で消さない）
-        if (!$id || (string) DB::table('cases')->where('id', $id)->value('raw_text') !== (string) $v['raw_text']) {
+        if (!$id || (string) $old->raw_text !== (string) $v['raw_text']) {
             $sec = $v['raw_text'] === null ? ['required' => [], 'preferred' => []] : CaseParser::ruleLines($v['raw_text']);
             $req = CaseKeywords::cleanAll($sec['required']);
             $pref = CaseKeywords::cleanAll($sec['preferred']);
             $v['required_lines'] = $req ? implode("\n", $req) : null;
             $v['preferred_lines'] = $pref ? implode("\n", $pref) : null;
+            // ③：本文から読み取る必須も読み直して足す（足すだけ。人が外した③・今ある行は足さない）。案件票の欄から来た新しい案件は、取り込みで読んだ欄の内容を使い、読み直した③のうち欄に無いもの（人が消したもの）は外した文にする
+            if ($v['raw_text'] !== null) {
+                $now = array_values(array_filter(array_map('trim', preg_split('/\R/u', (string) $v['confirm_items'])), fn ($x) => $x !== ''));
+                $haveLines = array_merge($req, $pref, array_map(fn ($l) => CaseConfirm::plain($l), $now));
+                $haveSkills = array_merge(skill_items($v['required_skills']), skill_items($v['preferred_skills']));
+                $drop = array_filter(array_map('trim', preg_split('/\R/u', (string) ($v['req3_dropped'] ?? ($old->req3_dropped ?? '')))), fn ($x) => $x !== '');
+                $three = CaseParser::implied($v['raw_text'], $haveLines, $haveSkills, $drop, (object) ['client_label' => $v['client_label']]);
+                if ($three && ($id || !$byLine)) {
+                    $merged = CaseConfirm::mergeLines($now, array_map(fn ($s) => CaseConfirm::mark('req', $s, CaseConfirm::P3), $three));
+                    $v['confirm_items'] = implode("\n", $merged);
+                } elseif ($three) {
+                    // 取り込みの画面で人が消した③：外した文として残す（AI の自動の読み直しで戻らないように）
+                    $v['req3_dropped'] = implode("\n", $three);
+                }
+            }
         }
         // 必須・尚可の業務（業務経験・業務領域）。技術マスタには通さない。画面（_exp）の保存のときだけ更新する。
         // 画面を通らない保存（見本など）では、新しい案件に限って、送られた文から入れる。更新では触らない

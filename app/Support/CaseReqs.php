@@ -1,0 +1,126 @@
+<?php
+
+namespace App\Support;
+
+// 案件の必須を①②③に分けて、尚可と並べて出すための材料（v0.50.0。マッチングのルール M026）。
+// 印（［必須①］など）の定義は CaseConfirm の1か所。ここは「案件・控えの行 → 区分ごとの並び」と、決まった見出しの文だけを持つ。
+// 案件票・メール・応募の答えは、どれもここを通して小見出しに分ける（段階2以降も同じ）。
+class CaseReqs
+{
+    // 小見出しの文（案件票。メールの小見出しは段階2で足す）
+    const H1 = '① 必須と書かれたスキル';
+    const H2 = '② 必須と書かれた条件';
+    const H3 = '③ 本文から読み取った必須';
+    const HPREF = '尚可';
+    const NONE = 'なし';
+    const AI_WAIT = '（AI の読み取りを待っています）';
+    const BY3 = '①が無いため、③の技術で判定しています';
+    const AI_TAG = '〔AI〕';
+    const NO_REG = '（スキル登録に項目が無いもの：下の「ご確認ください」へ）';
+    // 案内メール・応募の返事の小見出し（PLAN 6章）
+    const MAIL_H2 = '【②必須と書かれている条件】';
+    const MAIL_H3 = '【③本文から読み取った必須の条件】（発注者が求めていると読める点です。当てはまるかをお答えください）';
+
+    // 案件の行から、区分ごとの並びを作る。
+    //   r1＝①（スキル登録に項目があるスキルと業務）、r1x＝①のうちスキル登録に項目が無いもの（エンジニアに確認）、r2＝②の文、r3＝③の文、r3ai＝③のうち AI が拾った文（r3 にも入る）、
+    //   pref＝尚可（スキルと業務）、prefText＝尚可のうち登録に項目が無いものと文（［尚可］）、other＝印なしの確認（尚可と同じ扱い。M024）
+    public static function groups(object $c): array
+    {
+        $g = CaseConfirm::parseGroups($c->confirm_items ?? '');
+        return self::build(
+            array_merge(skill_items($c->required_skills ?? null), CaseExp::split($c->required_exp ?? null)),
+            array_merge(skill_items($c->preferred_skills ?? null), CaseExp::split($c->preferred_exp ?? null)),
+            $g
+        );
+    }
+
+    // 行だけ（送ったメールの控えなど）から。スキルと業務の列が無いので、r1・pref は空
+    public static function groupsOfLines($lines): array
+    {
+        return self::build([], [], CaseConfirm::parseGroups($lines));
+    }
+
+    private static function build(array $req, array $pref, array $g): array
+    {
+        $r1 = array_values(array_unique($req));
+        $r1x = array_values(array_diff($g['r1'], $r1));
+        $prefAll = array_values(array_unique($pref));
+        $prefText = array_values(array_diff(array_unique(array_merge($g['pref'], $g['other'])), $r1, $r1x, $prefAll));
+        return [
+            'r1' => $r1, 'r1x' => $r1x, 'r2' => $g['r2'], 'r3' => $g['r3'], 'r3ai' => $g['r3ai'],
+            'pref' => array_values(array_diff($prefAll, $r1, $r1x)), 'prefText' => $prefText,
+            'other' => array_values(array_diff($g['other'], $r1, $r1x)),
+        ];
+    }
+
+    // 案件票の編集の欄に入れる中身（1行に1項目）。['r1' => ①の欄, 'r2' => ②の欄, 'r3' => ③の欄, 'r3ai' => ③のうち AI の行, 'pref' => 尚可の欄, 'other' => その他の確認の欄]
+    // どちらか項目の添え書きの行（登録に無い技術。項目から作り直される）は欄に出さない
+    public static function formValues(object $c): array
+    {
+        $g = CaseConfirm::parseGroups($c->confirm_items ?? '');
+        $noAlt = fn (array $names) => array_values(array_filter($names, fn ($n) => !CaseConfirm::hasAltNote($n)));
+        return [
+            'r1' => array_values(array_unique(array_merge(skill_items($c->required_skills ?? null), $noAlt($g['r1'])))),
+            'r2' => $g['r2'], 'r3' => $g['r3'], 'r3ai' => $g['r3ai'],
+            'pref' => array_values(array_unique(array_merge(skill_items($c->preferred_skills ?? null), $noAlt($g['pref'])))),
+            'other' => $g['other'],
+        ];
+    }
+
+    // 案件票の編集の欄（①・②・③・尚可・その他）から、「エンジニアに確認」の行を組み立てる（①と尚可の欄は、保存のとき CaseKeywords で言葉に分ける）。
+    // 前からある③の行は印（③／③AI）をそのまま。新しく書いた文は［必須③］。③の欄から消えた文は、外した文（req3_dropped）に足す
+    // 戻り値：['confirm' => 行をつないだ文（無ければ null）, 'dropped' => 外した③の文（無ければ null）]
+    public static function fromForm(array $d, ?object $old): array
+    {
+        $oldLines = CaseKeywords::lines($old->confirm_items ?? '');
+        $old3 = [];
+        foreach ($oldLines as $l) if (CaseConfirm::pattern($l) === CaseConfirm::P3) $old3[(string) CaseConfirm::plain($l)] = $l;
+        $out = CaseKeywords::lines($d['confirm_items'] ?? '');
+        foreach (CaseKeywords::lines($d['req2_items'] ?? '') as $t) {
+            $n = CaseConfirm::plain($t);
+            if ($n !== '') $out[] = CaseConfirm::mark('req', $n, CaseConfirm::P2);
+        }
+        $kept = [];
+        foreach (CaseKeywords::lines($d['req3_items'] ?? '') as $t) {
+            $n = (string) CaseConfirm::plain($t);
+            if ($n === '' || isset($kept[$n])) continue;
+            $kept[$n] = true;
+            $out[] = $old3[$n] ?? CaseConfirm::mark('req', $n, CaseConfirm::P3);
+        }
+        $dropped = CaseKeywords::lines($old->req3_dropped ?? '');
+        foreach (array_keys($old3) as $n) if (!isset($kept[(string) $n])) $dropped[] = (string) $n;
+        $dropped = array_values(array_filter(array_unique($dropped), fn ($n) => !isset($kept[(string) $n])));
+        return ['confirm' => $out ? implode("\n", $out) : null, 'dropped' => $dropped ? implode("\n", $dropped) : null];
+    }
+
+    // 1行で見る所の件数の文：「必須 ①3・②2・③4／尚可 5」
+    public static function summary(array $g): string
+    {
+        return '必須 ①'.(count($g['r1']) + count($g['r1x'])).'・②'.count($g['r2']).'・③'.count($g['r3']).'／尚可 '.(count($g['pref']) + count($g['prefText']));
+    }
+
+    // ①が無く、③の技術で判定しているか（案件票の注記用）。取り込みでは、必須と書かれた行が無いとき、③の文の登録済みの技術が必須の欄に入る（CaseParser::finishSkills）。
+    // 保存のあとは見分ける印が無いので、「登録に無い①・必須の業務が無く、元の必須の文から技術が拾えず、必須の技術がすべて③の文から拾える」ときにそう見なす（②があってもよい。どちらか項目は中のどれかが③にあればよい）
+    public static function judgedBy3(object $c, array $g): bool
+    {
+        if (!$g['r3'] || $g['r1x']) return false;
+        $req = skill_items($c->required_skills ?? null);
+        if (!$req || CaseExp::split($c->required_exp ?? null)) return false;
+        $names = function (array $lines) {
+            $out = [];
+            foreach ($lines as $s) foreach (CaseKeywords::line((string) $s)['skills'] as $sk) foreach (CaseKeywords::alternatives($sk) as $a) $out[norm_skill($a)] = true;
+            return $out;
+        };
+        $fromThree = $names($g['r3']);
+        $fromLines = $names(CaseKeywords::lines($c->required_lines ?? null)); // 元の必須の文から①が拾えているなら、③の技術判定ではない
+        foreach ($req as $item) {
+            $any = false;
+            foreach (CaseKeywords::alternatives($item) as $a) {
+                if (isset($fromLines[norm_skill($a)])) return false;
+                if (isset($fromThree[norm_skill($a)])) $any = true;
+            }
+            if (!$any) return false;
+        }
+        return true;
+    }
+}

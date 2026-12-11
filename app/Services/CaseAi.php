@@ -210,14 +210,20 @@ TXT;
     // 自動で入れるときは false（人が直した「エンジニアに確認」・元の行は、そのまま残す）
     public static function apply(object $case, array $cmp, bool $replaceAll = false): void
     {
-        $fin = CaseParser::finishSkills(array_column($cmp['req'], 'text'), array_column($cmp['pref'], 'text'), (string) $case->raw_text);
+        $dropped = array_values(array_filter(array_map('trim', preg_split('/\R/u', (string) ($case->req3_dropped ?? ''))), fn ($x) => $x !== '')); // 人が外した③は、また足さない
+        $fin = CaseParser::finishSkills(array_column($cmp['req'], 'text'), array_column($cmp['pref'], 'text'), (string) $case->raw_text, $dropped, $case);
         $v = Workflow::normalizeCaseSkills(['required_skills' => $fin['required_skills'], 'preferred_skills' => $fin['preferred_skills'], 'confirm_items' => $fin['confirm_items']], (string) $case->title);
         $upd = [
             'required_skills' => $v['required_skills'], 'preferred_skills' => $v['preferred_skills'],
             'required_exp' => $fin['required_exp'], 'preferred_exp' => $fin['preferred_exp'], 'updated_at' => now_str(),
         ];
-        if ($replaceAll) $upd += ['confirm_items' => $v['confirm_items'], 'required_lines' => $fin['required_lines'] ?: null, 'preferred_lines' => $fin['preferred_lines'] ?: null];
-        else {
+        if ($replaceAll) {
+            // v0.50.0 AI の結果を使うときも、人が直した②③（③AI を含む）・その他の確認（印なし）の行は残す。AI の結果の印つきの行は、後ろに足す
+            $now = array_values(array_filter(array_map('trim', preg_split('/\R/u', (string) $case->confirm_items)), fn ($x) => $x !== ''));
+            $keep = array_values(array_filter($now, fn ($l) => in_array(CaseConfirm::pattern($l), [CaseConfirm::P2, CaseConfirm::P3], true) || CaseConfirm::side($l) === null));
+            $merged = CaseConfirm::mergeLines($keep, array_values(array_filter(array_map('trim', preg_split('/\R/u', (string) $v['confirm_items'])), fn ($x) => $x !== '')));
+            $upd += ['confirm_items' => $merged ? implode("\n", $merged) : null, 'required_lines' => $fin['required_lines'] ?: null, 'preferred_lines' => $fin['preferred_lines'] ?: null];
+        } else {
             // 自動のときも、スキル登録に該当する項目が無い必須・尚可（印つきの行）は、今の「エンジニアに確認」を残したまま後ろに足す（M019）
             $marks = array_values(array_filter(preg_split('/\R/u', (string) $v['confirm_items']), fn ($x) => CaseConfirm::side($x) !== null));
             $now = array_values(array_filter(array_map('trim', preg_split('/\R/u', (string) $case->confirm_items)), fn ($x) => $x !== ''));

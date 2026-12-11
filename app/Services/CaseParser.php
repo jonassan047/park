@@ -67,10 +67,11 @@ class CaseParser
             $bulleted = true;
             $body = self::t(preg_replace(self::BULLET, '', $body, 1));
         } elseif (preg_match('/^[\(（※]/u', $body)) {
+            if (str_starts_with($body, '※')) $note = $body; // 見出しと同じ行の「※…」は項目にしないが、捨てない（節の外の文として③の対象にする）
             $body = ''; // 「（いずれか）」「※…」のような注意書きは項目にしない
         }
         $k = strtoupper(preg_replace('/\s+/u', '', $m['kind'][0]));
-        return ['kind' => in_array($k, ['必須', 'MUST'], true) ? 'required' : 'preferred', 'body' => $body, 'bulleted' => $bulleted];
+        return ['kind' => in_array($k, ['必須', 'MUST'], true) ? 'required' : 'preferred', 'body' => $body, 'bulleted' => $bulleted, 'note' => $note ?? null];
     }
 
     // 「【概要】」のように、必須・尚可以外の見出しか（見出しのすぐ下の小見出しと見分ける）
@@ -112,13 +113,183 @@ class CaseParser
             $b = self::oldBuckets(explode("\n", str_replace("\r", '', $text)));
             $sec = ['required' => $b['required_skills'] ?? [], 'preferred' => $b['preferred_skills'] ?? []];
         }
+        // v0.50.0 見出しの外でも「必須」と書いてある文は、必須の行に入れる（M026）
+        $sec['required'] = self::withMust($sec['required'], $text);
         return $sec;
+    }
+
+    // 比べるための形（空白を消し、全角半角・大文字小文字をそろえる）
+    private static function normSentence($s): string
+    {
+        return mb_strtolower(mb_convert_kana(preg_replace('/\s+/u', '', (string) $s) ?? '', 'as'));
+    }
+
+    // 必須の行に、見出しの外で「必須」と書いてある文を足す（すでにある行と同じ文のときだけ足さない。含むだけでは捨てない）
+    private static function withMust(array $req, string $text): array
+    {
+        $have = array_flip(array_map([self::class, 'normSentence'], $req));
+        foreach (self::mustOutside($text) as $s) {
+            if (isset($have[self::normSentence($s)])) continue;
+            $req[] = $s;
+            $have[self::normSentence($s)] = true;
+        }
+        return $req;
+    }
+
+    // ---------- v0.50.0 必須を①②③に分ける（マッチングのルール M026）----------
+    // 「必須」と書いてある言葉（見出しの外の行にあるとき）
+    const MUST_WORD = '/必須|\bMUST\b|マスト/u';
+    // ③（本文から読み取る必須）の手がかり b：求める言い方
+    const IMPLY_CUE = '/できる方|できること|書ける方|経験者|経験のある方|お持ちの方|が必要|必要です|が前提|前提とし|求めます|求む|限定|のみ|不可欠|(?<![概重主首摘需不])要(?![件約])|いただける方/u';
+    // 必須・③の対象にしない文（国籍などの契約の条件）。行ではなく、文の単位で見る
+    const EXCLUDE_WORD = '/国籍|年齢|外国籍|所属|再委託|個人事業主/u';
+    const EXCLUDE_LABEL = ['title', 'price', 'location', 'start_date', 'period', 'interviews_count', 'headcount'];
+    const EXCLUDE_EXTRA = ['精算', '締め切り', '締切', '応募期限'];
+    // 「必須ではありません」「不問」のような打ち消し
+    const NEGATE = '/必須(?:では|じゃ|ありません|としません|とはしません|なし|無し)|不問|必須とは(?:言えません|いえません)/u';
+    // 「必須項目は以下」のような前置き
+    const PREFACE = '/(?:必須|MUST)[^。]{0,8}?(?:は|を|が|も)?\s*(?:以下|下記)|(?:以下|下記)[^。]{0,8}(?:です|となります|の通り|のとおり)$|[：:]$/u';
+    // 金額・精算・商流の言葉（案件の外に出せない。出すのは技術名だけ）
+    const SENSITIVE = '/\d[\d,.]*\s*万?円|万円|単価|金額|精算|報酬|月額|\d+(?:\.\d+)?\s*[hH](?![a-zA-Z])|\d+\s*時間|商流|エンド直|元請|[一二三四]次請|プライム|URL|https?:\/\/|[\w.+-]+@[\w-]+\.[\w.-]+|株式会社|\(株\)|（株）|㈱|有限会社/u';
+
+    // この行は、必須・③の対象にしない（案件名・単価などの項目の行）か。項目名が完全に一致し、すぐあとに「】」「：」が続くときだけ（「【案件概要】」「■募集背景：」は外さない）
+    private static function isExcluded(string $l): bool
+    {
+        $labels = self::EXCLUDE_EXTRA;
+        foreach (self::EXCLUDE_LABEL as $f) $labels = array_merge($labels, self::LABELS[$f]);
+        $s = mb_convert_kana($l, 'as');
+        foreach ($labels as $lb) {
+            if (preg_match('/^[\s・●■◆◇□○\-\*＊【\[<＜]*'.preg_quote($lb, '/').'\s*(?:[】\]>＞]|[：:])/iu', $s)) return true;
+        }
+        return false;
+    }
+
+    // この文は、契約の条件（国籍・年齢など）か
+    private static function isContract(string $s): bool
+    {
+        return preg_match(self::EXCLUDE_WORD, $s) === 1;
+    }
+
+    // 「必須」と書いてある文か（打ち消し「必須ではありません」・前置き「必須項目は以下」は除く）
+    private static function mustWorded(string $s): bool
+    {
+        return preg_match(self::MUST_WORD, $s) === 1 && !preg_match(self::NEGATE, $s) && !self::isPreface($s) && mb_strlen($s) >= 4;
+    }
+
+    // 「必須項目は以下」のような前置きだけの文か。技術の言葉を含む文・長い文は前置きにしない（「Java経験必須、以下の環境」を捨てない。M026・M019）
+    private static function isPreface(string $s): bool
+    {
+        if (!preg_match(self::PREFACE, $s)) return false;
+        if (mb_strlen($s) > 20) return false;
+        $r = \App\Support\CaseKeywords::line($s);
+        return empty($r['skills']) && $r['new'] === null;
+    }
+
+    // この文は、案件の外（振られた企業・エンジニア）に出せない中身（金額・精算・社名・URL・メール・商流）を含むか。$case は元請けの伏せ字を見るため
+    public static function sensitive(string $s, ?object $case = null, ?array $names = null): bool
+    {
+        if (preg_match(self::SENSITIVE, $s)) return true;
+        foreach ($names ?? self::companyWords($case) as $w) if ($w !== '' && mb_stripos($s, $w) !== false) return true;
+        return false;
+    }
+
+    // 行を、文（「。」と改行で区切る。箇条書きの印と、頭の項目名を外したもの）に分ける。対象外の行は捨てる
+    private static function sentencesOf(array $lines): array
+    {
+        $out = [];
+        foreach ($lines as $l) {
+            $l = self::t((string) $l);
+            if ($l === '' || self::isExcluded($l)) continue;
+            $l = self::t(preg_replace(self::BULLET, '', $l, 1) ?? $l);
+            $l = self::t(preg_replace('/^[■◆□◇▼●○\s　]+/u', '', $l) ?? $l);
+            // 頭の項目名：【概要】…（括弧）と、「概要：」のような既知の項目名
+            if (preg_match('/^[■◆□\s]*[【\[]([^】\]]{1,12})[】\]]\s*(.*)$/us', $l, $m)) $l = self::t($m[2]);
+            elseif (preg_match('/^([^\s：:]{1,8})[：:]\s*(.*)$/us', $l, $m) && self::isOtherLabel($m[1])) $l = self::t($m[2]);
+            foreach (preg_split('/。|\R/u', $l) as $s) {
+                $s = self::t((string) $s);
+                if ($s === '' || self::isContract($s) || in_array($s, $out, true)) continue; // 国籍・年齢などの契約の条件の文は、文の単位で外す
+                $out[] = $s;
+            }
+        }
+        return $out;
+    }
+
+    // 見出しの外にある行のうち、「必須」「MUST」と書いてある文（①か②に入れる）。「必須ではありません」「不問」「必須項目は以下」は入れない
+    public static function mustOutside(string $text): array
+    {
+        $out = [];
+        foreach (self::sentencesOf(self::outsideLines($text)) as $s) {
+            if (self::mustWorded($s)) $out[] = $s;
+        }
+        return $out;
+    }
+
+    // ③：本文から、「必須」とは書かれていないが、発注者が必須と考えていると読める文を、規則で拾う（3-3）。
+    // $haveLines＝すでに必須（①②）・尚可に入れた文、$haveSkills＝①・尚可にある技術の名前、$dropped＝人が外した③の文、$case＝企業名を除くための案件（無くてよい）。戻り値は文の配列
+    public static function implied(string $text, array $haveLines = [], array $haveSkills = [], array $dropped = [], ?object $case = null): array
+    {
+        $skip = array_flip(array_map([self::class, 'normSentence'], array_merge($haveLines, $dropped)));
+        $haveN = array_flip(array_map('norm_skill', $haveSkills));
+        $names = self::companyWords($case);
+        $out = [];
+        foreach (self::sentencesOf(self::outsideLines($text)) as $s) {
+            if (isset($skip[self::normSentence($s)])) continue;
+            if (preg_match(self::MUST_WORD, $s) || preg_match(self::NEGATE, $s)) continue; // 「必須」と書いてある文は①②のほうで読む。打ち消しの文（不問など）は入れない
+            $r = \App\Support\CaseKeywords::line($s);
+            $skills = $r['new'] === null ? $r['skills'] : []; // 英数字1語の「新しい技術」は、文の手がかりにしない
+            $newTech = false; // a. 技術マスタの言葉があり、①にも尚可にも無い
+            $newNames = [];
+            foreach ($skills as $sk) {
+                foreach (\App\Support\CaseKeywords::alternatives($sk) as $a) if (!isset($haveN[norm_skill($a)])) { $newTech = true; $newNames[$sk] = $sk; break; }
+            }
+            // 金額・精算・社名・URL・メール・商流の文は、そのまま出さない（振られた企業・エンジニアに見えるため）。中の技術名だけを③に残す
+            if (self::sensitive($s, $case, $names)) {
+                if (!$newNames) continue;
+                $s = implode('、', array_values($newNames));
+                if (isset($skip[self::normSentence($s)])) continue;
+                $skip[self::normSentence($s)] = true;
+                $out[] = $s;
+                continue;
+            }
+            $cue = preg_match(self::IMPLY_CUE, $s) === 1; // b. 求める言い方
+            if (!$newTech && !$cue) continue;
+            if (mb_strlen($s) < 10 && !$skills) continue;
+            $skip[self::normSentence($s)] = true;
+            $out[] = $s;
+        }
+        return $out;
+    }
+
+    // ③に入れない企業名の言葉（案件の元請けの伏せ字・プロバイダーの名前）。振られた企業とエンジニアに企業名が見えないようにする
+    public static function companyWords(?object $case): array
+    {
+        $w = [];
+        if ($case && !empty($case->client_label)) $w[] = (string) $case->client_label;
+        try {
+            foreach (\Illuminate\Support\Facades\DB::table('providers')->pluck('name') as $n) if (mb_strlen((string) $n) >= 2) $w[] = (string) $n;
+        } catch (\Throwable $e) {
+        }
+        return $w;
     }
 
     // 本文から、必須・尚可の項目を読む（規則。手元の AI も使わず、すぐ返す）
     public static function sections(string $text): array
     {
+        $r = self::readSections($text);
+        return ['required' => $r['required'], 'preferred' => $r['preferred']];
+    }
+
+    // 必須・尚可の節に入らなかった行（v0.50.0。③＝本文から読み取る必須の元）。箇条書きの印などは付いたまま
+    public static function outsideLines(string $text): array
+    {
+        return self::readSections($text)['outside'];
+    }
+
+    // sections の本体。['required' => […], 'preferred' => […], 'outside' => 節に入らなかった行]
+    private static function readSections(string $text): array
+    {
         $out = ['required' => [], 'preferred' => []];
+        $outside = [];     // 必須・尚可の節に入らなかった行
         $cur = null;       // いま読んでいる節（required／preferred）
         $n = 0;            // その節で読んだ項目の数
         $bulleted = false; // 箇条書きの節か
@@ -133,9 +304,10 @@ class CaseParser
             if ($hd) {
                 $cur = $hd['kind']; $n = 0; $gap = false; $bulleted = $hd['bulleted']; $base = null; $lastNum = false;
                 if ($hd['body'] !== '') { $out[$cur][] = $hd['body']; $n = 1; if ($bulleted) $base = self::indentOf($raw); }
+                if (!empty($hd['note'])) $outside[] = $hd['note'];
                 continue;
             }
-            if ($cur === null) continue;
+            if ($cur === null) { $outside[] = $l; continue; }
             $h = mb_convert_kana($l, 'as');
             $indent = self::indentOf($raw);
             $marked = preg_match(self::BULLET, $l) === 1;
@@ -149,7 +321,10 @@ class CaseParser
                 $out[$cur][array_key_last($out[$cur])] .= ' '.self::t($c[1]); $gap = false; continue;
             }
             if (str_starts_with($l, '※')) {
+                // v0.50.0 「※金融業界の経験必須」のように「必須」と書いてある補足は、前の項目にくっつけず、別の必須の行にする（M026）
+                if (self::mustWorded($l) && !self::isExcluded($l) && !self::isContract($l)) { $out['required'][] = self::t(mb_substr($l, 1)); $gap = false; continue; }
                 if ($n > 0) $out[$cur][array_key_last($out[$cur])] .= ' '.$l;
+                else $outside[] = $l; // 節の1行目の「※…」も捨てない（節の外の文として③の対象にする）
                 $gap = false; continue;
             }
             // 「・必須：Java」「・尚可：Spring」のように、印を外すと見出しになる行は、その種類の節に切り替える
@@ -161,8 +336,8 @@ class CaseParser
             // 項目をまだ読んでいない、または前も番号の項目なら、「1. Java」は番号の項目として読む
             $num = ($n === 0 || $lastNum) ? self::numberedItem($l, $h) : null;
             if ($num !== null) $marked = true;
-            if ($gap && $n > 0 && !$marked) { $cur = null; $gap = false; continue; } // 空行のあとの印の無い行は、節の外
-            if ($num === null && self::endsSection($l, $h, $marked)) { $cur = null; continue; }
+            if ($gap && $n > 0 && !$marked) { $cur = null; $gap = false; $outside[] = $l; continue; } // 空行のあとの印の無い行は、節の外
+            if ($num === null && self::endsSection($l, $h, $marked)) { $cur = null; $outside[] = $l; continue; }
             $gap = false;
             $txt = $num ?? self::t(preg_replace(self::BULLET, '', $l, 1));
             if ($txt === '') continue;
@@ -180,39 +355,52 @@ class CaseParser
             } else $req[] = $it;
         }
         $out['required'] = $req;
+        $out['outside'] = $outside;
         return $out;
     }
 
     // 必須・尚可の行から、業務の拾い出しと本文の技術の追加をして、案件票の項目にそろえる（規則も AI の結果も同じ手順）
-    public static function finishSkills(array $req, array $pref, string $text): array
+    // $dropped：人が外した③の文（また足さない）。v0.50.0（M026）：本文の技術を尚可には足さない。必須に書かれていない技術・求める言い方の文は③（「エンジニアに確認」に［必須③］で入れる）
+    // $case：元請けの伏せ字などを見るための案件（無くてよい。取り込みの前は無い）
+    public static function finishSkills(array $req, array $pref, string $text, array $dropped = [], ?object $case = null): array
     {
-        // 必須・尚可の各行から、技術マスタの言葉と業務を拾う。拾えない文は「エンジニアに確認」へ（v0.14.0。拾い出しは CaseKeywords）
+        // 見出しの外でも「必須」と書いてある文は、必須の行に足す（重なる行は split が1つにする）
+        $req = self::withMust($req, $text);
+        // 必須・尚可の各行から、技術マスタの言葉と業務を拾う。拾えない文は「エンジニアに確認」へ（v0.14.0。拾い出しは CaseKeywords。M026：必須の文は②、尚可の文は［尚可］の印つき）
         $k = \App\Support\CaseKeywords::split($req, $pref);
         $reqList = $k['required_skills'];
         $prefList = $k['preferred_skills'];
-        // 本文全体から、技術マスタにある技術を探す。必須に無いものは「尚可」の候補にする（管理者が登録の前に確かめる）
+        // 本文全体から見つかる技術（取り込みの案内の表示用。必須・尚可には足さない）
         $detected = \App\Support\SkillCatalog::detect($text);
-        // どちらか項目（「MySQL または PostgreSQL」）は中の名前に開いて比べる（中の技術を尚可に足さない。v0.38.2）
-        $open = fn (array $list) => array_map('norm_skill', array_merge([], ...array_map([\App\Support\CaseKeywords::class, 'alternatives'], $list)));
-        // 必須が空かどうか・必須にある名前は、「エンジニアに確認」へ移す前で見る（拾ったが全部移った案件で、本文の技術を必須にしない。v0.38.3 H1）
-        $reqN = $open($k['required_before']);
-        $extra = array_values(array_filter($detected, fn ($t) => !in_array(norm_skill($t), $reqN, true)));
-        if (!$k['required_before'] && $detected) $reqList = $detected;
-        elseif ($extra) {
-            $listN = $open($prefList);
-            foreach ($extra as $t) if (!in_array(norm_skill($t), $listN, true)) $prefList[] = $t;
+        // ③：本文から読み取る必須。必須・尚可に入れた文・技術と重ならないものだけ（どちらか項目の中の名前は implied が開いて比べる）
+        $haveLines = array_merge($k['required_lines'], $k['preferred_lines']);
+        $haveSkills = array_merge($k['required_before'], $prefList, array_map(fn ($l) => \App\Support\CaseConfirm::plain((string) $l), $k['confirm']));
+        $three = self::implied($text, $haveLines, $haveSkills, $dropped, $case);
+        // ②と尚可の文に、金額・精算・社名・URL・メール・商流が入っていたら外す（振られた企業・エンジニアに見えるため。中の技術はもう①・尚可の欄に拾えている）
+        $names = self::companyWords($case);
+        $k['confirm'] = array_values(array_filter($k['confirm'], function ($l) use ($case, $names) {
+            $isText = \App\Support\CaseConfirm::pattern($l) === \App\Support\CaseConfirm::P2 || (\App\Support\CaseConfirm::side($l) === 'pref' && !\App\Support\CaseConfirm::hasAltNote(\App\Support\CaseConfirm::plain($l)));
+            return !($isText && self::sensitive(\App\Support\CaseConfirm::plain($l), $case, $names));
+        }));
+        $threeMarks = array_map(fn ($s) => \App\Support\CaseConfirm::mark('req', $s, \App\Support\CaseConfirm::P3), $three);
+        // 判定は①だけ。①が空（必須と書かれた技術・業務が無い）の案件だけ、③の文から拾える登録済みの技術を必須にする（M026。ヒットが0件にならないように）
+        $reqEmpty = !$k['required_before'] && !$k['required_exp'];
+        if ($reqEmpty && $three) {
+            $idx = SkillChecks::formIndex();
+            foreach ($three as $s) {
+                foreach (\App\Support\CaseKeywords::line($s)['skills'] as $sk) {
+                    if (!in_array($sk, $reqList, true) && SkillChecks::registrable($sk, $idx)) $reqList[] = $sk;
+                }
+            }
         }
-        // 本文から足した技術も含め、スキル登録に該当する項目が無いものは「エンジニアに確認」へ（v0.38.3。M019）
-        $sorted = \App\Support\CaseKeywords::sortOut($reqList, $prefList);
-        $reqList = $sorted['req'];
-        $prefList = $sorted['pref'];
+        $confirm = \App\Support\CaseConfirm::mergeLines($k['confirm'], $threeMarks);
         return [
             'required_skills' => implode('、', $reqList),
             'preferred_skills' => implode('、', $prefList),
             'required_exp' => \App\Support\CaseExp::join($k['required_exp']),
             'preferred_exp' => \App\Support\CaseExp::join($k['preferred_exp']),
             'detected' => $detected,
-            'confirm_items' => implode("\n", \App\Support\CaseConfirm::mergeLines($k['confirm'], $sorted['confirm'])),
+            'confirm_items' => implode("\n", $confirm),
             'required_lines' => implode("\n", $k['required_lines']),
             'preferred_lines' => implode("\n", $k['preferred_lines']),
             'new_terms' => $k['new'],

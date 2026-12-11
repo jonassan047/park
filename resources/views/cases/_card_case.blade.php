@@ -11,24 +11,41 @@
 @if(!empty($providerInfo))<dt>先方（プロバイダー）</dt><dd><x-code :v="$providerInfo->code" />　{{ $providerInfo->name }}　{{ trim($providerInfo->sei.' '.($providerInfo->mei ?? '')) }} 様　{{ $providerInfo->email }}</dd>@endif
 {{-- 受注担当者（案件を登録した受注 SES の担当者）：管理者だけ（2026-12-05 TEZZO） --}}
 @if($u->role === 'admin')<dt>受注担当者</dt><dd>@if($c->reg_name ?? null)<x-code :v="$c->reg_code ?? null" /> {{ $c->reg_name }}@else—@endif</dd>@endif
-{{-- v0.43.1（261208_案件.xlsx）：管理者・SES・担当者の案件票は、必須は必須で、尚可は尚可でまとめる（技術 → 業務 → 「エンジニアに確認」）。
-     「エンジニアに確認」の［必須］は必須へ、［尚可］と印の無い行は尚可へ（M022・M023 と同じ分け方。M024）。エンジニアの画面は今までどおり --}}
+{{-- v0.50.0（M026）：必須は ① 必須と書かれたスキル・② 必須と書かれた条件・③ 本文から読み取った必須 に分け、その下に尚可を並べる（管理者・SES・担当者・エンジニアとも同じ分け方）。
+     区分の材料は CaseReqs::groups（印の定義は CaseConfirm）。〔AI〕の印は、直せる人（管理者・受注企業）だけに出す。
+     エンジニアには、スキル登録に項目が無い①と尚可の文を、今までの決まった文「ご確認ください」で出す（②③は小見出しの下） --}}
 @php
 $isEg = $u->role === 'eg';
-$expReq = \App\Support\CaseExp::split($c->required_exp ?? null); $expPref = \App\Support\CaseExp::split($c->preferred_exp ?? null);
-$reqList = skill_items($c->required_skills); $prefList = skill_items($c->preferred_skills);
-if (!$isEg) {
-    $cf = \App\Support\CaseConfirm::parse($c->confirm_items ?? '');
-    $reqList = array_values(array_unique(array_merge($reqList, $expReq, $cf['req'])));
-    $prefList = array_values(array_diff(array_unique(array_merge($prefList, $expPref, $cf['pref'], $cf['other'])), $reqList));
-}
+$g = \App\Support\CaseReqs::groups($c);
+$canEdit = \App\Support\Perms::caseEdit($u, $c);
+$showAi = $u->role === 'admin' || $canEdit; // 〔AI〕の印は、管理者と受注企業だけ（振られた企業・エンジニアには出さない）
+$by3 = \App\Support\CaseReqs::judgedBy3($c, $g);
 @endphp
-<dt>必須</dt><dd><x-chips :list="$reqList" /></dd>
-<dt>尚可</dt><dd><x-chips :list="$prefList" /></dd>
-@if($isEg && $expReq)<dt>必須の業務</dt><dd><x-chips :list="$expReq" /></dd>@endif
-@if($isEg && $expPref)<dt>尚可の業務</dt><dd><x-chips :list="$expPref" /></dd>@endif
-{{-- ご確認ください：エンジニアの画面だけ。マスタに無い条件を、決まった文で出す（管理者・SES は上の必須・尚可にまとめる）。元の必須・尚可の文は、直せる人だけ --}}
-@php $confirmItems = $isEg ? array_values(array_filter(array_map('trim', preg_split('/\R/u', (string) ($c->confirm_items ?? ''))))) : []; @endphp
+<dt>必須</dt><dd>
+<div><strong>{{ \App\Support\CaseReqs::H1 }}</strong>@if($by3)　<span class="muted">（{{ \App\Support\CaseReqs::BY3 }}）</span>@endif
+@if($g['r1'] || (!$isEg && $g['r1x']))
+<br><x-chips :list="$g['r1']" />
+@if(!$isEg && $g['r1x'])<br><span class="muted">スキル登録に項目が無いもの（エンジニアに確認）：</span><x-chips :list="$g['r1x']" />@endif
+@else <span class="muted">{{ \App\Support\CaseReqs::NONE }}</span>@endif
+{{-- エンジニアの画面：登録に項目が無い①は、下の「ご確認ください」に出るので、ここで案内する --}}
+@if($isEg && $g['r1x'])<br><span class="muted">{{ \App\Support\CaseReqs::NO_REG }}</span>@endif
+</div>
+<div><strong>{{ \App\Support\CaseReqs::H2 }}</strong>
+@if($g['r2'])<ul>@foreach($g['r2'] as $t)<li>{{ $t }}</li>@endforeach</ul>@else <span class="muted">{{ \App\Support\CaseReqs::NONE }}</span>@endif
+</div>
+<div><strong>{{ \App\Support\CaseReqs::H3 }}</strong>
+@if($g['r3'])<ul>@foreach($g['r3'] as $t)<li>{{ $t }}@if($showAi && in_array($t, $g['r3ai'], true)) <span class="muted">{{ \App\Support\CaseReqs::AI_TAG }}</span>@endif</li>@endforeach</ul>@else <span class="muted">{{ \App\Support\CaseReqs::NONE }}</span>@endif
+</div>
+</dd>
+<dt>尚可</dt><dd>
+@if($g['pref'])<x-chips :list="$g['pref']" />@endif
+@if(!$isEg && $g['prefText'])<ul>@foreach($g['prefText'] as $t)<li>{{ $t }}</li>@endforeach</ul>@endif
+@if(!$g['pref'] && ($isEg || !$g['prefText']))<span class="muted">{{ \App\Support\CaseReqs::NONE }}</span>@endif
+</dd>
+{{-- ご確認ください：エンジニアの画面だけ。スキル登録に項目が無い①と、尚可の文・印の無い確認を、決まった文で出す（管理者・SES は上の必須・尚可にまとめる）。元の必須・尚可の文は、直せる人だけ --}}
+@php
+$confirmItems = $isEg ? array_values(array_filter(array_map('trim', preg_split('/\R/u', (string) ($c->confirm_items ?? ''))), fn ($l) => $l !== '' && !in_array(\App\Support\CaseConfirm::pattern($l), [\App\Support\CaseConfirm::P2, \App\Support\CaseConfirm::P3], true))) : [];
+@endphp
 @if($confirmItems)<dt>ご確認ください</dt><dd>@include('cases._confirm_list', ['lines' => $confirmItems, 'code' => $c->code ?? null])</dd>@endif
 @if(\App\Support\Perms::caseEdit($u, $c) && ($c->required_lines || $c->preferred_lines))<dt>元の文</dt><dd><details><summary>元の必須・尚可の文</summary>
 @if($c->required_lines)<p><strong>必須</strong><br>{!! nl2br(e($c->required_lines)) !!}</p>@endif

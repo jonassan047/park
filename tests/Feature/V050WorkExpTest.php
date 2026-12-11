@@ -284,7 +284,8 @@ class V050WorkExpTest extends TestCase
         foreach ([self::ADMIN, self::SES1, self::SES2, $this->staff()] as $email) {
             $this->as($email)->get("/cases/$with")->assertOk()->assertDontSee('必須の業務')->assertDontSee('尚可の業務')->assertSee('進捗・課題管理')->assertSee('英語・海外');
         }
-        $this->as(self::EG2)->get("/cases/$with")->assertOk()->assertSee('必須の業務')->assertSee('尚可の業務')->assertSee('進捗・課題管理')->assertSee('英語・海外');
+        // v0.50.0：エンジニアの案件の画面も、必須は ①②③ の小見出し、その下に尚可（業務は ① と尚可の中に並ぶ）
+        $this->as(self::EG2)->get("/cases/$with")->assertOk()->assertSee('① 必須と書かれたスキル')->assertSee('③ 本文から読み取った必須')->assertSee('進捗・課題管理')->assertSee('英語・海外');
         $this->as(self::EG2)->get("/cases/$without")->assertOk()->assertDontSee('必須の業務')->assertDontSee('尚可の業務');
         // 確認事項：［必須］は必須へ、［尚可］と印なしは尚可へ（M024）
         $mixed = $this->sesCase(self::SES1, ['required_skills' => 'Java', 'preferred_skills' => 'AWS', 'required_exp' => '移行',
