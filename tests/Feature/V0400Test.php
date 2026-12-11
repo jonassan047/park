@@ -30,6 +30,7 @@ class V0400Test extends TestCase
         parent::setUp();
         $this->setUpWorld();
         DB::table('cases')->update(['status' => 'closed']); // 見本の案件を数えない
+        DB::table('case_offers')->delete(); // 見本の配信は、応募状況一覧に「返事待ち」で出るので消す（v0.46.0）
     }
 
     private function code(int $cid): string

@@ -12,6 +12,7 @@
     foreach ($keep as $k => $v) foreach ((array) $v as $x) $hidden .= '<input type="hidden" name="'.e($k.(is_array($v) ? '[]' : '')).'" value="'.e($x).'">';
     // 状態ごとの短い案内（見本の下の注記から）
     $guides = [
+        'waiting' => '案内を送りました。本人の返事を待っています。返事がメールや電話で届いたときは、下で記録できます。',
         'request' => '担当者がプロバイダーへの提出を検討します。疑問があればプロバイダー・エンジニアに問い合わせ、よければ［提案メールを作る］で提案のメールを作って送ります。',
         'question' => '担当者かプロバイダーへ問い合わせます。答えが出たら、応募依頼か見送りを選んで［記録］します。問い合わせた中身は、下の問合せ履歴に残ります。',
         'declined' => '本人か担当者が見送りました。理由は下のとおりです。',
@@ -25,7 +26,8 @@
     $needCheckSource = $g->cm && $RC::gate($g->cm) !== null;   // 提案メールを作る前に精査が要る
     // ボタンの無い立場には、ボタンの名前を出さない
     if ($g->can_act !== 'source') {
-        $guides['request'] = '担当者がプロバイダーへの提出を検討します。';
+        $guides['waiting'] = '本人の返事を待っています。';
+        $guides['request']= '担当者がプロバイダーへの提出を検討します。';
         $guides['question'] = $g->can_act ? '問い合わせの答えが出たら、応募依頼か見送りを選んで［記録］します。問い合わせた中身は、下の問合せ履歴に残ります。' : '問い合わせの答えを待っています。問い合わせた中身は、下の問合せ履歴に残ります。';
     }
 @endphp
@@ -102,16 +104,16 @@
 <form method="post" action="{{ url('/case-mails/'.$g->cm->id.'/provider-draft') }}" class="inline">@csrf{!! $hidden !!}<input type="hidden" name="intent" value="question"><button class="btn small">PVに問い合わせる</button></form>
 @endif
 
-@if(in_array($g->state, ['request', 'question']) && $g->can_thread)<a class="btn small ghost" href="{{ $threadUrl }}">やり取り</a>@endif
+@if(in_array($g->state, ['waiting', 'request', 'question']) && $g->can_thread)<a class="btn small ghost" href="{{ $threadUrl }}">やり取り</a>@endif
 
 {{-- 返事の選択（見送りは取り消して戻せる。応募の見送り・辞退は、返事では戻らないので出さない） --}}
-@if($g->can_act && ($g->state === 'question' || ($g->state === 'declined' && !$g->app)))
+@if($g->can_act && (in_array($g->state, ['waiting', 'question']) || ($g->state === 'declined' && !$g->app)))
 <form method="post" action="{{ url('/case-mails/'.$g->cm->id.'/reply') }}" class="inline">@csrf{!! $hidden !!}
-<select name="reply" aria-label="返事">@foreach(['interested', 'question', 'declined'] as $v)<option value="{{ $v }}" @selected($g->cm->reply === $v)>{{ \App\Services\ApplyBoard::REPLY_LABELS[$v] }}</option>@endforeach</select>
+<select name="reply" aria-label="返事" required>@if($g->state === 'waiting')<option value="">返事を選んでください</option>@endif @foreach(['interested', 'question', 'declined'] as $v)<option value="{{ $v }}" @selected($g->cm->reply === $v)>{{ \App\Services\ApplyBoard::REPLY_LABELS[$v] }}</option>@endforeach</select>
 <input type="text" name="note" value="{{ $g->cm->reply_note }}" placeholder="要点" aria-label="要点"><button class="btn small">記録</button></form>
 @endif
 
-@if(in_array($g->state, ['request', 'question']))
+@if(in_array($g->state, ['waiting', 'request', 'question']))
 @if(!$g->can_act)
 <span class="muted">返事は本人が PARK の画面で行います。</span>
 <a class="btn small ghost" href="{{ $caseUrl }}">案件を開く</a>

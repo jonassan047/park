@@ -16,7 +16,7 @@ $head = ['', 'エンジニア', '年齢', '価格', '最寄り駅', '点数', '�
 @endif
 <form method="post" action="{{ url('/searches/'.$s->id) }}">@csrf
 <x-card title="エンジニアを選択">
-<x-slot:actions><a class="btn ghost small" href="{{ url('/cases/'.$c->id.'#keywords') }}">キーワードを変える</a> <a class="btn ghost small" href="{{ url('/cases/'.$c->id) }}">案件に戻る</a></x-slot:actions>
+<x-slot:actions>@if($boardBack)<a class="btn ghost small" href="{{ url($boardBack) }}">応募状況一覧に戻る</a> @endif<a class="btn ghost small" href="{{ url('/cases/'.$c->id.'#keywords') }}">キーワードを変える</a><a class="btn ghost small" href="{{ url('/cases/'.$c->id) }}">案件に戻る</a></x-slot:actions>
 <p><b>{{ $c->code }}　{{ $c->title }}</b><br><span class="muted">{{ $partnerSide ? '伝えられた単価' : '金額' }}：{{ $price }}　開始：{{ $c->start_date ? date('Y年n月', strtotime($c->start_date)) : ($c->period ?: '相談') }}@if($c->work_style !== 'remote')　最寄り駅：{{ $c->location ?: '—' }}@else　フルリモート@endif</span></p>
 <p><label class="check"><input type="checkbox" id="pickall"> すべてを選択</label></p>
 
@@ -63,7 +63,7 @@ $head = ['', 'エンジニア', '年齢', '価格', '最寄り駅', '点数', '�
 @endunless
 @if($failed)<p class="muted">条件に届かなかった人：{{ $failed }}名（下の「エンジニア・担当者を追加」で足せます）</p>@endif
 </x-card>
-<x-card title="エンジニア・担当者を追加">
+<x-card title="エンジニア・担当者を追加" id="add">
 <p class="muted">名前で探して、一覧に足せます。自社のエンジニアは氏名・愛称・イニシャル@unless($partnerSide)、他社は企業名か担当者の氏名@endunless で探します。</p>
 <p><input name="q" value="{{ $q }}" placeholder="名前・愛称・イニシャル・企業名" onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('findbtn').click();}"> <button class="btn ghost small" id="findbtn" name="find" value="1">探す</button></p>
 @if($q !== '')

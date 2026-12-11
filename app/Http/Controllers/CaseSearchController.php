@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\ApplyBoard;
 use App\Services\CaseBoard;
 use App\Services\CaseMail;
 use App\Services\CaseSearch as CS;
@@ -60,6 +61,7 @@ class CaseSearchController extends Controller
         if ($back = $this->closed($c)) return $back;
         $moved = [];
         $sid = CS::run($r->user(), $c, $this->formCond($r, $c, $moved));
+        session()->forget("apply_back.{$sid}"); // 案件の画面から検索し直したら、応募状況一覧には戻らない（v0.46.0）
         CS::linkRequest($r->user(), $c, $sid); // パートナー側の絞込み（v0.38.8）：紹介の依頼の単価と、名前の挙がった自社のエンジニア
         if ($r->has('message_all')) CS::saveMessage($sid, $r->input('message_all'));
         return $this->go('/searches/'.$sid, $moved ? 'スキル登録に該当する項目が無いので、エンジニアに確認に入れました：'.implode('、', array_unique($moved)) : null);
@@ -88,7 +90,7 @@ class CaseSearchController extends Controller
         $found = $q === '' ? [] : CS::findTargets($u, $c, $q, array_map(fn ($row) => $row['e']->id, $data['rows']), array_map(fn ($sr) => $sr['st']->staff_user_id, $data['staff']));
         $extras = DB::table('case_search_extras')->where('search_id', $s->id)->orderBy('id')->get();
         return view('cases.search-list', ['c' => $c, 's' => $s, 'proper' => $data['proper'], 'partner' => $data['partner'], 'staffRows' => $data['staff'], 'failed' => $data['failed'],
-            'q' => $q, 'found' => $found, 'extras' => $extras, 'canSend' => N::canSend(), 'partnerSide' => CS::isPartnerSide($u, $c),
+            'q' => $q, 'found' => $found, 'extras' => $extras, 'canSend' => N::canSend(), 'partnerSide' => CS::isPartnerSide($u, $c), 'boardBack' => $this->boardBack($s),
             'batchN' => CS::batch($s)->count(), 'price' => CS::isPartnerSide($u, $c) ? CS::properPrice($u, $c, $s) : ($c->price ? man($c->price) : ($c->price_note ?: '—'))]);
     }
 
@@ -270,7 +272,14 @@ class CaseSearchController extends Controller
                 'price' => $c->price ? man($c->price) : '相談', 'priceLabel' => 'プロバイダーからの金額', 'who' => '担当者',
                 'help' => '{宛名}（企業名 氏名）と {依頼するエンジニア}（依頼するエンジニアのイニシャル）は、担当者ごとに入れ替わります。{必須の確認}（マッチしなかった必須の項目。エンジニアごと）も入れ替わります。']);
         }
-        return $this->go("/cases/{$c->id}#mails", '送る相手は残っていません。');
+        return $this->go($this->boardBack($s) ?? "/cases/{$c->id}#mails", '送る相手は残っていません。');
+    }
+
+    // v0.46.0 応募状況一覧の［EG を追加］［担当者を追加］から来た検索なら、戻る一覧の URL（来ていなければ null）
+    private function boardBack(object $s): ?string
+    {
+        $q = session()->get("apply_back.{$s->id}");
+        return is_array($q) ? ApplyBoard::listUrl($q) : null; // 保存するときに ApplyBoard::query() で整えた値（もう一度通すと絞り込みが落ちる）
     }
 
     // 依頼するエンジニアのイニシャル（画面の一覧に出す）
@@ -287,21 +296,27 @@ class CaseSearchController extends Controller
         return [$subject, trim(str_replace("\r\n", "\n", (string) $r->input('body')))];
     }
 
-    // 次の行き先：未送信の担当者がいれば作成画面、いなければ案件の画面
+    // 次の行き先：未送信の担当者がいれば作成画面、いなければ案件の画面（応募状況一覧から来たときは一覧）
     private function nextPath(object $s, object $c): string
     {
-        return CS::batch($s)->isNotEmpty() ? "/searches/{$s->id}/compose" : "/cases/{$c->id}#mails";
+        return CS::batch($s)->isNotEmpty() ? "/searches/{$s->id}/compose" : ($this->boardBack($s) ?? "/cases/{$c->id}#mails");
     }
 
     // v0.39.0 送ったあとの行き先：束が残っていれば次の担当者の作成画面。束が空で、貴社が送り終えていれば、次の新規案件（無ければ案件一覧）。
-    // 1通も送っていないときは、今までどおり案件の画面
+    // 1通も送っていないときは、今までどおり案件の画面。
+    // v0.46.0 応募状況一覧から来たときは、束が空になったら一覧へ戻る
     private function afterSent(Request $r, object $s, object $c, string $msg)
     {
         if (CS::batch($s)->isNotEmpty()) return $this->go("/searches/{$s->id}/compose", $msg);
+        // 別の画面を開くので、「案件の画面の…に記録してください」の文は、開いた案件のことに読めないよう言い換える
+        $elsewhere = str_replace('返事が来たら、案件の画面の「案内済メール」に記録してください。', '返事が来たら、送った案件の画面の「案内済メール」に記録します。', $msg);
+        if ($back = $this->boardBack($s)) {
+            session()->forget("apply_back.{$s->id}");
+            return $this->go($back, $elsewhere);
+        }
         $u = $r->user();
         if (CS::openPhase($u, $c) !== 'sent') return $this->go("/cases/{$c->id}#mails", $msg);
-        // 別の画面を開くので、「案件の画面の…に記録してください」の文は、開いた案件のことに読めないよう言い換える
-        $msg = str_replace('返事が来たら、案件の画面の「案内済メール」に記録してください。', '返事が来たら、送った案件の画面の「案内済メール」に記録します。', $msg);
+        $msg = $elsewhere;
         if ($next = CaseBoard::nextNew($u, (int) $c->id)) {
             return $this->go("/cases/{$next->id}", $msg.'次の新規案件 '.id_title($next->code, $next->title).' を開きました。');
         }
@@ -414,7 +429,9 @@ class CaseSearchController extends Controller
         if ($back = $this->closed($c)) return $back;
         $st = $this->myRequest($r, $c, $stid);
         if ($st->declined_at) return $this->go("/cases/{$c->id}#referral", 'この依頼は、辞退しています。', 'bad');
-        return $this->go('/searches/'.CS::startFromRequest($r->user(), $c, $st));
+        $sid = CS::startFromRequest($r->user(), $c, $st);
+        session()->forget("apply_back.{$sid}"); // 紹介の依頼から検索を始めたら、応募状況一覧には戻らない（v0.46.0）
+        return $this->go('/searches/'.$sid);
     }
 
     // 辞退の取り消し

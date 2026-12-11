@@ -20,14 +20,14 @@ class V0270ApplyBoardTest extends TestCase
     protected $seed = true;
 
     private const URL = '/ses/applications';
-    private const EMPTY_TEXT = '貴社のエンジニアの返事・応募がある案件は、まだありません。';
+    private const EMPTY_TEXT = '貴社がエンジニア・担当者へ送った案件は、まだありません。';
 
     protected function setUp(): void
     {
         parent::setUp();
         $this->setUpWorld();
-        // 見本の返事・応募は数えない
-        foreach (['follow_ups', 'contracts', 'interviews', 'application_events', 'applications', 'case_mails', 'case_mail_replies', 'provider_mails'] as $t) DB::table($t)->delete();
+        // 見本の返事・応募・配信は数えない
+        foreach (['follow_ups', 'contracts', 'interviews', 'application_events', 'applications', 'case_offers', 'case_mails', 'case_mail_replies', 'provider_mails'] as $t) DB::table($t)->delete();
     }
 
     // ---------- A 画面の形（道具は V0270Tools） ----------
@@ -45,7 +45,7 @@ class V0270ApplyBoardTest extends TestCase
             $this->assertStringContainsString('進捗案件', $h);
             $this->assertStringContainsString('終了案件', $h);
             $this->assertSame(2, preg_match_all('/name="state\[\]" value="(progress|ended)" +checked/', $h));
-            $this->assertStringContainsString('v0.45.2', $h); // E1
+            $this->assertStringContainsString('v0.46.0', $h); // E1
         }
     }
 
@@ -79,18 +79,18 @@ class V0270ApplyBoardTest extends TestCase
 
         $rows = $this->board()['rows'];
         $this->assertSame([$y, $x], $rows->pluck('id')->all()); // 新しい順
-        $this->assertSame([3, 3, 0, 0], [$rows[1]->n_total, $rows[1]->n_review, $rows[1]->n_skip, $rows[1]->n_applied]);
+        $this->assertSame([4, 3, 0, 0], [$rows[1]->n_total, $rows[1]->n_review, $rows[1]->n_skip, $rows[1]->n_applied]);
         $this->assertSame([2, 1, 1, 0], [$rows[0]->n_total, $rows[0]->n_review, $rows[0]->n_skip, $rows[0]->n_applied]);
 
         foreach ([self::SES1, self::AS2] as $who) {
             $h = $this->html($who);
-            foreach ([[$x, $e1, '応募依頼'], [$x, $e2, '問合せ'], [$x, $e3, '応募作成'], [$y, $e2, '見送り']] as [$c, $e, $label]) {
+            foreach ([[$x, $e1, '応募依頼'], [$x, $e2, '問合せ'], [$x, $e3, '応募作成'], [$x, $e4, '返事待ち'], [$y, $e2, '見送り']] as [$c, $e, $label]) {
                 $r = $this->egRow($h, $c, $e);
                 $this->assertStringContainsString('<a class="apply-link" href="'.url(self::URL."/$c/$e").'">'.$label.'</a>', $r);
                 $this->assertStringContainsString($this->code('engineers', $e), $r);
                 $this->assertStringContainsString('href="'.url('/engineers/'.$e).'"', $r);
             }
-            $this->assertStringNotContainsString('無言 四郎', $h);
+            $this->assertStringNotContainsString('応募書類作成', $this->egRow($h, $x, $e4)); // v0.46.0 返事待ちの行
             foreach (['応募一覧X案件', 'Java、SQL', '2026-11-04', '2026-12-05', '2027-01-06', $this->code('cases', $x), 'href="'.url('/cases/'.$x).'"'] as $s) $this->assertStringContainsString($s, $h);
         }
     }
@@ -103,14 +103,14 @@ class V0270ApplyBoardTest extends TestCase
         $otherDraft = $this->mkCase(['title' => '他社下書き案件'], self::SES2);
         $this->mail($otherDraft, $eg, 'interested');
         DB::table('cases')->where('id', $otherDraft)->update(['status' => 'draft']);
-        $this->assertSame(0, $this->board()['total']);
-        $this->assertStringContainsString(self::EMPTY_TEXT, $this->html()); // A8
+        // v0.46.0 返事が無くても、送った案件は出る。他社の下書きは出ない
+        $this->assertSame([$silent], $this->board()['rows']->pluck('id')->all());
 
-        // 返事なしでも AP があれば出る
+        // 案内が無くても AP があれば出る
         $apOnly = $this->mkCase(['title' => '応募だけ案件']);
         $this->app_($apOnly, $eg);
-        $this->assertSame([$apOnly], $this->board()['rows']->pluck('id')->all());
-        // 返事も応募も無い企業は 0 件
+        $this->assertSame([$apOnly, $silent], $this->board()['rows']->pluck('id')->all());
+        // 何も送っていない企業は 0 件（A8）
         $this->assertStringContainsString(self::EMPTY_TEXT, $this->html(self::SES3));
     }
 

@@ -342,6 +342,7 @@ Route::middleware('role:ses')->prefix('ses')->group(function () {
     Route::get('/cases', [Ses::class, 'cases']);
     Route::get('/applications', [Ses::class, 'applications']);
     Route::get('/applications/{case}/{eg}', [Ses::class, 'application'])->whereNumber(['case', 'eg']); // 案件×エンジニアの詳細（v0.29.0）
+    Route::post('/applications/{case}/add', [Ses::class, 'applicationAdd'])->whereNumber('case')->middleware('throttle:30,1'); // 一覧から EG・担当者を追加（v0.46.0）
     Route::get('/upper', [Ses::class, 'upper']); // 上位調整一覧（v0.28.0）
     Route::get('/contracts', [Ses::class, 'contracts']);
     Route::get('/invoices', [Ses::class, 'invoices']);

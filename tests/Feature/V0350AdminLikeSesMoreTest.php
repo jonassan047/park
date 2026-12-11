@@ -300,6 +300,9 @@ class V0350AdminLikeSesMoreTest extends TestCase
     public function test_applications_states_links_and_back(): void
     {
         $this->partnerMail($this->world());
+        // v0.46.0 返事待ちの行と担当者の行は SES の画面だけなので、返事が届き、依頼の行が無い形にして比べる
+        DB::table('case_mails')->where('reply', 'none')->update(['reply' => 'interested', 'reply_via' => 'app']);
+        DB::table('case_search_staff')->delete();
         extract($this->w);
         $states = function (string $h) {
             preg_match_all('/<tr class="apply-eg" data-eg="(\d+)">.*?<\/tr>/s', $h, $m, PREG_SET_ORDER);

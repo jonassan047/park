@@ -146,6 +146,23 @@ class SesController extends Controller
         ]);
     }
 
+    // v0.46.0 一覧の案件の行の下の［EG を追加］［担当者を追加］：既存の「エンジニアを選択」の追加の欄を開く。送り終えたら一覧へ戻る
+    public function applicationAdd(Request $r, int $case)
+    {
+        $kind = $r->input('kind');
+        abort_unless(in_array($kind, ['eg', 'staff'], true), 404);
+        $c = DB::table('cases')->find($case);
+        abort_unless($c, 404);
+        $u = $r->user();
+        $q = \App\Services\ApplyBoard::query($r->all()); // 戻り先は、許した値だけで組み直す
+        $sid = \App\Services\ApplyBoard::canAdd($u, $c)[$kind] ? \App\Services\CaseSearch::startFromBoard($u, $c) : null;
+        if (!$sid) return $this->go(\App\Services\ApplyBoard::listUrl($q), 'この案件には、いま追加できません。', 'bad');
+        session()->put("apply_back.{$sid}", $q);
+        return $this->go("/searches/{$sid}#add", $kind === 'eg'
+            ? '追加するエンジニアを、一覧のチェックか下の欄で選んでください。'
+            : '紹介をお願いする他社の担当者を、下の欄で企業名か氏名で探して足してください。');
+    }
+
     public function upper(Request $r)
     {
         // 「上位調整一覧」（2026-11-30 TEZZO の 261130_上位調整.xlsx）

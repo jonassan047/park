@@ -1046,6 +1046,21 @@ class CaseSearch
         return $sid;
     }
 
+    // v0.46.0 エンジニア応募状況一覧の［EG を追加］［担当者を追加］で開く検索の id（呼ぶ前に ApplyBoard::canAdd で確かめる）。
+    // 自分の検索があれば、そのまま使う（チェックを壊さない）。無ければ、紹介の依頼を受けた側は依頼から、
+    // 受注企業は自社のいちばん新しい検索の条件（無ければ案件のまま）で作る。作れないときは null
+    public static function startFromBoard($u, object $c): ?int
+    {
+        $own = DB::table('case_searches')->where('case_id', $c->id)->where('created_by', $u->id)->value('id');
+        if ($own) return (int) $own;
+        if (self::isPartnerSide($u, $c)) {
+            $st = self::liveRequest($u, $c);
+            return $st ? self::startFromRequest($u, $c, $st) : null;
+        }
+        $last = DB::table('case_searches')->where('case_id', $c->id)->where('ses_id', (int) $u->ses_id)->orderByDesc('updated_at')->orderByDesc('id')->first();
+        return self::run($u, $c, self::conditions($c, $last));
+    }
+
     // ---------- 追加の宛先（PARK に登録していない人。v0.15.0） ----------
 
     // 1行に1件：「アドレス」か「名前 <アドレス>」。足した数と、足さなかった理由を返す

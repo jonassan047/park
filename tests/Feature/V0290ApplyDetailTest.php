@@ -23,8 +23,8 @@ class V0290ApplyDetailTest extends TestCase
     {
         parent::setUp();
         $this->setUpWorld();
-        // 見本の返事・応募は数えない
-        foreach (['follow_ups', 'contracts', 'interviews', 'application_events', 'applications', 'case_mails', 'case_mail_replies', 'provider_mails'] as $t) DB::table($t)->delete();
+        // 見本の返事・応募・配信は数えない
+        foreach (['follow_ups', 'contracts', 'interviews', 'application_events', 'applications', 'case_offers', 'case_mails', 'case_mail_replies', 'provider_mails'] as $t) DB::table($t)->delete();
     }
 
     // ---------- A 一覧 ----------
@@ -105,7 +105,8 @@ class V0290ApplyDetailTest extends TestCase
 
         $this->detailPage($cid, $mine);
         $this->detailPage($cid, $mine, self::AS2);
-        foreach (["$cid/$other", "$cid/$silent", "$draft/$mine", "999999/$mine", "$cid/999999", "$cid/0", "abc/$mine"] as $path) {
+        $this->detailPage($cid, $silent); // v0.46.0 返事待ちの組も開ける
+        foreach (["$cid/$other", "$draft/$mine", "999999/$mine", "$cid/999999", "$cid/0", "abc/$mine"] as $path) {
             $this->as(self::SES1)->get(self::URL.'/'.$path)->assertNotFound();
         }
         $this->as(self::SES2)->get(self::URL."/$cid/$mine")->assertNotFound();
