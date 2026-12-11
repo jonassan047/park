@@ -464,6 +464,11 @@ class EngineerController extends Controller
         if ($c) {
             $mine = SkillChecks::expMany([$id])[$id] ?? [];
             foreach (\App\Support\CaseExp::split($c->required_exp ?? null) as $name) $reqRows[] = [$name, isset($mine[$name]) ? '○ 経験あり' : '—'];
+            // v0.51.0 ①の表の下に、②③（文の条件）を並べる。言葉では確かめられないので、判定は付けない（M026）
+            $g = \App\Support\CaseReqs::groups($c);
+            foreach ($g['r1x'] as $t) $reqRows[] = ['① '.$t, '判定なし（応募の答えで確認）']; // スキル登録に項目が無い①（v0.51.0 レビュー L3）
+            foreach ($g['r2'] as $t) $reqRows[] = ['② '.$t, '判定なし（応募の答えで確認）'];
+            foreach ($g['r3'] as $t) $reqRows[] = ['③ '.$t, '判定なし（応募の答えで確認）'];
         }
         // 節ごとの行（左に短い名前、右に「PHP（5年以上）：Laravel」の形の文）。当たる名前の印は、項目の言葉で決める
         $sections = array_values(array_filter($display['sections'], fn ($s) => $s['entries']));

@@ -4,8 +4,9 @@
 @if($a)
 <ul class="apply-answers">
 @if(in_array($part, ['all', 'required']))
-@forelse($a['required'] ?? [] as $r)<li>必須 {{ $r['name'] }}：{{ $r['reason'] }}</li>@empty<li>必須の項目は、すべてマッチ</li>@endforelse
-@foreach($a['confirm'] ?? [] as $r)<li>確認 {{ \App\Support\CaseConfirm::plain((string) $r['item']) }}：{{ $r['answer'] }}</li>@endforeach
+{{-- ①②③・尚可の区別を残して並べる（M026。〔AI〕は出さない） --}}
+@forelse($a['required'] ?? [] as $r)<li>{{ \App\Support\CaseReqs::ANS1 }} {{ $r['name'] }}：{{ $r['reason'] }}</li>@empty<li>必須の項目は、すべてマッチ</li>@endforelse
+@foreach(\App\Support\CaseReqs::sortAnswers($a['confirm'] ?? []) as $r)<li>{{ \App\Support\CaseReqs::answerLabel((string) $r['item']) }} {{ \App\Support\CaseConfirm::plain((string) $r['item']) }}：{{ $r['answer'] }}</li>@endforeach
 @endif
 @if(in_array($part, ['all', 'other']))
 @if(!empty($a['pref']))<li>尚可でマッチ：{{ implode('、', $a['pref']) }}</li>@endif

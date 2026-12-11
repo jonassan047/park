@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Support\CaseConfirm;
 use App\Support\CaseExp;
+use App\Support\CaseReqs;
 use Illuminate\Support\Facades\DB;
 
 // v0.40.0 「応募したい」のフォームの答え。メールのリンクとエンジニアの画面の、2か所で同じフォームを使う。
@@ -28,7 +29,8 @@ class ApplyAnswers
     public static function material(object $c, object $e, ?object $cm = null): array
     {
         $cm ??= DB::table('case_mails')->where('case_id', $c->id)->where('engineer_id', $e->id)->orderByDesc('id')->first();
-        $confirm = self::lines($cm->confirm_items ?? null);
+        // 案内メールが無い（配信など）ときは、案件の「エンジニアに確認」の行を使う（②③の取りこぼしを防ぐ。M026）
+        $confirm = self::lines($cm ? ($cm->confirm_items ?? null) : ($c->confirm_items ?? null));
         $idx = Matcher::skillIndex($e->id);
         $reqExp = CaseExp::split($c->required_exp ?? null);
         $prefExp = CaseExp::split($c->preferred_exp ?? null);
@@ -133,8 +135,9 @@ class ApplyAnswers
     public static function parts(array $a): array
     {
         $out = [];
-        foreach ($a['required'] ?? [] as $r) $out[] = ['label' => '必須 '.$r['name'], 'text' => (string) $r['reason']];
-        foreach ($a['confirm'] ?? [] as $r) $out[] = ['label' => '確認 '.CaseConfirm::plain((string) $r['item']), 'text' => (string) $r['answer']];
+        // v0.51.0 ①②③の区別を残す：マッチしなかった必須は①、確認事項は印の区分（①②③）の順に
+        foreach ($a['required'] ?? [] as $r) $out[] = ['label' => CaseReqs::ANS1.' '.$r['name'], 'text' => (string) $r['reason']];
+        foreach (CaseReqs::sortAnswers($a['confirm'] ?? []) as $r) $out[] = ['label' => CaseReqs::answerLabel((string) $r['item']).' '.CaseConfirm::plain((string) $r['item']), 'text' => (string) $r['answer']];
         if (trim((string) ($a['appeal'] ?? '')) !== '') $out[] = ['label' => 'アピール', 'text' => $a['appeal']];
         if (trim((string) ($a['message'] ?? '')) !== '') $out[] = ['label' => 'その他', 'text' => $a['message']];
         return $out;

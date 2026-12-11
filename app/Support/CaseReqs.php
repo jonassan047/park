@@ -21,6 +21,71 @@ class CaseReqs
     const MAIL_H2 = '【②必須と書かれている条件】';
     const MAIL_H3 = '【③本文から読み取った必須の条件】（発注者が求めていると読める点です。当てはまるかをお答えください）';
 
+    // v0.51.0 応募の答え・精査・応募内容の見出し（「必須① X」「必須② X」「必須③ X」「尚可 X」）。〔AI〕は他の企業に出さないので、③は AI かどうかで変えない
+    const ANS1 = '必須①';
+    const ANS2 = '必須②';
+    const ANS3 = '必須③';
+    const ANS_PREF = '尚可';
+    const ANS_OTHER = '確認';
+    // 検索の条件の欄（エンジニアに確認）の小見出し
+    const COND_R1X = '① 必須と書かれたスキル（スキル登録に項目が無いもの）';
+    const COND_PREF = '尚可（スキル登録に項目が無いものと文）';
+    const COND_OTHER = 'その他の確認';
+
+    // 答えの見出しの頭：行の印から決める（印なしは「確認」）
+    public static function answerLabel(string $line): string
+    {
+        return match (CaseConfirm::pattern($line)) {
+            CaseConfirm::P1 => self::ANS1, CaseConfirm::P2 => self::ANS2, CaseConfirm::P3 => self::ANS3,
+            default => CaseConfirm::side($line) === 'pref' ? self::ANS_PREF : self::ANS_OTHER,
+        };
+    }
+
+    // 並べる順（①②③・尚可・その他）
+    public static function answerOrder(string $line): int
+    {
+        return match (self::answerLabel($line)) { self::ANS1 => 1, self::ANS2 => 2, self::ANS3 => 3, self::ANS_PREF => 4, default => 5 };
+    }
+
+    // 「エンジニアに確認」の行（印つき）を、必須の区分ごとに分ける。キー（行の位置）は残す：['1' => [位置 => 行…], '2' => …, '3' => …]
+    // 応募のフォームの回答欄の名前（confirm_ans[位置]）を変えないために、位置を保つ
+    public static function askGroups(array $lines): array
+    {
+        $out = [CaseConfirm::P1 => [], CaseConfirm::P2 => [], CaseConfirm::P3 => []];
+        foreach ($lines as $i => $l) {
+            $p = CaseConfirm::pattern((string) $l);
+            if ($p !== null) $out[$p][$i] = $l;
+        }
+        return $out;
+    }
+
+    // 応募の答えの確認事項（['item' => 印つきの行, 'answer' => …]）を、①②③・尚可の順に並べる（同じ区分の中は、もとの順）
+    public static function sortAnswers(array $rows): array
+    {
+        $rows = array_values($rows);
+        usort($rows, fn ($a, $b) => self::answerOrder((string) ($a['item'] ?? '')) <=> self::answerOrder((string) ($b['item'] ?? '')));
+        return $rows;
+    }
+
+    // 検索の条件の「エンジニアに確認」の項目（['name' => 印つきの行, …]）を、小見出しごとに分ける。空の区分は出さない。
+    // 戻り：[['head' => 見出し, 'items' => [項目…]], …]。項目のキー（鍵）は変えない
+    public static function condSections(array $items): array
+    {
+        $buckets = ['r1' => [], 'r2' => [], 'r3' => [], 'pref' => [], 'other' => []];
+        foreach ($items as $it) {
+            $name = (string) ($it['name'] ?? '');
+            $key = match (CaseConfirm::pattern($name)) {
+                CaseConfirm::P1 => 'r1', CaseConfirm::P2 => 'r2', CaseConfirm::P3 => 'r3',
+                default => CaseConfirm::side($name) === 'pref' ? 'pref' : 'other',
+            };
+            $buckets[$key][] = $it;
+        }
+        $heads = ['r1' => self::COND_R1X, 'r2' => self::H2, 'r3' => self::H3, 'pref' => self::COND_PREF, 'other' => self::COND_OTHER];
+        $out = [];
+        foreach ($heads as $k => $head) if ($buckets[$k]) $out[] = ['head' => $head, 'items' => $buckets[$k]];
+        return $out;
+    }
+
     // 案件の行から、区分ごとの並びを作る。
     //   r1＝①（スキル登録に項目があるスキルと業務）、r1x＝①のうちスキル登録に項目が無いもの（エンジニアに確認）、r2＝②の文、r3＝③の文、r3ai＝③のうち AI が拾った文（r3 にも入る）、
     //   pref＝尚可（スキルと業務）、prefText＝尚可のうち登録に項目が無いものと文（［尚可］）、other＝印なしの確認（尚可と同じ扱い。M024）

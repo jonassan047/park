@@ -172,7 +172,10 @@ class CaseConfirm
         $label = $code ? "今回の案件{$code} では" : '今回の案件では';
         $block = function (string $side, string $word) use (&$out, $p, $label) {
             if (!$p[$side]) return;
-            $out[] = "{$label}{$word}項目として以下が設定されていますが、スキル登録項目に該当する項目が無かったため、ご確認の上応募のご判断をお願いいたします。";
+            // 尚可は任意。拾えなかった文も入るので、M019 の決まった文は付けない（v0.51.0 レビュー L2。M022・M023）
+            $out[] = $side === 'pref'
+                ? "{$label}尚可項目として以下も挙がっています。お持ちの場合はアピールしてください（任意）。"
+                : "{$label}{$word}項目として以下が設定されていますが、スキル登録項目に該当する項目が無かったため、ご確認の上応募のご判断をお願いいたします。";
             foreach ($p[$side] as $n) $out[] = '・'.$n;
         };
         $block('req', '必須');

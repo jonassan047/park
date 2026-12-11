@@ -410,8 +410,8 @@ class V0400Test extends TestCase
         $this->assertArrayNotHasKey('cond', $a);
         $m = DB::table('case_mails')->find($l['cm']->id);
         $this->assertSame(['interested', 'link'], [$m->reply, $m->reply_via]);
-        $this->assertStringContainsString('必須 Spring Boot：経験はあるがチェック漏れ', (string) $m->reply_note);
-        $this->assertStringContainsString('確認 AIエンジニア：AIの開発経験があります', (string) $m->reply_note);
+        $this->assertStringContainsString('必須① Spring Boot：経験はあるがチェック漏れ', (string) $m->reply_note);
+        $this->assertStringContainsString('必須① AIエンジニア：AIの開発経験があります', (string) $m->reply_note); // v0.51.0 ［必須］は①として読む
         $this->assertStringContainsString('アピール：架空のアピール', (string) $m->reply_note);
         $this->assertSame(1, DB::table('case_mail_replies')->where('case_id', $l['cid'])->where('engineer_id', $l['eid'])->count());
         $this->assertSame(1, DB::table('app_notifications')->where('user_id', $sender)->where('title', 'like', '%さんから返事：%')->count());
@@ -567,7 +567,7 @@ class V0400Test extends TestCase
                 $this->assertStringContainsString('/engineers/'.$w[$k], $h, "$who $k [開く]"); // D3
                 $this->assertStringContainsString($this->egCode($w[$k]), $h);
             }
-            $this->assertStringContainsString('必須 SQL：経験が浅い（半年ほど）', $h, 'D2 答えの中身');
+            $this->assertStringContainsString('必須① SQL：経験が浅い（半年ほど）', $h, 'D2 答えの中身');
             $this->assertStringContainsString('架空の質問ポイント', $h, 'D2 答えの無い組は返事と要点');
             $this->assertStringContainsString('架空の見送り理由', $h);
             // D4 ［応募書類作成］は応募依頼の行だけ（赤紫 btn reg）
@@ -588,11 +588,11 @@ class V0400Test extends TestCase
     public function test_d_answers_only_when_the_current_reply_is_interested(): void
     {
         $w = $this->dWorld();
-        $this->assertStringContainsString('必須 SQL', $this->appHtml(self::SES1));
+        $this->assertStringContainsString('必須① SQL', $this->appHtml(self::SES1));
         // 答えたあとに「質問あり」に変えた：応募内容は出さず、今の返事の要点を出す
         CaseMail::reply($w['cid'], $w['e1'], 'question', '架空の追加質問', 'link');
         $h = $this->appHtml(self::SES1);
-        $this->assertStringNotContainsString('必須 SQL：経験が浅い', $h);
+        $this->assertStringNotContainsString('必須① SQL：経験が浅い', $h);
         $this->assertStringContainsString('架空の追加質問', $h);
         $this->assertStringNotContainsString('応募書類作成', $h);
     }

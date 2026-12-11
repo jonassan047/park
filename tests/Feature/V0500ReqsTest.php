@@ -251,7 +251,7 @@ class V0500ReqsTest extends TestCase
         $this->assertSame(1, substr_count($text, '必須項目として以下が設定されていますが'), '決まった文は①のぶんだけ');
         $this->assertStringContainsString(CaseReqs::MAIL_H2."\n・条件A", $text);
         $this->assertStringContainsString(CaseReqs::MAIL_H3."\n・文B", $text);
-        $this->assertStringContainsString('尚可項目として以下が設定されていますが', $text);
+        $this->assertStringContainsString('尚可項目として以下も挙がっています', $text);
         $this->assertSame(1, substr_count($text, CaseConfirm::NOTE));
     }
 

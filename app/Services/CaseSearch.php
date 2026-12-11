@@ -97,10 +97,18 @@ class CaseSearch
 
     // ---------- 条件 ----------
 
+    // エンジニアに確認の文の鍵：印（［必須②］［必須③AI］など）を除いた文で見分ける（v0.51.0）。
+    // 印だけが変わっても（③→③AI、①の登録なし→②など）、「外す」の印と足した文が外れない
+    public static function textKey(string $name): string
+    {
+        $plain = CaseConfirm::plain($name);
+        return 'text:'.($plain !== '' ? $plain : trim($name));
+    }
+
     // 条件の項目の同じ・違いを見る鍵（技術は表記ゆれをそろえる）
     public static function key(array $it): string
     {
-        if ($it['kind'] === 'text') return 'text:'.trim((string) $it['name']); // エンジニアに確認の文は、そのままの文で見分ける
+        if ($it['kind'] === 'text') return self::textKey((string) $it['name']);
         if ($it['kind'] === 'skill') {
             // どちらか項目は、中の名前を並べ替えてつなぐ（書いた順・表記が違っても同じ鍵。v0.38.2）
             $alts = \App\Support\CaseKeywords::alternatives((string) $it['name']);
@@ -175,19 +183,20 @@ class CaseSearch
         $have = [];
         foreach (preg_split('/\R/u', (string) ($c->confirm_items ?? '')) as $ln) {
             $ln = trim($ln);
-            if ($ln === '' || isset($have['text:'.$ln])) continue;
+            if ($ln === '' || isset($have[self::textKey($ln)])) continue;
             $items[] = ['name' => $ln, 'kind' => 'text', 'src' => 'case', 'on' => true];
-            $have['text:'.$ln] = true;
+            $have[self::textKey($ln)] = true;
         }
+        // 「外す」の印は、印を除いた文で覚える・比べる（v0.51.0。案件の印が変わっても外れない）
         $off = [];
-        foreach ($prev as $p) if (($p['src'] ?? '') === 'case' && empty($p['on'])) $off['text:'.trim((string) $p['name'])] = true;
+        foreach ($prev as $p) if (($p['src'] ?? '') === 'case' && empty($p['on'])) $off[self::textKey((string) ($p['name'] ?? ''))] = true;
         foreach ($items as &$it) if (isset($off[self::key($it)])) $it['on'] = false;
         unset($it);
         foreach ($prev as $p) {
             $name = trim((string) ($p['name'] ?? ''));
-            if (($p['src'] ?? '') !== 'added' || $name === '' || isset($have['text:'.$name])) continue;
+            if (($p['src'] ?? '') !== 'added' || $name === '' || isset($have[self::textKey($name)])) continue;
             $items[] = ['name' => $name, 'kind' => 'text', 'src' => 'added', 'on' => !empty($p['on'])];
-            $have['text:'.$name] = true;
+            $have[self::textKey($name)] = true;
         }
         return $items;
     }
@@ -278,7 +287,8 @@ class CaseSearch
         if (!empty($input['kw'])) {
             $on = (array) ($input['on'] ?? []);
             foreach ($sides as $side) {
-                $keys = array_map('strval', (array) ($on[$side] ?? []));
+                // 文の鍵は印を除いてそろえる（v0.51.0 より前に開いた画面の印つきの鍵でも外れない）
+                $keys = array_map(fn ($k) => str_starts_with((string) $k, 'text:') ? self::textKey(substr((string) $k, 5)) : (string) $k, (array) ($on[$side] ?? []));
                 foreach ($cond[$side] as &$it) $it['on'] = in_array(self::key($it), $keys, true);
                 unset($it);
             }
@@ -333,7 +343,7 @@ class CaseSearch
             if (++$n > self::MAX_ADD) break;
             $found = false;
             foreach ($cond['confirm'] as &$cur) {
-                if (trim((string) $cur['name']) === $w) { $cur['on'] = true; $found = true; break; }
+                if (self::textKey((string) $cur['name']) === self::textKey($w)) { $cur['on'] = true; $found = true; break; }
             }
             unset($cur);
             if (!$found) $cond['confirm'][] = ['name' => $w, 'kind' => 'text', 'src' => 'added', 'on' => true];

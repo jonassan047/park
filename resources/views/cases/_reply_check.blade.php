@@ -23,9 +23,13 @@
 @if($step === 'required')
 <div class="muted">本人の答えとスキル表で、必須を満たすことを確かめます。</div>
 <ul>
-<li>案件の必須項目：{{ $mat['required']['skills'] ? implode('、', $mat['required']['skills']) : '—' }}</li>
-<li>マッチしなかった必須：{{ $mat['required']['missing'] ? implode('、', $mat['required']['missing']) : 'なし' }}</li>
-@if($mat['required']['confirm'])<li>エンジニアに確認した項目：{{ implode(' ／ ', $mat['required']['confirm']) }}</li>@endif
+@php $rg = $mat['required']['groups']; $RQ = \App\Support\CaseReqs::class; @endphp
+<li>{{ $RQ::H1 }}：{{ $mat['required']['skills'] ? implode('、', $mat['required']['skills']) : '—' }}</li>
+<li>マッチしなかった必須（①）：{{ $mat['required']['missing'] ? implode('、', $mat['required']['missing']) : 'なし' }}</li>
+@if($rg['r1x'])<li>① のうち、スキル登録に項目が無いもの（本人に確認）：{{ implode(' ／ ', $rg['r1x']) }}</li>@endif
+@if($rg['r2'])<li>{{ $RQ::H2 }}（本人の回答を確かめます）：{{ implode(' ／ ', $rg['r2']) }}</li>@endif
+@if($rg['r3'])<li>{{ $RQ::H3 }}（本人の回答を確かめます）：{{ implode(' ／ ', $rg['r3']) }}</li>@endif
+@if($mat['required']['pref'] || $rg['prefText'] || $rg['other'])<li>尚可（アピール。足切りには使いません）：{{ implode(' ／ ', array_merge($mat['required']['pref'], $rg['prefText'], array_diff($rg['other'], $rg['prefText']))) }}</li>@endif
 @unless($mat['required']['answers'])<li>本人のひとこと：{{ $mat['required']['note'] ?: '—' }}</li>@endunless
 </ul>
 @if($mat['required']['answers'])@include('cases._apply_answers_view', ['a' => $mat['required']['answers'], 'part' => 'required'])@endif

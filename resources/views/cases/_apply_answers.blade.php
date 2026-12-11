@@ -3,10 +3,19 @@
      $c＝案件、$e＝エンジニア、$mat＝ApplyAnswers::material、$askUrl＝「ご質問」の行き先 --}}
 @php
 $styleText = lbl('workStyle', $c->work_style).($c->location ? '／'.$c->location : '');
-// 確かめる欄：マッチしなかった必須（req_reason）と、［必須］の確認事項（confirm_ans）を1つの一覧にする
-$asks = [];
-foreach ($mat['missing'] as $i => $name) $asks[] = ['label' => $name, 'field' => 'req_reason', 'i' => $i, 'name' => $name];
-foreach ($mat['confirm'] as $i => $line) $asks[] = ['label' => \App\Support\CaseConfirm::plain($line), 'field' => 'confirm_ans', 'i' => $i, 'name' => null];
+// 確かめる欄：マッチしなかった必須（req_reason）と、必須の確認事項（confirm_ans）を、①②③の小見出しで分ける（M026）。
+// ①＝マッチしなかった必須と、スキル登録に項目が無い①。欄の名前（番号）は変えない。〔AI〕の印は出さない
+$byPat = \App\Support\CaseReqs::askGroups($mat['confirm']);
+$g1 = [];
+foreach ($mat['missing'] as $i => $name) $g1[] = ['label' => $name, 'field' => 'req_reason', 'i' => $i, 'name' => $name];
+foreach ($byPat['1'] as $i => $line) $g1[] = ['label' => \App\Support\CaseConfirm::plain($line), 'field' => 'confirm_ans', 'i' => $i, 'name' => null];
+$askGroups = [[\App\Support\CaseReqs::H1, $g1]];
+foreach ([['2', \App\Support\CaseReqs::H2], ['3', \App\Support\CaseReqs::H3]] as [$pat, $head]) {
+    $rows = [];
+    foreach ($byPat[$pat] as $i => $line) $rows[] = ['label' => \App\Support\CaseConfirm::plain($line), 'field' => 'confirm_ans', 'i' => $i, 'name' => null];
+    $askGroups[] = [$head, $rows];
+}
+$askGroups = array_values(array_filter($askGroups, fn ($g) => $g[1]));
 @endphp
 <h3 class="sum-head">案件の要約</h3>
 <p><b>単価：</b>{{ $mat['price'] }}<br>
@@ -15,8 +24,10 @@ foreach ($mat['confirm'] as $i => $line) $asks[] = ['label' => \App\Support\Case
 <b>必須：</b>{{ implode('、', $mat['req']) ?: '—' }}<br>
 <b>あなたの登録とマッチしたスキル：</b>{{ implode('、', $mat['fit']) ?: '—' }}</p>
 
-@if($asks)
+@if($askGroups)
 <h3>登録で確認できなかったスキルおよび確認事項</h3>
+@foreach($askGroups as [$askHead, $asks])
+<h4 class="ask-sub">{{ $askHead }}</h4>
 @foreach($asks as $a)
 @php
 $key = $a['field'].'.'.$a['i'];
@@ -27,6 +38,7 @@ $main = $alt !== null ? \App\Support\CaseConfirm::baseName($a['label']) : $a['la
 <span class="ask-input">@if($a['name'] !== null)<input type="hidden" name="req_name[{{ $a['i'] }}]" value="{{ $a['name'] }}">@endif
 <input type="text" name="{{ $a['field'] }}[{{ $a['i'] }}]" value="{{ old($key) }}">
 @if($errors->first($key))<small class="bad-text">{{ $errors->first($key) }}</small>@endif</span></label>
+@endforeach
 @endforeach
 @endif
 
