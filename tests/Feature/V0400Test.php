@@ -119,8 +119,9 @@ class V0400Test extends TestCase
             $this->assertStringContainsString('架空 担当X', $h);
             $this->assertStringContainsString(self::BX, $h);
             $this->assertStringContainsString("/case-referrals/{$w['stid']}/sent", $h);
-            // A2 ［確認］があり、［編集］は出ない
-            $this->assertStringContainsString("/cases/{$w['cid']}/sheet", $h);
+            // A2 案件票は全項目をその場に出す（［詳細］の画面は無い。v0.47.1）。［編集］は出ない
+            $this->assertStringNotContainsString("/cases/{$w['cid']}/sheet", $h);
+            $this->assertStringContainsString('<dt>募集人数</dt>', $h);
             $this->assertStringNotContainsString("/cases/{$w['cid']}/edit", $h);
             // A7 返事・結果の記録は下に残る
             $this->assertStringContainsString('返事・結果の記録', $h);
@@ -131,12 +132,13 @@ class V0400Test extends TestCase
     {
         $w = $this->sentWorld();
         $title = DB::table('cases')->where('id', $w['cid'])->value('title');
-        $this->as(self::SES1)->get("/cases/{$w['cid']}/edit")->assertRedirect("/cases/{$w['cid']}/sheet");
-        $this->as(self::AS2)->get("/cases/{$w['cid']}/edit")->assertRedirect("/cases/{$w['cid']}/sheet");
-        $this->as(self::SES1)->post("/cases/{$w['cid']}", ['title' => '書き換え', 'status' => 'open', 'required_skills' => 'Java'])->assertRedirect("/cases/{$w['cid']}/sheet");
+        $this->as(self::SES1)->get("/cases/{$w['cid']}/edit")->assertRedirect("/cases/{$w['cid']}");
+        $this->as(self::AS2)->get("/cases/{$w['cid']}/edit")->assertRedirect("/cases/{$w['cid']}");
+        $this->as(self::SES1)->post("/cases/{$w['cid']}", ['title' => '書き換え', 'status' => 'open', 'required_skills' => 'Java'])->assertRedirect("/cases/{$w['cid']}");
         $this->assertSame($title, DB::table('cases')->where('id', $w['cid'])->value('title'));
-        // 確認の画面は読める（全項目・元の案件メール）
-        $h = $this->as(self::SES1)->get("/cases/{$w['cid']}/sheet")->assertOk()->getContent();
+        // 案件の画面で読める（全項目・元の案件メール）。前の［詳細］の URL は案件の画面へ
+        $this->as(self::SES1)->get("/cases/{$w['cid']}/sheet")->assertRedirect("/cases/{$w['cid']}");
+        $h = $this->as(self::SES1)->get("/cases/{$w['cid']}")->assertOk()->getContent();
         $this->assertStringContainsString($this->code($w['cid']), $h);
         $this->assertStringContainsString('PROVRAW-MARKER-17', $h);
         // 募集の状態は変えられる
@@ -250,13 +252,13 @@ class V0400Test extends TestCase
         $this->assertSame($before, $cols());
         // aiParse：新しい読み直しの仕事を作らない
         $n = DB::table('ai_jobs')->count();
-        $this->as(self::SES1)->post("/cases/$cid/ai-parse")->assertRedirect("/cases/$cid/sheet");
+        $this->as(self::SES1)->post("/cases/$cid/ai-parse")->assertRedirect("/cases/$cid");
         $this->assertSame($n, DB::table('ai_jobs')->count());
         // applyCase：done の仕事があっても使えない
         $id2 = DB::table('ai_jobs')->insertGetId(['kind' => 'case_skills', 'ref_type' => 'case', 'ref_id' => $cid, 'status' => 'done',
             'input' => json_encode(['text_hash' => sha1($raw)]), 'output' => json_encode(['required' => ['Java'], 'preferred' => ['Docker']]),
             'created_by' => $actor->id, 'created_at' => now_str()]);
-        $this->as(self::SES1)->post("/ai-jobs/$id2/apply-case")->assertRedirect("/cases/$cid/sheet");
+        $this->as(self::SES1)->post("/ai-jobs/$id2/apply-case")->assertRedirect("/cases/$cid");
         $this->assertSame('done', DB::table('ai_jobs')->where('id', $id2)->value('status'));
         $this->assertSame($before, $cols());
     }

@@ -78,9 +78,15 @@ class V0170HideProviderTest extends TestCase
         $w = $this->world();
         $this->partnerMail($w);
         $bsid = (int) DB::table('case_searches')->where('case_id', $w['cid'])->where('created_by', $this->user(self::BX)->id)->value('id');
-        $pages = ["/cases/{$w['cid']}", "/searches/$bsid", '/inbound', '/ses', '/ses/cases', '/notifications'];
+        $pages = ["/searches/$bsid", '/inbound', '/ses', '/ses/cases', '/notifications'];
         foreach ($pages as $p) $this->assertNoSecrets($this->as(self::BX)->get($p)->getContent(), $w['cid'], $p);
-        $this->assertNoSecrets($this->as(self::BY)->get("/cases/{$w['cid']}")->getContent(), $w['cid'], 'Y の案件の画面');
+        // 案件の画面：先方の企業名・担当者・メールアドレスは、紹介を受けた企業にも出す（TEZZO 2026-12-09。v0.47.1 で［詳細］の画面から案件の画面へ移した）。電話番号と元のメールは出さない
+        foreach ([self::BX, self::BY] as $who) {
+            $h = $this->as($who)->get("/cases/{$w['cid']}")->getContent();
+            $this->assertStringContainsString(self::PROV_NAME, $h, $who);
+            $this->assertStringNotContainsString(self::PROV_TEL, $h, $who);
+            $this->assertStringNotContainsString('PROVRAW-MARKER-17', $h, $who);
+        }
         // 届いたメールとお知らせにも出ない
         $texts = DB::table('mail_outbox')->whereIn('to_email', [$this->user(self::BX)->email, $this->user(self::BY)->email, DB::table('engineers')->where('id', $w['b1'])->value('email')])->get()
             ->map(fn ($m) => $m->subject."\n".$m->body)->implode("\n");

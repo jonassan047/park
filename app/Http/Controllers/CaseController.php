@@ -88,27 +88,17 @@ class CaseController extends Controller
 
     private function load(int $id) { $c = DB::table('cases')->find($id); abort_unless($c, 404); return $c; }
 
-    // v0.40.0 提案メールを送った案件は、内容を直せない（募集の状態は［詳細］の画面で変えられる）。直せるなら null
+    // v0.40.0 提案メールを送った案件は、内容を直せない（募集の状態は案件の画面で変えられる）。直せるなら null
     private function sentLock(Request $r, object $c)
     {
         if (CaseSearch::openPhase($r->user(), $c) !== 'sent') return null;
-        return $this->go("/cases/{$c->id}/sheet", '提案メールを送った案件は、内容を直せません。募集の状態は［詳細］の画面で変えられます。', 'bad');
+        return $this->go("/cases/{$c->id}", '提案メールを送った案件は、内容を直せません。募集の状態だけ変えられます。', 'bad');
     }
 
-    // 案件票の［詳細］（v0.40.0）：全項目を読むだけの画面。受注 SES の担当者には、元の案件メールと「募集の状態」の変更も出す
-    public function sheet(Request $r, int $id)
+    // 前の［詳細］の画面（v0.40.0〜v0.47.0）。中身は案件の画面に移したので、古いリンクは案件の画面へ送る（見られるかは show が確かめる）
+    public function sheet(int $id)
     {
-        $u = $r->user();
-        $c = DB::table('cases as c')->leftJoin('ses_companies as s', 's.id', '=', 'c.source_ses_id')->leftJoin('users as ru', 'ru.id', '=', 'c.registered_by')->where('c.id', $id)
-            ->select('c.*', 's.name as ses_name', 's.code as ses_code', 'ru.name as reg_name', 'ru.staff_code as reg_code')->first();
-        abort_unless($c, 404);
-        abort_unless(Perms::caseView($u, $c), 403);
-        $canMail = CM::canSend($u, $c);
-        // v0.45.1 先方（プロバイダー）の企業名・担当者：案件の画面と同じ条件で、紹介の依頼を受けた企業にも見せる（金額・元のメールは出さない）
-        $referred = $u->role === 'ses' && !$canMail
-            && DB::table('case_search_staff')->where('case_id', $id)->where('partner_ses_id', (int) $u->ses_id)->whereNotNull('sent_at')->exists();
-        $providerInfo = $referred && $c->provider_id ? DB::table('providers')->find($c->provider_id) : null;
-        return view('cases.sheet', ['c' => $c, 'canMail' => $canMail, 'canEdit' => Perms::caseEdit($u, $c), 'sent' => CaseSearch::openPhase($u, $c) === 'sent', 'providerInfo' => $providerInfo]);
+        return redirect("/cases/$id");
     }
 
     public function edit(Request $r, int $id)

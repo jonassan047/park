@@ -217,10 +217,10 @@ class V0451PartnerDirectTest extends TestCase
         $this->as(self::BX)->get("/provider-mails/$id3")->assertOk()->assertSee('受注企業が作った下書きです');
     }
 
-    // L5：案件票の［詳細］にも、B には先方の企業名が出る（元のメールは出ない）
+    // L5：案件の画面の案件票に、B には先方の企業名が出る（元のメールは出ない）
     public function test_l5_sheet_shows_provider_to_partner(): void
     {
-        $html = $this->as(self::BX)->get("/cases/{$this->cid}/sheet")->assertOk()->getContent();
+        $html = $this->as(self::BX)->get("/cases/{$this->cid}")->assertOk()->getContent();
         $this->assertStringContainsString(self::PROV_NAME, $html);
         $this->assertStringNotContainsString('PROVRAW-MARKER-17', $html);
     }

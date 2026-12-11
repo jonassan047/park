@@ -58,14 +58,23 @@ $partnerSearch = $newLayout && !$canMail;
 @include('cases._card_apps')
 @elseif($sentView)
 {{-- この案件の提案メールは送信済です（v0.38.8）：自社の誰かが送った後。検索の欄は出さず、案件の内容とそのあとの仕事の記録 --}}
-{{-- 1段目：左＝案件票（要約と［詳細］）、右＝案件提案先（プロパー・グループ）。その下に、そのあとの仕事の記録 --}}
+{{-- 1段目：左＝案件票（全項目。v0.47.1 で［詳細］の画面をやめて、中身をここに出した）、右＝案件提案先（プロパー・グループ）。その下に、そのあとの仕事の記録。
+     受注 SES の担当者には、元の案件メールと「募集の状態」の変更も出す。送った案件は内容を直せないので、［編集］は出さない --}}
 <div class="cols"><div>
 <x-card title="案件票">
-<x-slot:actions>
-<a class="btn small" href="{{ url('/cases/'.$c->id.'/sheet') }}">詳細</a>
-</x-slot:actions>
-@include('cases._card_case', ['summary' => true])
+@include('cases._card_case')
 </x-card>
+@if($canMail && trim((string) $c->raw_text) !== '')
+<x-card title="元の案件メール"><pre class="mailbody">{{ $c->raw_text }}</pre></x-card>
+@endif
+@if(\App\Support\Perms::caseEdit($u, $c))
+<x-card title="募集の状態">
+<form method="post" action="{{ url('/cases/'.$c->id.'/status') }}" class="inline">@csrf
+<x-field label="募集の状態" name="status" type="select" :options="PARK_LABELS['caseStatus']" :value="$c->status" />
+<button class="btn small">変える</button></form>
+<p class="muted">提案メールを送った案件は、内容は直せません。募集の状態だけ変えられます。</p>
+</x-card>
+@endif
 </div><div>
 @include('cases._card_sent_mails')
 </div></div>
