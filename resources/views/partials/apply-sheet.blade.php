@@ -21,7 +21,7 @@ $addRow = !$asAdmin && ($c->can_add_eg || $c->can_add_staff);
 $span = $c->egs->count() + ($asAdmin || $c->egs->isEmpty() ? 0 : 1) + ($asAdmin ? 0 : $c->staff->count() + ($addRow ? 1 : 0));
 @endphp
 @if(!$asAdmin && $c->egs->isNotEmpty())
-<tr class="apply-eg-head"><td class="blank" rowspan="{{ $span }}"></td><th>EG-ID</th><th>EG氏名</th><th colspan="2">エンジニア情報</th><th colspan="2">応募内容</th><th colspan="{{ $nums + 1 }}">応募書類作成</th></tr>
+<tr class="apply-eg-head"><td class="blank" rowspan="{{ $span }}">@if(($c->n_applied ?? 0) > 0)<span class="applied-mark">応募</span>@endif</td><th>EG-ID</th><th>EG氏名</th><th colspan="2">エンジニア情報</th><th colspan="2">応募内容</th><th colspan="{{ $nums + 1 }}">応募書類作成</th></tr>
 @endif
 @foreach($c->egs as $g)
 @php $detail = url(\App\Services\ApplyBoard::detailUrl((int) $c->id, $g->engineer_id, $q, $base)); @endphp

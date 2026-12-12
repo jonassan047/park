@@ -191,16 +191,8 @@ class V050WorkExpTest extends TestCase
         $text = "【案件】テスト取り込み\n■必須スキル\n・進捗管理の経験\n・AIX の運用\n■尚可スキル\n・英語での会話\n・進捗の報告\n";
         $r = $this->as(self::SES1)->post('/cases/import', ['raw_text' => $text])->assertOk();
         $html = $r->getContent();
-        $sel = function (string $name) use ($html): string {
-            $id = $this->itemId($name);
-            preg_match('#<select name="exp\['.preg_quote($id, '#').'\]".*?</select>#s', $html, $m);
-            $this->assertNotEmpty($m, "select が無い：$name");
-            preg_match('#<option value="(\w*)" selected#', $m[0], $o);
-            return $o[1] ?? '';
-        };
-        $this->assertSame('required', $sel('進捗・課題管理'));
-        $this->assertSame('preferred', $sel('英語・海外'));
-        $this->assertSame('', $sel('AI 活用'), 'AIX は AI 活用にならない（K2）');
+        // 業務経験・業務領域の選択欄は、2026-12-12 TEZZO の指示で案件票から外した（保存済みの値は触らない）
+        $this->assertStringNotContainsString('name="exp[', $html);
         $r->assertSee('見つかった業務');
         // 技術の欄は、マスタの名前だけ（v0.14.0）。業務の文は欄に入らず、元の行に残る
         $parsed = \App\Services\CaseParser::parse($text);

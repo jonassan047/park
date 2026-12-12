@@ -930,3 +930,5 @@ details.textlink > summary { color: var(--blue-dark); text-decoration: underline
 #sent-mails th, #sent-mails td { padding-left: 4px; padding-right: 4px; font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
 #sent-mails td .btn { white-space: nowrap; margin: 2px 0; }
 #sent-mails th:last-child, #sent-mails td:last-child { width: 1%; }
+.apply-sheet td.blank { text-align: center; vertical-align: top; padding-top: 10px; }
+.apply-sheet .applied-mark { font-weight: 800; color: #555; }
