@@ -8,7 +8,7 @@
 <dt>金額</dt><dd>@if($u->role === 'eg'){{-- エンジニアには、届いた案内メールの単価の文だけ（プロバイダーからの金額は出さない。v0.16.0） --}}{{ \App\Services\CaseMail::priceFor($c, (int) $u->engineer_id) }}@elseif($hideSource){{ \App\Services\CaseMail::priceForSes($u, $c) }}@else{{ man($c->price) }} <span class="muted">{{ $c->price_note }}</span>@endif</dd>
 @if($u->role !== 'eg')@unless($hideSource)<dt>元請け</dt><dd>{{ $c->client_label ?: '—' }}</dd>@endunless<dt>受注 SES</dt><dd>@if($c->ses_name)<x-code :v="$c->ses_code ?? null" /> {{ $c->ses_name }}@else—@endif</dd>@endif
 {{-- v0.45.1 先方（プロバイダー）：紹介の依頼を受けた企業にも、企業名・担当者・メールアドレスを出す（TEZZO 2026-12-09） --}}
-@if(!empty($providerInfo))<dt>先方（プロバイダー）</dt><dd><x-code :v="$providerInfo->code" />　{{ $providerInfo->name }}　{{ trim($providerInfo->sei.' '.($providerInfo->mei ?? '')) }} 様　{{ $providerInfo->email }}</dd>@endif
+@if(!empty($providerInfo))<dt>プロバイダー</dt><dd><x-code :v="$providerInfo->code" />　{{ $providerInfo->name }}　{{ trim($providerInfo->sei.' '.($providerInfo->mei ?? '')) }} 様　{{ $providerInfo->email }}</dd>@endif
 {{-- 受注担当者（案件を登録した受注 SES の担当者）：管理者だけ（2026-12-05 TEZZO） --}}
 @if($u->role === 'admin')<dt>受注担当者</dt><dd>@if($c->reg_name ?? null)<x-code :v="$c->reg_code ?? null" /> {{ $c->reg_name }}@else—@endif</dd>@endif
 {{-- v0.50.0（M026）：必須は ① 必須と書かれたスキル・② 必須と書かれた条件・③ 本文から読み取った必須 に分け、その下に尚可を並べる（管理者・SES・担当者・エンジニアとも同じ分け方）。

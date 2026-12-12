@@ -814,7 +814,7 @@ legend i { font-style: normal; color: var(--bad); margin-left: 8px; font-size: 1
 .flow-steps.upper-steps.compact { box-shadow: none; padding: 10px 10px 8px; }
 .upper-steps.compact .steps-head { margin-bottom: 10px; }
 
-/* 番の札：担当者・本人・先方で色を分ける。地は薄く、字は濃く */
+/* 次の対応の札：担当者・エンジニア・プロバイダーで色を分ける。地は薄く、字は濃く */
 .turn { display: inline-block; padding: 3px 16px; border-radius: 999px; border: 2px solid; font-size: 13px; font-weight: 700; white-space: nowrap; }
 .turn b { font-size: 16px; font-weight: 800; }
 .turn-staff { background: #fdebd8; color: #7a4a12; border-color: #f2cd9c; }
@@ -845,8 +845,10 @@ legend i { font-style: normal; color: var(--bad); margin-left: 8px; font-size: 1
 .cand-mine { white-space: nowrap; }
 .attend-pick input[value="0"]:checked ~ .cand-list .cand-mine { opacity: .3; }
 .ask-form { max-width: 820px; margin: 0 auto; }
+/* 進行中の上位調整：担当者に操作がある行は太字 */
+.my-turn tr.act td { font-weight: 800; }
 
-/* 本人の回答（○×） */
+/* エンジニアの回答（○×） */
 .answer-list { list-style: none; margin: 0 0 10px; padding: 0; }
 .answer-list li { display: flex; gap: 12px; border: 1px solid var(--blue3); border-radius: 12px; padding: 7px 14px; margin-bottom: 6px; }
 .answer-list li b { min-width: 2.6em; }

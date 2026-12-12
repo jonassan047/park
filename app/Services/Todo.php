@@ -29,7 +29,7 @@ class Todo
         $out = [];
         $weekAgo = date('Y-m-d H:i:s', strtotime('-3 days'));
         foreach ((clone $q)->where('a.status', 'submitted')->where('a.updated_at', '<', $weekAgo)->get() as $a) {
-            $out[] = self::item("{$a->eg_name} さん「{$a->title}」：応募メールを送って3日たちました", '先方の返事を確かめる（面談依頼が来たら記録）', "/applications/{$a->id}");
+            $out[] = self::item("{$a->eg_name} さん「{$a->title}」：応募メールを送って3日たちました", 'プロバイダーの返事を確かめる（面談依頼が来たら記録）', "/applications/{$a->id}");
         }
         $now = now_str();
         $ivs = DB::table('interviews as iv')->joinSub((clone $q)->select('a.id', 'c.title', 'e.name as eg_name'), 'x', 'x.id', '=', 'iv.application_id')
@@ -76,7 +76,7 @@ class Todo
         foreach ($mails as $m) {
             if (in_array($m->case_id.'-'.$m->engineer_id, $applied)) continue;
             $who = $m->name;
-            if ($m->reply === 'interested') $out[] = self::item("{$who} さんが「応募したい」：{$m->title}", '履歴書・業務経歴書を添えて、応募メールを先方に送り、「応募する」を押す', "/cases/{$m->case_id}#mails");
+            if ($m->reply === 'interested') $out[] = self::item("{$who} さんが「応募したい」：{$m->title}", '履歴書・業務経歴書を添えて、応募メールをプロバイダーに送り、「応募する」を押す', "/cases/{$m->case_id}#mails");
             if ($m->reply === 'question') $out[] = self::item("{$who} さんから質問：{$m->title}", ($m->reply_note ?: '内容を確かめて').'。答えて、返事を記録する', "/cases/{$m->case_id}#mails");
         }
         // 自社が受注 SES で、まだ誰にも案内していない案件
@@ -88,7 +88,7 @@ class Todo
         // 案内メールへの返信メール（読んでいないもの。v0.12.0）
         foreach (Inbound::unreadForSes($sesId) as $i) {
             if (($i->sender_kind ?? 'eg') === 'provider') {
-                $out[] = self::item(($i->provider_name ?: 'プロバイダー')." から返信：{$i->case_title}", '読んで、先方の結果を登録する', "/inbound/{$i->id}");
+                $out[] = self::item(($i->provider_name ?: 'プロバイダー')." から返信：{$i->case_title}", '読んで、プロバイダーの結果を登録する', "/inbound/{$i->id}");
                 continue;
             }
             if (($i->sender_kind ?? 'eg') === 'extra') {
@@ -103,11 +103,11 @@ class Todo
             ->where('p.status', 'draft')->where(fn ($w) => $w->where('e.ses_id', $sesId)->orWhere(fn ($n) => $n->whereNull('p.engineer_id')->where('p.ses_id', $sesId)))
             ->orderBy('p.id')->select('p.id', 'c.title', 'e.name', 'e.code as eg_code')->get();
         foreach ($drafts as $d) $out[] = self::item("プロバイダーへの返信の下書き：{$d->title}（".($d->eg_code ? id_title($d->eg_code, $d->name) : 'エンジニア').'）', '確かめて、送るか取りやめる', "/provider-mails/{$d->id}");
-        // 上位調整（先方の返事・面談の日程・結果・契約。v0.44.0）
+        // 上位調整（プロバイダーの返事・面談の日程・結果・契約。v0.44.0）
         foreach (UpperFlow::todos($sesId) as $t) $out[] = $t;
         $out = array_merge($out, self::pipeline(self::apps()->where('a.ses_id', $sesId)));
         foreach (DB::table('engineers')->where('ses_id', $sesId)->whereNotNull('registered_at')->whereNull('self_confirmed_at')->get() as $e) {
-            $out[] = self::item("{$e->name} さんの本人の確認がまだ", 'ご本人に声をかける（確認するまで応募できません）', "/engineers/{$e->id}");
+            $out[] = self::item("{$e->name} さんの本人の確認がまだ", 'エンジニアに声をかける（確認するまで応募できません）', "/engineers/{$e->id}");
         }
         return $out;
     }
@@ -130,8 +130,8 @@ class Todo
             ->whereNotIn('a.status', ['rejected', 'withdrawn'])
             ->select('iv.id', 'iv.scheduled_at', 'iv.stage', 'c.title')->get();
         foreach ($ivs as $iv) {
-            // 上位調整の面談：日程の回答待ちと、通達のあとの準備だけを出す（v0.44.0）。担当者の確認の間（pv_offered）は回答が要らないので出さない（v0.47.0）
-            if ($iv->stage === 'eg_asked') $out[] = self::item("面談の日程の回答「{$iv->title}」", '担当者からの相談を見て、ご都合を回答する', "/eg/interviews/{$iv->id}/answer");
+            // 上位調整の面談：日程の回答待ちと、日時が決まったあとの準備だけを出す（v0.44.0）。反映前の、担当者の確認の間（pv_offered）は回答が要らないので出さない（v0.47.0）
+            if ($iv->stage === 'eg_asked') $out[] = self::item("面談の日程の回答「{$iv->title}」", '面談の依頼を見て、ご都合を回答する', "/eg/interviews/{$iv->id}/answer");
             elseif (!$iv->stage || $iv->stage === 'notified') $out[] = self::item("面談「{$iv->title}」".($iv->scheduled_at ? '（'.fmt_dt($iv->scheduled_at).'）' : ''), '面談スクリプトを読んで、答えを練習する', "/interviews/{$iv->id}");
         }
         foreach (Workflow::historyTodo($engineerId) as $k) $out[] = self::item("経歴の更新「{$k->title}」", $k->status === 'ended' ? '終わった案件の経歴を書く' : '経験票に追加する', "/engineers/{$engineerId}/projects/new?contract={$k->id}");

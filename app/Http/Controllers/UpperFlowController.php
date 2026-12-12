@@ -14,7 +14,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 // v0.44.0 上位調整の画面（応募1件）と、契約書の添付。
-// 見る：管理者・担当企業（エンジニアの企業）の担当者（エンジニアは 403）。先方とのやり取りの操作は担当企業の担当者だけ（v0.45.1）。
+// 見る：管理者・担当企業（エンジニアの企業）の担当者（エンジニアは 403）。プロバイダーとのやり取りの操作は担当企業の担当者だけ（v0.45.1）。
 class UpperFlowController extends Controller
 {
     private function row(Request $r, int $id): array
@@ -52,8 +52,8 @@ class UpperFlowController extends Controller
     {
         [$a, $case] = $this->row($r, $id);
         $u = $r->user();
-        $source = UpperFlow::isHandler($u, $a); // 先方とのやり取りを操作できる人（担当企業の担当者）
-        $full = $source || $u->role === 'admin'; // 先方の原文を見られる人
+        $source = UpperFlow::isHandler($u, $a); // プロバイダーとのやり取りを操作できる人（担当企業の担当者）
+        $full = $source || $u->role === 'admin'; // プロバイダーの原文を見られる人
         $eg =DB::table('engineers')->find($a->engineer_id);
         $pending = UpperFlow::pendingRelay([$a->id])->get($a->id, collect());
 
@@ -69,7 +69,7 @@ class UpperFlowController extends Controller
         $noContract = $pending->contains(fn ($x) => $x->kind === 'result_decline' && !empty((json_decode((string) $x->data, true) ?: [])['no_contract']));
         $contract = DB::table('contracts')->where('application_id', $a->id)->first();
         $status = UpperFlow::statusFor($u, $a);
-        // v0.47.0 段階の帯と「いまやること」。契約に至らなかったときの合格の連絡は、伝えるものに数えない
+        // 段階の帯と「いまやること」。契約に至らなかったときの合格の連絡は、伝えるものに数えない
         $progress = UpperFlow::progress($a, $iv, $replies, $noContract ? $pending->where('kind', '!=', 'result_ok') : $pending, false);
 
         $threadUrl = null;
@@ -78,7 +78,7 @@ class UpperFlowController extends Controller
         }
 
         return view('upper.show', [
-            'seesPv' => CaseHandler::canSeeMoney($u, $case), // プロバイダーの単価（面談の結果の単価・先方の単価）を見られるか。振られた企業は見られない
+            'seesPv' => CaseHandler::canSeeMoney($u, $case), // プロバイダーの単価（面談の結果の単価）を見られるか。振られた企業は見られない
             'a' => $a, 'case' => $case, 'eg' => $eg, 'source' => $source, 'full' => $full,
             'progress' => $progress,
             'askedSlots' => $cur ? UpperFlow::askedSlots($cur) : collect(),
@@ -130,7 +130,7 @@ class UpperFlowController extends Controller
         return $this->back($id, UpperFlow::noContract($r->user(), $this->source($r, $id), $r->all()));
     }
 
-    // v0.47.0 同席を決めて、本人に相談する（担当企業の担当者だけ）
+    // v0.55.0 エンジニアに日程を聞き直す／（反映前の行は）はじめて聞く（担当企業の担当者だけ）
     public function ask(Request $r, int $id)
     {
         [$iv, $a] = $this->iv($r, $id);

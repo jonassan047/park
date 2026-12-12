@@ -16,7 +16,7 @@ class ProviderReply
     const MAX_QUOTE = 2000;                    // 下書きに入れる、エンジニアの返信の字数
     const MAX_SUBJECT = 200;
     const MAX_BODY = 20000;
-    const NO_COMMENT = '（本人のコメントはありません）';
+    const NO_COMMENT = '（エンジニアのコメントはありません）';
     const STATUSES = ['draft' => '下書き', 'sent' => '送信済み', 'discarded' => '取りやめ'];
     // 意向 => [意向の文, 締めの文]
     const INTENTS = [
@@ -59,8 +59,8 @@ class ProviderReply
             ."いつもお世話になっております。{$sesName}です。\n"
             ."ご紹介いただいた案件「{$case->title}」について、エンジニアの意向を確認しましたので、ご連絡いたします。\n\n"
             ."■エンジニア：{$initials}\n"
-            ."■本人の意向：{$intent}\n"
-            ."■本人からのコメント：\n{$quoted}\n\n"
+            ."■エンジニアの意向：{$intent}\n"
+            ."■エンジニアからのコメント：\n{$quoted}\n\n"
             .($req !== '' ? $req."\n\n" : '')
             .$closing;
         return ['subject' => '【ご返事】'.$case->title, 'body' => $body];
@@ -341,11 +341,11 @@ class ProviderReply
             // お知らせ（メールなし）
             $tail = '：'.$case->title.Ids::tag($case->code ?? null);
             if ($e) {
-                N::toEg((int) $e->id, '先方へご返事を伝えました'.$tail, "案件「{$case->title}」について、担当者が先方へあなたのご返事を伝えました。", "/cases/{$case->id}", false, self::KIND);
+                N::toEg((int) $e->id, 'プロバイダーへご返事を伝えました'.$tail, "案件「{$case->title}」について、担当者がプロバイダーへあなたのご返事を伝えました。", "/cases/{$case->id}", false, self::KIND);
                 if ((int) $e->ses_id !== (int) $u->ses_id) {
                     // パートナーの案内の行なら、お知らせの行き先は「自社から案内したエンジニア」の表
                     $anchor = (isset($cm) && $cm && ($cm->mode ?? null) === CaseSearch::MODE_PARTNER) ? '#partner-mails' : '';
-                    N::toSes((int) $e->ses_id, 'グループの案件で、貴社のエンジニアのご返事を先方へ伝えました'.$tail, "{$e->name} さんのご返事を、{$sesName}が先方へ伝えました。", "/cases/{$case->id}{$anchor}", false, self::KIND);
+                    N::toSes((int) $e->ses_id, 'グループの案件で、貴社のエンジニアのご返事をプロバイダーへ伝えました'.$tail, "{$e->name} さんのご返事を、{$sesName}がプロバイダーへ伝えました。", "/cases/{$case->id}{$anchor}", false, self::KIND);
                 }
             }
             N::audit($u->id, 'provider-mail-send', "#$id 案件 ".($case->code ?? $case->id).' → '.($pv->code ?? "プロバイダー#{$pv->id}").'（'.(CaseMail::REPLIES[$pm->reply] ?? $pm->reply).'）');

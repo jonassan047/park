@@ -1,4 +1,4 @@
-{{-- エンジニアの「上位調整」の表（本人の応募だけ）。$list は UpperBoard::forEngineer の行。
+{{-- エンジニアの「上位調整」の表（自分の応募だけ）。$list は UpperBoard::forEngineer の行。
      担当者向けのリンク（プロバイダーへの返信・受信メール・エンジニアの詳細）と金額は書かない --}}
 <div class="tablewrap"><table class="case-board upper-board eg-upper">
 <colgroup>@foreach([140, 100, 90, 440, 130, 100, 100] as $w)<col style="width:{{ round($w * 100 / 1100, 3) }}%">@endforeach</colgroup>
@@ -8,8 +8,8 @@
 <tr class="upper-case" data-app="{{ $a->id }}">
 <td><a class="apply-link" href="{{ url('/applications/'.$a->id) }}"><x-code :v="$a->code" /></a></td>
 <td colspan="3"><a href="{{ url('/cases/'.$a->case_id) }}"><x-code :v="$a->case_code" />　{{ $a->title }}</a></td>
-<td>{{ badge('appStatus', $a->status) }}@if($a->stage) {{ badge('ivStage', $a->stage) }}@endif
-@if($a->turn)<span class="upper-state">いまの番：{{ $a->turn }}</span>@endif
+<td>{{ badge('appStatus', $a->status) }}@if($a->stage === 'pv_offered') <span class="badge warn">担当者が確認中</span>@elseif($a->stage) {{ badge('ivStage', $a->stage) }}@endif
+@if($a->turn)<span class="upper-state">次の対応：{{ $a->turn }}</span>@endif
 @if($a->answer_id)<br><a class="btn small {{ $a->stage === 'eg_asked' ? '' : 'ghost' }}" href="{{ url('/eg/interviews/'.$a->answer_id.'/answer') }}">{{ ['pv_offered' => '依頼の内容を見る', 'eg_asked' => '日程を回答する', 'eg_answered' => '回答を直す'][$a->stage] ?? '開く' }}</a>@endif</td>
 <td class="date">{{ fmt_date($a->applied_at) }}</td>
 <td class="date">{{ $a->start_date ? fmt_date($a->start_date) : 'ー' }}</td>

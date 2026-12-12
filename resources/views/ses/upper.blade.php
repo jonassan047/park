@@ -1,16 +1,17 @@
 @extends('layouts.app', ['title' => '上位調整一覧', 'wide' => true])
 @section('content')
-{{-- v0.47.0 1画面にまとめた：①あなたの番（次の操作がある応募）→ ②応募に結び付かない届いたメール → ③すべての応募 --}}
-<x-card title="あなたの番（{{ count($turns) }}件）" class="turn-card">
-@if(!$turns)
-<p class="muted">いま、あなたの番の応募はありません。</p>
+{{-- v0.55.0 1画面にまとめた：①進行中の上位調整（結果が出て終わるか、契約を登録するまで出し続ける）→ ②応募に結び付かない届いたメール → ③すべての応募 --}}
+<x-card title="進行中の上位調整（{{ count($active) }}件）" class="turn-card">
+@if(!$active)
+<p class="muted">進行中の上位調整はありません。</p>
 @else
 <div class="tablewrap"><table class="my-turn">
-<thead><tr><th>応募</th><th>エンジニア</th><th>案件</th><th>やること</th><th></th></tr></thead>
+<thead><tr><th>応募</th><th>エンジニア</th><th>案件</th><th>段階</th><th>次の対応</th><th></th></tr></thead>
 <tbody>
-@foreach($turns as $t)
-<tr><td><x-code :v="$t['app']" /></td><td><x-code :v="$t['eg_code']" />　{{ $t['eg_name'] }}</td><td><x-code :v="$t['case_code']" />　{{ $t['title'] }}</td>
-<td class="do">{{ $t['do'] }}</td><td class="go"><a class="btn" href="{{ url($t['url']) }}">{{ $t['btn'] }}</a></td></tr>
+@foreach($active as $t)
+<tr @class(['act' => $t['act']])><td><x-code :v="$t['app']" /></td><td><x-code :v="$t['eg_code']" />　{{ $t['eg_name'] }}</td><td><x-code :v="$t['case_code']" />　{{ $t['title'] }}</td>
+<td>{{ ['①', '②', '③', '④', '⑤', '⑥'][$t['step'] - 1] }} {{ $t['step_name'] }}</td>
+<td class="do">{{ $t['who'] }}：{{ $t['do'] }}</td><td class="go"><a class="btn{{ $t['act'] ? '' : ' ghost' }}" href="{{ url($t['url']) }}">{{ $t['act'] ? $t['btn'] : '開く' }}</a></td></tr>
 @endforeach
 </tbody></table></div>
 @endif
@@ -32,9 +33,9 @@
 <ul>
 <li>プロバイダーが承認した（書類通過の）貴社のエンジニアの応募が出ます。面談の調整と、その履歴を残す画面です。</li>
 <li>右の記録は新しい順です。日付が「ー」のものは、日程がまだ決まっていない依頼です。</li>
-<li>上の「あなたの番」は、次にやることがある応募です。ボタンを押すと、その応募の画面で「いまやること」が出ます。</li>
-<li>面談の依頼が来たら、担当者が同席するかを決めて本人に相談し、回答が届いたら先方へ日程を送ります。</li>
-<li>エンジニアの下の「上位調整を開く」から、先方の返事・面談の日程調整・結果・契約の登録を進めます。赤い字は、次にやることです。</li>
+<li>上の「進行中の上位調整」は、結果が出て終わるか、契約を登録するまで出し続けます。太字の行は、貴社の担当者に操作がある応募です。ボタンを押すと、その応募の画面で「いまやること」が出ます。</li>
+<li>面談の依頼が来たら、エンジニアにお知らせが届きます。エンジニアの回答が届いたら、担当者が同席を決めて（プロバイダーが「どちらでも良い」としたときだけ）、プロバイダーへ日程を送ります。日時が決まると、エンジニアと担当者に自動でお知らせが届きます。</li>
+<li>エンジニアの下の「上位調整を開く」から、プロバイダーの返事・面談の日程調整・結果・契約の登録を進めます。赤い字は、次にやることです。</li>
 <li>貴社のエンジニアの応募だけが出ます（ほかの企業に振った案件の応募は出ません）。</li>
 </ul></details>
 @endsection

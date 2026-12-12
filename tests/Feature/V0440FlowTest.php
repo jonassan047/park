@@ -94,7 +94,7 @@ class V0440FlowTest extends TestCase
     {
         return $over + ['slots' => [['kind' => 'exact', 'date' => $this->day(5), 'from' => '10:00', 'to' => '11:00'],
             ['kind' => 'exact', 'date' => $this->day(6), 'from' => '14:00'], ['kind' => 'rough', 'date' => $this->day(7), 'part' => 'pm']],
-            'style' => 'online', 'online_info' => 'https://meet.example.test/x', 'agenda' => 'V0440TOPIC'];
+            'style' => 'online', 'online_info' => 'https://meet.example.test/x', 'agenda' => 'V0440TOPIC', 'attend' => 'either'];
     }
 
     private function noteCount(string $email, string $like): int
@@ -151,18 +151,14 @@ class V0440FlowTest extends TestCase
         $app = $this->app1();
         $this->assertSame('interview', $app->status);
         $iv = $this->ivOf(1);
-        $this->assertSame('pv_offered', $iv->stage);
+        $this->assertSame('eg_asked', $iv->stage); // v0.55.0 依頼のあと、すぐエンジニアに聞く
         $this->assertSame(3, DB::table('interview_slots')->where('interview_id', $iv->id)->count());
         $this->assertSame(1, $this->mailCount('pv-ack'));
         $this->assertSame(1, $this->noteCount(self::SES1, '面談の依頼が来ました'));
         $this->assertSame(1, $this->noteCount($this->eg($eid), '面談の依頼が来ました'));
         $this->screens($eid, '候補');
 
-        // v0.47.0 担当者が同席を決めて、本人に相談する（回答はそのあと）
-        $this->ok($this->as(self::SES1)->post("/interviews/{$iv->id}/upper/ask", ['attend' => '0']));
-        $this->assertSame('eg_asked', $this->ivOf(1)->stage);
-
-        // EG の回答
+        // EG の回答（担当者の確認は待たない）
         $slots = DB::table('interview_slots')->where('interview_id', $iv->id)->orderBy('seq')->pluck('id')->all();
         $this->as($this->eg($eid))->get("/eg/interviews/{$iv->id}/answer")->assertOk()->assertSee('V0440TOPIC');
         $this->ok($this->as($this->eg($eid))->post("/eg/interviews/{$iv->id}/answer", ['ok' => [$slots[0], $slots[2]], 'note' => [$slots[2] => '14時以降']]));
@@ -170,28 +166,24 @@ class V0440FlowTest extends TestCase
         $this->assertSame(1, $this->noteCount(self::SES1, 'エンジニアが面談の日程を回答しました'));
         $this->screens($eid, 'EG回答');
 
-        // 担当者が先方へ返す
-        $this->ok($this->as(self::SES1)->post("/interviews/{$iv->id}/upper/send-pv", ['comment' => 'よろしくお願いします']));
+        // 担当者がプロバイダーへ返す（どちらでも良いなので、同席を自分で決める）
+        $this->bad($this->as(self::SES1)->post("/interviews/{$iv->id}/upper/send-pv", ['comment' => 'よろしくお願いします']));
+        $this->ok($this->as(self::SES1)->post("/interviews/{$iv->id}/upper/send-pv", ['comment' => 'よろしくお願いします', 'attend' => '0']));
         $this->assertSame('sent_pv', $this->ivOf(1)->stage);
         $this->assertSame(1, $this->mailCount('pv-schedule'));
-        $this->screens($eid, '先方へ返す');
+        $this->screens($eid, 'プロバイダーへ返す');
 
-        // PV が確定
+        // PV が確定：すぐ決定になり、エンジニアと担当者に自動で知らせる（通達の手順は無い）
         $tc = $this->token('confirm');
         $this->pvPost($tc, 'confirm', ['slot_id' => $slots[0], 'date' => $this->day(5), 'from' => '10:00', 'style' => 'online', 'online_info' => 'https://meet.example.test/x']);
-        $this->assertSame('confirmed', $this->ivOf(1)->stage);
+        $this->assertSame('notified', $this->ivOf(1)->stage);
         $this->assertSame(1, $this->mailCount('pv-confirmed'));
-        $this->assertSame(1, $this->noteCount(self::SES1, '先方が面談の日時を確定しました'));
-        $this->assertSame(0, $this->noteCount($this->eg($eid), '面談が決まりました'));
+        $this->assertSame(1, $this->noteCount(self::SES1, 'プロバイダーが面談の日時を確定しました'));
+        $this->assertSame(1, $this->noteCount($this->eg($eid), '面談が決まりました'));
         $this->screens($eid, '確定');
-
-        // 通達（二重に押しても1回）
-        $this->ok($this->as(self::SES1)->post("/interviews/{$iv->id}/upper/notify", ['text' => '通達の文']));
         $this->as(self::SES1)->post("/interviews/{$iv->id}/upper/notify", ['text' => '通達の文']);
         $this->assertSame('bad', session('flash.type'));
-        $this->assertSame('notified', $this->ivOf(1)->stage);
         $this->assertSame(1, $this->noteCount($this->eg($eid), '面談が決まりました'));
-        $this->screens($eid, '通達');
 
         // 面談の日の前は結果を入れられない → 日付を進めて「次回」
         $tr = $this->token('result');
@@ -217,34 +209,32 @@ class V0440FlowTest extends TestCase
         $this->pvPost($m[1], 'interview', $this->request(['agenda' => '二回目の議題']));
         $iv2 = $this->ivOf(2);
         $this->assertNotNull($iv2);
-        $this->assertSame('pv_offered', $iv2->stage);
+        $this->assertSame('eg_asked', $iv2->stage);
         $this->assertSame(2, $this->noteCount($this->eg($eid), '面談の依頼が来ました'));
         $this->screens($eid, '2回目の依頼');
 
         // 電話で確定
         $this->ok($this->as(self::SES1)->post("/applications/{$app->id}/upper/record", ['kind' => 'confirm', 'counterpart' => '先方の佐藤様', 'memo' => '電話メモ',
             'date' => $this->day(5), 'from' => '15:00', 'style' => 'onsite', 'place' => '架空ビル3階', 'send_mail' => 1]));
-        $this->assertSame('confirmed', $this->ivOf(2)->stage);
+        $this->assertSame('notified', $this->ivOf(2)->stage);
         $this->assertSame('phone', $this->ivOf(2)->confirmed_via);
         $this->assertSame(2, $this->mailCount('pv-confirmed'));
         $this->as(self::SES1)->get("/applications/{$app->id}/upper")->assertOk()->assertSee('先方の佐藤様');
-        $this->screens($eid, '電話で確定');
-        $this->ok($this->as(self::SES1)->post("/interviews/{$iv2->id}/upper/notify", []));
         $this->assertSame(2, $this->noteCount($this->eg($eid), '面談が決まりました'));
-        $this->screens($eid, '2回目の通達');
+        $this->screens($eid, '電話で確定');
 
         // 結果 OK
         $this->travelTo(now()->addDays(5)->setTime(18, 0));
         $tr2 = $this->token('result');
         $this->pvPost($tr2, 'result', ['result' => 'ok', 'start_date' => $this->day(20), 'months' => 3, 'price' => 61, 'settle_low' => 140, 'settle_high' => 180]);
         $this->assertSame('won', $this->app1()->status);
-        $this->assertSame(1, $this->noteCount(self::SES1, '先方から合格の連絡がありました'));
-        $this->assertSame(1, $this->noteCount(self::ADMIN, '先方から合格の連絡がありました'));
-        $this->assertSame(0, $this->noteCount($this->eg($eid), '先方から合格の連絡がありました'));
+        $this->assertSame(1, $this->noteCount(self::SES1, 'プロバイダーから合格の連絡がありました'));
+        $this->assertSame(1, $this->noteCount(self::ADMIN, 'プロバイダーから合格の連絡がありました'));
+        $this->assertSame(0, $this->noteCount($this->eg($eid), 'プロバイダーから合格の連絡がありました'));
         $this->screens($eid, '結果 OK');
         $ok = DB::table('pv_replies')->where('application_id', $app->id)->where('kind', 'result_ok')->first();
         $this->ok($this->as(self::SES1)->post("/applications/{$app->id}/upper/relay", ['reply_id' => $ok->id, 'text' => '合格です']));
-        $this->assertSame(1, $this->noteCount($this->eg($eid), '先方から合格の連絡がありました'));
+        $this->assertSame(1, $this->noteCount($this->eg($eid), 'プロバイダーから合格の連絡がありました'));
 
         // 契約＋契約書2つ（二重に押しても1件）
         $data = fn () => ['price' => 60, 'start_date' => $this->day(15), 'end_date' => $this->day(105), 'terms' => '架空の契約内容', 'label' => '初回',
@@ -368,7 +358,7 @@ class V0440FlowTest extends TestCase
         $this->pv()->post("/p/$t/decline", ['reason' => array_key_first(PARK_LABELS['pvDeclineReason'])])->assertOk()->assertSee('ご回答をいただいています');
         $this->assertSame(1, DB::table('pv_replies')->count());
         $this->assertSame(1, $this->mailCount('pv-ack'));
-        $this->assertSame(1, $this->noteCount(self::SES1, '先方から確認事項が届きました'));
+        $this->assertSame(1, $this->noteCount(self::SES1, 'プロバイダーから確認事項が届きました'));
         $this->assertSame($egBefore, $this->egNotes($eid), '確認事項は EG に知らせない');
         $app = $this->app1();
         $this->screens($eid, '問合せ');
@@ -416,20 +406,19 @@ class V0440FlowTest extends TestCase
         $this->report();
     }
 
-    // 日程の調整中に見合わせになっても、伝えるまで本人の画面は変わらない
+    // 日程の調整中に見合わせになっても、伝えるまでエンジニアの画面は変わらない
     public function test_decline_during_scheduling_is_hidden_until_relayed(): void
     {
         $eid = $this->propose('a1');
         $this->pvPost($this->token('interview'), 'interview', $this->request());
         $iv = $this->ivOf(1);
         $slot = DB::table('interview_slots')->where('interview_id', $iv->id)->value('id');
-        $this->ok($this->as(self::SES1)->post("/interviews/{$iv->id}/upper/ask", ['attend' => '0']));
         // EG の回答：何も選ばない → エラー
         $this->as($this->eg($eid))->post("/eg/interviews/{$iv->id}/answer", [])->assertRedirect();
         $this->assertSame('bad', session('flash.type'));
         $this->ok($this->as($this->eg($eid))->post("/eg/interviews/{$iv->id}/answer", ['ok' => [$slot]]));
-        $this->ok($this->as(self::SES1)->post("/interviews/{$iv->id}/upper/send-pv", []));
-        $this->as(self::SES1)->post("/interviews/{$iv->id}/upper/send-pv", []);
+        $this->ok($this->as(self::SES1)->post("/interviews/{$iv->id}/upper/send-pv", ['attend' => '0']));
+        $this->as(self::SES1)->post("/interviews/{$iv->id}/upper/send-pv", ['attend' => '0']);
         $this->assertSame('bad', session('flash.type'));
         $this->assertSame(1, $this->mailCount('pv-schedule'));
 
@@ -555,7 +544,6 @@ class V0440FlowTest extends TestCase
         $this->ok($this->as(self::SES1)->post("/applications/{$app->id}/upper/record", ['kind' => 'confirm', 'counterpart' => 'PHONECOUNTERPART', 'memo' => 'PHONEMEMO',
             'date' => $this->day(5), 'from' => '10:00', 'style' => 'online']));
         $leak('確定・通達前');
-        $this->ok($this->as(self::SES1)->post("/interviews/{$iv->id}/upper/notify", ['text' => '鬼瓦様との面談です']));
         $this->check($this->noteCount(self::BX, '面談が決まりました') === 1, '所属担当者に面談の決定が届かない');
         $leak('通達');
         $old('通達');
@@ -579,7 +567,7 @@ class V0440FlowTest extends TestCase
         // 伝える前に契約を登録した場合も含め、伝達 → 契約
         $ok = DB::table('pv_replies')->where('application_id', $app->id)->where('kind', 'result_ok')->first();
         $this->ok($this->as(self::SES1)->post("/applications/{$app->id}/upper/relay", ['reply_id' => $ok->id, 'text' => '合格です']));
-        $this->check($this->noteCount(self::BX, '先方から合格の連絡がありました') === 1, '伝達が所属担当者に届かない');
+        $this->check($this->noteCount(self::BX, 'プロバイダーから合格の連絡がありました') === 1, '伝達が所属担当者に届かない');
         $leak('伝達');
         $this->ok($this->as(self::SES1)->post("/applications/{$app->id}/upper/contract", ['price' => 50, 'start_date' => $this->day(15), 'end_date' => $this->day(105),
             'terms' => 'ZZPVCORPとの条件', 'pv_price' => 88.8, 'label' => '初回', 'files' => [UploadedFile::fake()->create('a.pdf', 10, 'application/pdf')]]));

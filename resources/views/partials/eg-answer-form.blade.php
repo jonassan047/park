@@ -1,4 +1,4 @@
-{{-- v0.44.0 面談の日程の回答（本人の画面と、担当者の代理で同じ入力）。$action：送り先／$slots：聞かれた候補（UpperFlow::askedSlots）／$textFn：文の出し方／$comment：前のひとこと --}}
+{{-- v0.44.0 面談の日程の回答（エンジニアの画面と、担当者の代理で同じ入力）。$action：送り先／$slots：聞かれた候補（UpperFlow::askedSlots）／$textFn：文の出し方／$comment：前のひとこと --}}
 <form method="post" action="{{ url($action) }}" class="narrow form-wide">@csrf
     @foreach ($slots as $s)
         <fieldset class="answer-slot">

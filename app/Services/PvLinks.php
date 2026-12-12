@@ -93,10 +93,10 @@ class PvLinks
         return null;
     }
 
-    // 画面に出す文からは、先方用のリンクを伏せる（担当者や管理者が、先方の代わりに押せないように）
+    // 画面に出す文からは、プロバイダー用のリンクを伏せる（担当者や管理者が、プロバイダーの代わりに押せないように）
     public static function hide(string $text): string
     {
-        return preg_replace('#https?://\S+/p/[0-9a-f]{48}/[a-z]+#', '（先方用のリンク）', $text) ?? $text;
+        return preg_replace('#https?://\S+/p/[0-9a-f]{48}/[a-z]+#', '（プロバイダー用のリンク）', $text) ?? $text;
     }
 
     public static function url(string $token, string $action): string
@@ -110,7 +110,7 @@ class PvLinks
         $head = "▼ご返事はこちらから\n";
         $tail = "\n（リンクの期限：".substr($expires, 0, 10).' まで。ご回答は1回だけです）';
         $lines = match ($kind) {
-            'reply' => '面談を予定したい：'.self::url($token, 'interview')."\n確認事項がある：".self::url($token, 'question')."\n今回は見合わせる：".self::url($token, 'decline'),
+            'reply' => '面談を予定したい：'.self::url($token, 'interview')."\n（候補日と、担当者の同席の要否をお選びいただきます）\n確認事項がある：".self::url($token, 'question')."\n今回は見合わせる：".self::url($token, 'decline'),
             'confirm' => '面談の日程を確定する：'.self::url($token, 'confirm'),
             'result' => '面談の結果を入力する（面談の日以降にお使いいただけます）：'.self::url($token, 'result'),
         };

@@ -7,7 +7,7 @@
 <dt>ID</dt><dd><x-code :v="$a->code" /></dd>
 <dt>案件</dt><dd><a href="{{ url('/cases/'.$a->case_id) }}">{{ $a->title }}</a> <x-code :v="$a->case_code" /></dd>
 <dt>エンジニア</dt><dd><a href="{{ url('/engineers/'.$a->engineer_id) }}">{{ $a->eg_name }}</a> <x-code :v="($u->role !== 'ses' || (int) $a->eg_ses_id === (int) $u->ses_id) ? $a->eg_code : null" />@if($u->role === 'admin' && base_role() === 'admin' && (int) $u->engineer_id === (int) $a->engineer_id) <span class="badge warn">管理者ご本人の応募</span>@endif</dd>
-<dt>SES</dt><dd><x-code :v="$a->ses_code ?? null" />　{{ $a->ses_name }}</dd><dt>状態</dt><dd>{{ badge('appStatus', $a->status) }}@if($upperLink)　<a href="{{ url('/applications/'.$a->id.'/upper') }}">上位調整を開く（先方の返事・日程調整）</a>@endif</dd>
+<dt>SES</dt><dd><x-code :v="$a->ses_code ?? null" />　{{ $a->ses_name }}</dd><dt>状態</dt><dd>{{ badge('appStatus', $a->status) }}@if($upperLink)　<a href="{{ url('/applications/'.$a->id.'/upper') }}">上位調整を開く（プロバイダーの返事・日程調整）</a>@endif</dd>
 @php $caseRow = (object) ['id' => $a->case_id, 'price' => $a->case_price, 'source_ses_id' => $a->case_source_ses_id]; $showPrice = \App\Services\CaseHandler::canSeeMoney($u, $caseRow); /* 案件の金額は、受注企業と管理者だけ（振られた企業には、伝えられた単価） */ @endphp
 <dt>提示の金額</dt><dd>{{ $u->role === 'eg' ? \App\Services\CaseMail::priceFor($caseRow, (int) $a->engineer_id) : ($showPrice ? man($a->proposed_price) : \App\Services\CaseMail::priceForSes($u, $caseRow)) }}</dd><dt>応募日</dt><dd>{{ fmt_dt($a->applied_at) }}</dd>
 @if($a->start_ok !== null)<dt>開始に間に合う</dt><dd>{{ $yes($a->start_ok) }}</dd><dt>金額</dt><dd>{{ $yes($a->price_ok) }}</dd><dt>働き方・場所</dt><dd>{{ $yes($a->style_ok) }}</dd>@endif
@@ -64,12 +64,12 @@
   <form id="interview" method="post" action="{{ url('/applications/'.$a->id.'/interview') }}">@csrf<h3>面談依頼が来た（{{ $ivs->count() + 1 }}回目）</h3>
   @include('partials.iv-fields')
   <div class="grid2"><x-field label="日時（決まっていなければ空）" name="scheduled_at" type="datetime-local" /><x-field label="場所・URL" name="place" placeholder="オンライン（URL は追って）" /></div>
-  <x-field label="主旨（先方が確かめたいこと）" name="request_note" type="textarea" rows="3" :placeholder='"Spring Boot での設計の経験
+  <x-field label="主旨（プロバイダーが確かめたいこと）" name="request_note" type="textarea" rows="3" :placeholder='"Spring Boot での設計の経験
 リーダー経験の有無"' />
-  <p class="muted">記録すると、案件と本人のスキルを突き合わせて<b>面談スクリプト</b>（想定質問と答え方）を作り、本人・SES・管理者に知らせます。</p><button class="btn">面談依頼を記録する</button></form>
+  <p class="muted">記録すると、案件とエンジニアのスキルを突き合わせて<b>面談スクリプト</b>（想定質問と答え方）を作り、エンジニア・SES・管理者に知らせます。</p><button class="btn">面談依頼を記録する</button></form>
 @endif
 @if(in_array($a->status, ['interview', 'interviewed']))
-  <form id="contract" method="post" action="{{ url('/applications/'.$a->id.'/contract') }}" onsubmit="return confirm('契約として記録し、本人と SES に知らせます。よろしいですか？')">@csrf<h3>契約する</h3>
+  <form id="contract" method="post" action="{{ url('/applications/'.$a->id.'/contract') }}" onsubmit="return confirm('契約として記録し、エンジニアと SES に知らせます。よろしいですか？')">@csrf<h3>契約する</h3>
   <div class="grid3"><x-field label="契約の金額（万円／月）" name="price" type="number" step="0.5" :value="num_disp($a->proposed_price ?: ($showPrice ? $a->case_price : null))" required />
   <x-field label="開始日" name="start_date" type="date" :value="$a->case_start ?: today_str()" required /><x-field label="契約の終わり（空なら3か月）" name="end_date" type="date" /></div>
   <button class="btn">契約する</button></form>

@@ -6,16 +6,17 @@
 <noscript><button class="btn small">表示</button></noscript>
 </form>
 
-<x-card title="担当者の番（{{ count($turns) }}件）" class="turn-card">
-@if(!$turns)
-<p class="muted">いま、担当者の番の応募はありません。</p>
+<x-card title="進行中の上位調整（{{ $ses === null ? '全社・' : '' }}{{ count($active) }}件）" class="turn-card">
+@if(!$active)
+<p class="muted">進行中の上位調整はありません。</p>
 @else
 <div class="tablewrap"><table class="my-turn">
-<thead><tr><th>応募</th><th>企業</th><th>エンジニア</th><th>案件</th><th>やること</th><th></th></tr></thead>
+<thead><tr><th>応募</th><th>企業</th><th>エンジニア</th><th>案件</th><th>段階</th><th>次の対応</th><th></th></tr></thead>
 <tbody>
-@foreach($turns as $t)
-<tr><td><x-code :v="$t['app']" /></td><td><x-code :v="$t['ses_code']" />　{{ $t['ses_name'] }}</td><td><x-code :v="$t['eg_code']" />　{{ $t['eg_name'] }}</td><td><x-code :v="$t['case_code']" />　{{ $t['title'] }}</td>
-<td class="do">{{ $t['do'] }}</td><td class="go"><a class="btn ghost small" href="{{ url($t['url']) }}">開く</a></td></tr>
+@foreach($active as $t)
+<tr @class(['act' => $t['act']])><td><x-code :v="$t['app']" /></td><td><x-code :v="$t['ses_code']" />　{{ $t['ses_name'] }}</td><td><x-code :v="$t['eg_code']" />　{{ $t['eg_name'] }}</td><td><x-code :v="$t['case_code']" />　{{ $t['title'] }}</td>
+<td>{{ ['①', '②', '③', '④', '⑤', '⑥'][$t['step'] - 1] }} {{ $t['step_name'] }}</td>
+<td class="do">{{ $t['who'] }}：{{ $t['do'] }}</td><td class="go"><a class="btn ghost small" href="{{ url($t['url']) }}">開く</a></td></tr>
 @endforeach
 </tbody></table></div>
 @endif
@@ -34,7 +35,7 @@
 <details class="board-help"><summary>表の見方</summary>
 <ul>
 <li>プロバイダーが承認した応募を、全社分出します。面談の記録・契約は EG-ID から開く応募の画面で行います。</li>
-<li>上の「担当者の番」は、担当者の操作を待っている応募です。管理者は開いて見るだけです。</li>
+<li>上の「進行中の上位調整」は、結果が出て終わるか、契約を登録するまで出し続けます。太字の行は、担当者の操作を待っている応募です。管理者は開いて見るだけです。</li>
 <li>右の記録は新しい順です。日付が「ー」のものは、日程がまだ決まっていない依頼です。</li>
 <li>「SES 企業」を選ぶと、その企業の SES が見ている表と同じ中身になります。</li>
 </ul></details>

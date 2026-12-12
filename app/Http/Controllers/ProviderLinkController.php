@@ -7,8 +7,8 @@ use App\Services\UpperFlow;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
-// v0.44.0 プロバイダー（先方）がログインなしで開くリンク。GET は表示だけ、記録するのは POST だけ。
-// 先方の画面には、このシステムの名前を出さない（ログイン中の人に出す案内だけは別）。案件・エンジニアの ID も出さず、件名・番号・イニシャルだけ。
+// v0.44.0 プロバイダーがログインなしで開くリンク。GET は表示だけ、記録するのは POST だけ。
+// プロバイダーの画面には、このシステムの名前を出さない（ログイン中の人に出す案内だけは別）。案件・エンジニアの ID も出さず、件名・番号・イニシャルだけ。
 class ProviderLinkController extends Controller
 {
     const TITLES = ['interview' => '面談を予定したい', 'reoffer' => '面談の候補を出し直す', 'question' => '確認事項がある', 'decline' => '今回は見合わせる',
@@ -97,7 +97,7 @@ class ProviderLinkController extends Controller
     private function loggedIn(string $token, string $action)
     {
         return $this->page('pv.message', ['sesName' => '', 'staffName' => '', 'caseTitle' => '', 'number' => '', 'initials' => '', 'round' => null,
-            'message' => 'PARK にログインしているため、先方用のリンクからは回答できません。先方の返事を代わりに記録するときは、上位調整の画面を使ってください。',
+            'message' => 'PARK にログインしているため、プロバイダー用のリンクからは回答できません。プロバイダーの返事を代わりに記録するときは、上位調整の画面を使ってください。',
             'logoutNext' => url("/p/{$token}/{$action}")]);
     }
 }

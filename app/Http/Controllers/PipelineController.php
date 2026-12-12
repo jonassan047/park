@@ -98,7 +98,7 @@ class PipelineController extends Controller
         } catch (\RuntimeException $e) {
             return $this->go("/applications/$id", $e->getMessage(), 'bad')->withInput();
         }
-        return $this->go("/interviews/$ivId", '面談依頼を記録し、面談スクリプト（想定質問と答え方）を作りました。中身を確かめて、必要なら直してください。本人にも知らせました。');
+        return $this->go("/interviews/$ivId", '面談依頼を記録し、面談スクリプト（想定質問と答え方）を作りました。中身を確かめて、必要なら直してください。エンジニアにも知らせました。');
     }
 
     // 面談の日程・候補を直す（権限は iv() の Perms::app）

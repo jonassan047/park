@@ -14,13 +14,13 @@ class UpperBoard
     const PER_PAGE = 10;
     const NO_DATE = 'ー';
     const IV_COLUMNS = ['id', 'application_id', 'round', 'title', 'cand1', 'cand2', 'cand3', 'style', 'request_note', 'scheduled_at', 'place', 'result', 'feedback', 'created_at',
-        'stage', 'notified_at', 'online_info', 'pv_note'];
+        'stage', 'notified_at', 'online_info', 'pv_note', 'asked_at', 'eg_answered_at', 'sent_pv_at', 'attend_req', 'staff_attend'];
 
     public static function page($u, int $page, ?int $sid = ApplyBoard::OWN): array
     {
         if ($u->role !== 'admin' || $sid === ApplyBoard::OWN) $sid = (int) $u->ses_id;
         // 今の状態か、これまでの出来事のどれかが書類通過より先の、自社の応募
-        // v0.45.1 自社の応募だけ（案件を振った先の応募は、受注企業に出さない。振られた企業は自社案件と同じに出る）。先方の返事がある応募も出す
+        // v0.45.1 自社の応募だけ（案件を振った先の応募は、受注企業に出さない。振られた企業は自社案件と同じに出る）。プロバイダーの返事がある応募も出す
         $apps = DB::table('applications')->when($sid !== null, fn ($q) => $q->where('ses_id', $sid))
             ->where(fn ($w) => $w->whereIn('status', CaseBoard::UPPER)
                 ->orWhereExists(fn ($q) => $q->select(DB::raw(1))->from('application_events as ev')
@@ -48,7 +48,7 @@ class UpperBoard
         $ivs = DB::table('interviews')->whereIn('application_id', $ids)->get(self::IV_COLUMNS)->groupBy('application_id');
         $contracts = DB::table('contracts')->whereIn('application_id', $ids)
             ->get(['id', 'code', 'application_id', 'start_date', 'end_date', 'status', 'created_at'])->keyBy('application_id');
-        // v0.44.0 先方の名前は消し、担当者が本人に伝える前の結果は出さない
+        // v0.44.0プロバイダーの名前は消し、担当者がエンジニアに伝える前の結果は出さない
         $pending = UpperFlow::pendingRelay($ids);
         $cases = DB::table('cases')->whereIn('id', $apps->pluck('case_id')->unique()->values()->all())->get(['id', 'provider_id'])->keyBy('id');
         foreach ($apps as $a) {
@@ -58,16 +58,16 @@ class UpperBoard
             $a->records = self::records($mine, collect(), collect(), $contracts->get($a->id));
             $latest = $mine->sortByDesc('round')->first();
             $a->stage = $latest->stage ?? null;
-            // v0.47.0 依頼の内容を見る（担当者の確認待ち）・回答する（相談が届いた）・回答を直す
+            // 依頼の内容を見る（反映前の、担当者の確認待ち）・回答する（依頼が届いた）・回答を直す
             $a->answer_id = $latest && in_array($latest->stage, ['pv_offered', 'eg_asked', 'eg_answered'], true) ? (int) $latest->id : null;
-            // 進んでいる面談だけ、段階の帯と「いまの番」を出す（伝える前のことは、上で隠した行から決める）
+            // 進んでいる面談だけ、段階の帯と「次の対応」を出す（伝える前のことは、上で隠した行から決める）
             $running = $latest && in_array($latest->stage, UpperFlow::OPEN_STAGES, true) && !in_array($a->status, ['rejected', 'withdrawn'], true) && !$contracts->has($a->id);
             $a->progress = $running ? UpperFlow::progress($a, $latest, collect(), collect(), true) : null;
             $a->turn = $a->progress['turn'] ?? null;
-            // 「あなたの番」：日程の回答と、決まった面談の準備だけ
+            // 「回答・確認が必要な面談」：日程の回答と、決まった面談の準備だけ
             $a->my_turn = null;
             if ($running && $latest->stage === 'eg_asked') {
-                $a->my_turn = ['do' => '担当者の相談を見て、日程を回答する', 'btn' => '日程を回答する', 'url' => '/eg/interviews/'.$latest->id.'/answer'];
+                $a->my_turn = ['do' => '面談の依頼を見て、日程を回答する', 'btn' => '日程を回答する', 'url' => '/eg/interviews/'.$latest->id.'/answer'];
             } elseif ($running && $latest->stage === 'notified' && $latest->result === 'pending') {
                 $a->my_turn = ['do' => '面談の前に、面談対策の Q&A を見る', 'btn' => 'Q&A を見る', 'url' => '/interviews/'.$latest->id];
             }
@@ -137,7 +137,7 @@ class UpperBoard
                 if (!$e) continue;
                 $k = $c->id.'-'.$app->engineer_id;
                 $contract = $contracts->get($app->id);
-                // v0.45.1 見られるのは自社の応募だけ（担当企業）なので、先方の原文も、氏名も、いつも見える（partner・full の区別は無くなった）
+                // v0.45.1 見られるのは自社の応募だけ（担当企業）なので、プロバイダーの原文も、氏名も、いつも見える（partner・full の区別は無くなった）
                 $partner = false;
                 $full = true;
                 $mine = $ivs->get($app->id, collect());
@@ -150,7 +150,7 @@ class UpperBoard
                     usort($records, fn ($a, $b) => [$b['at'], $b['rank'], $b['id']] <=> [$a['at'], $a['rank'], $a['id']]);
                 }
                 $latest = $mine->sortByDesc('round')->first();
-                // v0.52.0 この人の、①②③への対応と尚可のアピール。先方への提案メールの下書きと同じ中身の要約（氏名・会社名は伏せる）
+                // v0.52.0 この人の、①②③への対応と尚可のアピール。プロバイダーへの提案メールの下書きと同じ中身の要約（氏名・会社名は伏せる）
                 $reqView = CaseReqs::answerRows($c, CaseReqs::fit($c, $idxs[(int) $e->id] ?? [], $exps[(int) $e->id] ?? []), $answers[$c->id.'-'.$app->engineer_id.'-'.$app->ses_id] ?? null);
                 $hasReq = CaseReqs::hasRows($reqView);
                 $egs->push((object) [

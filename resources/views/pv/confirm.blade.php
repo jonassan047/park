@@ -13,7 +13,7 @@
         <section class="card">
             <header><h2>候補を1つ選んでください</h2></header>
             <div class="body">
-                @if ((int) ($iv->staff_attend ?? 0) === 1)<p class="note">{{ \App\Services\UpperFlow::ATTEND_LINE }}</p>@endif
+                @if (\App\Services\UpperFlow::attendLine($iv) !== '')<p class="note">{{ \App\Services\UpperFlow::attendLine($iv) }}</p>@endif
                 @foreach ($slots as $s)
                     <label class="slot-choice">
                         <input type="radio" name="slot_id" value="{{ $s->id }}" required data-slot-pick data-date="{{ substr((string) $s->slot_date, 0, 10) }}" data-from="{{ $s->time_from }}" data-to="{{ $s->time_to }}" @checked((string) old('slot_id') === (string) $s->id)>

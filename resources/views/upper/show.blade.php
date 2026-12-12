@@ -1,4 +1,4 @@
-{{-- v0.47.0 上位調整（応募1件）。上から：段階の帯 → いまやること（1つだけ）→ たまに使う操作（折りたたみ）→ 面談の内容・やり取り・届いたメール・この応募。
+{{-- v0.55.0 上位調整（応募1件）。上から：段階の帯 → いまやること（1つだけ）→ たまに使う操作（折りたたみ）→ 面談の内容・やり取り・届いたメール・この応募。
      操作できるのは担当企業の担当者（$source）だけ。管理者は同じ見出しと内容を見るだけ --}}
 @php
     use App\Services\UpperFlow;
@@ -6,25 +6,25 @@
     $heading = id_title($a->code, id_title($a->case_code, $a->title));
     $kindName = ['interview' => '面談の依頼', 'reoffer' => '候補の出し直し', 'question' => '確認事項', 'decline' => '見合わせ', 'confirm' => '日時の確定', 'phone_confirm' => '電話で日時を確定',
         'result_ok' => '面談の結果：OK', 'result_next' => '面談の結果：次回の面談へ', 'result_hold' => '面談の結果：確認事項あり', 'result_decline' => '面談の結果：見送り',
-        'staff_answer' => '先方へ回答', 'staff_to_pv' => '先方へ日程を送付'];
+        'staff_answer' => 'プロバイダーへ回答', 'staff_to_pv' => 'プロバイダーへ日程を送付'];
     $styles = PARK_LABELS['ivStyle'];
     $closed = in_array($a->status, ['rejected', 'withdrawn'], true);
     $okData = json_decode((string) ($replies->firstWhere('kind', 'result_ok')->data ?? ''), true) ?: [];
     $stage = $iv->stage ?? null;
     $now = $progress['now'];
     $canAct = $source && !$closed;
-    $titles = ['question' => '先方の確認事項に答える', 'relay' => '結果を本人に伝える', 'ask' => '同席を決めて、本人に相談する', 'send' => '先方へ日程を送る',
-        'notify' => '本人に通達する', 'contract' => '契約を登録する', 'relink' => '先方へリンクを送り直す', 'wait_eg' => '本人の回答待ち', 'wait_pv' => '先方の確定待ち',
-        'wait_result' => '面談・先方の結果待ち', 'wait_reply' => '先方の返事待ち', 'closed' => 'この応募は終わっています'];
+    $titles = ['question' => 'プロバイダーの確認事項に答える', 'relay' => '結果をエンジニアに伝える', 'ask' => 'エンジニアに日程を聞く', 'send' => 'プロバイダーへ日程を送る',
+        'notify' => 'エンジニアに日時を知らせる', 'contract' => '契約を登録する', 'relink' => 'プロバイダーへリンクを送り直す', 'wait_eg' => 'エンジニアの回答待ち', 'wait_pv' => 'プロバイダーの確定待ち',
+        'wait_interview' => '面談の日を待っています', 'wait_result' => 'プロバイダーの結果待ち', 'wait_reply' => 'プロバイダーの返事待ち', 'closed' => 'この応募は終わっています'];
     $acting = in_array($now, ['question', 'relay', 'ask', 'send', 'notify', 'contract', 'relink'], true);
     $tone = $acting ? 'is-act' : ($now === 'closed' ? 'is-closed' : 'is-wait');
-    $attendText = !$iv || $iv->staff_attend === null ? '未選択' : ((int) $iv->staff_attend === 1 ? '担当者も同席する' : '同席しない');
+    [$reqText, $attendText] = UpperFlow::attendTexts($iv);
     $askedIds = $askedSlots->pluck('id')->map(fn ($v) => (int) $v)->all();
     $relayList = $pending->reject(fn ($p) => $noContract && $p->kind === 'result_ok')->values();
     $canContract = $canAct && !$contract && $status === 'won' && !$noContract;
-    $relinkWarn = $iv && in_array($stage, ['pv_offered', 'eg_asked', 'eg_answered'], true) ? '先方が面談の候補を出し直すと、今の候補とエンジニアの回答は消えます。' : '';
-    $relinkConfirm = '先方へ新しいリンクをメールで送ります。前のリンクは使えなくなります。'.$relinkWarn.'よろしいですか？';
-    // 本人の回答（候補ごとの ○×・時刻の希望）と別案
+    $relinkWarn = $iv && in_array($stage, ['pv_offered', 'eg_asked', 'eg_answered'], true) ? 'プロバイダーが面談の候補を出し直すと、今の候補とエンジニアの回答は消えます。' : '';
+    $relinkConfirm = 'プロバイダーへ新しいリンクをメールで送ります。前のリンクは使えなくなります。'.$relinkWarn.'よろしいですか？';
+    // エンジニアの回答（候補ごとの ○×・時刻の希望）と別案
     $answers = $slots->filter(fn ($s) => $s->source === 'eg' || ($s->source === 'pv' && in_array((int) $s->id, $askedIds, true)));
     $sendList = $slots->filter(fn ($s) => $s->source !== 'pv' || (int) $s->eg_ok === 1);
 @endphp
@@ -34,20 +34,20 @@
 @include('partials.upper-steps', ['p' => $progress])
 <p class="steps-who">
     <span>エンジニア　<x-code :v="$a->eg_code" />　<a href="{{ url('/engineers/'.$a->engineer_id) }}">{{ $a->eg_name }}</a></span>
-    @if ($pv)<span>先方　<x-code :v="$pv->code" />　{{ $pv->name }}</span>@endif
+    @if ($pv)<span>プロバイダー　<x-code :v="$pv->code" />　{{ $pv->name }}</span>@endif
 </p>
 
 {{-- ========== いまやること（1つだけ） ========== --}}
 <x-card class="now-card {{ $tone }}" title="{{ $titles[$now] }}">
-<x-slot:actions><span class="now-label">{{ $acting ? ($source ? 'いまやること' : '担当者の番です') : ($now === 'closed' ? '終了' : 'お待ちください') }}</span></x-slot:actions>
+<x-slot:actions><span class="now-label">{{ $acting ? ($source ? 'いまやること' : '担当者が対応します') : ($now === 'closed' ? '終了' : 'お待ちください') }}</span></x-slot:actions>
 
 @if ($now === 'question' && $question)
     <p class="quote">{!! nl2br(e($question->body)) !!}</p>
     @if ($canAct)
     <form method="post" action="{{ url('/applications/'.$a->id.'/upper/answer') }}" class="narrow form-wide">@csrf
-    <x-field label="先方への回答" name="body" type="textarea" rows="6" required />
+    <x-field label="プロバイダーへの回答" name="body" type="textarea" rows="6" required />
     <x-field label="本文に氏名などが残っていても、このまま送る" name="force" type="checkbox" />
-    <button class="btn big">先方へ回答を送る</button>
+    <button class="btn big">プロバイダーへ回答を送る</button>
     @if ($threadUrl) <a class="btn ghost" href="{{ $threadUrl }}">エンジニアに確かめる</a>@endif
     </form>
     @endif
@@ -55,69 +55,61 @@
 @elseif ($now === 'relay')
     @php $p = $relayList->first(); @endphp
     @if ($p)
-        <p><b>{{ $kindName[$p->kind] ?? $p->kind }}</b> <small>{{ fmt_dt($p->created_at) }}</small>　先方の返事を、本人はまだ知りません。</p>
+        <p><b>{{ $kindName[$p->kind] ?? $p->kind }}</b> <small>{{ fmt_dt($p->created_at) }}</small>　プロバイダーの返事を、エンジニアはまだ知りません。</p>
         @if ($source)
-        <form method="post" action="{{ url('/applications/'.$a->id.'/upper/relay') }}" class="narrow form-wide" onsubmit="return confirm('本人に伝えます。よろしいですか？')">@csrf
+        <form method="post" action="{{ url('/applications/'.$a->id.'/upper/relay') }}" class="narrow form-wide" onsubmit="return confirm('エンジニアに伝えます。よろしいですか？')">@csrf
         <input type="hidden" name="reply_id" value="{{ $p->id }}">
-        <x-field label="本人に伝える文（先方の名前は出さないでください）" name="text" type="textarea" rows="4" :value="UpperFlow::relayDefault($p, $case)" required />
-        <button class="btn big">本人に伝える</button>
+        <x-field label="エンジニアに伝える文（プロバイダーの名前は出さないでください）" name="text" type="textarea" rows="4" :value="UpperFlow::relayDefault($p, $case)" required />
+        <button class="btn big">エンジニアに伝える</button>
         </form>
         @endif
         @if ($relayList->count() > 1)<p class="muted">ほかに {{ $relayList->count() - 1 }} 件あります（伝えると、次が出ます）。</p>@endif
     @endif
 
 @elseif ($now === 'ask' && $iv)
-    <p>先方から面談の依頼が来ています。まず<b>担当者が同席するか</b>を決めて、本人に都合を聞きます。本人には「担当者が確認しています」と知らせてあります。</p>
+    <p>プロバイダーから面談の依頼が来ています（反映前の依頼です）。エンジニアに都合を聞いてください。エンジニアには「担当者が確認しています」と知らせてあります。</p>
     <dl class="dl">
     <dt>形式</dt><dd>{{ $iv->style ? lbl('ivStyle', $iv->style) : '未定' }}@if ($iv->duration)　（{{ $iv->duration }}）@endif</dd>
     <dt>中心的な議題</dt><dd>{!! nl2br(e($iv->request_note)) ?: '—' !!}</dd>
-    @if ($iv->pv_note)<dt>先方の連絡事項</dt><dd>{!! nl2br(e($iv->pv_note)) !!}</dd>@endif
+    @if ($iv->pv_note)<dt>プロバイダーの連絡事項</dt><dd>{!! nl2br(e($iv->pv_note)) !!}</dd>@endif
     </dl>
+    <ul>@foreach ($slots->where('source', 'pv') as $s)<li>{{ UpperFlow::slotText($s) }}</li>@endforeach</ul>
     @if ($canAct)
         @include('upper._ask')
-    @else
-        <ul>@foreach ($slots->where('source', 'pv') as $s)<li>{{ UpperFlow::slotText($s) }}</li>@endforeach</ul>
     @endif
 
 @elseif ($now === 'send' && $iv)
-    <p>本人の回答が届きました。同席：<b>{{ $attendText }}</b></p>
+    <p>エンジニアの回答が届きました。プロバイダーの希望：<b>{{ $reqText }}</b></p>
     <ul class="answer-list">
     @foreach ($answers as $s)
         @php $good = $s->source === 'eg' || (int) $s->eg_ok === 1; @endphp
         <li class="{{ $good ? 'yes' : 'no' }}"><b>{{ $s->source === 'eg' ? '別案' : ($good ? '○' : '×') }}</b><span>{{ $egText(UpperFlow::slotText($s)) }}@if ($s->eg_note)（{{ $egText($s->eg_note) }}）@endif</span></li>
     @endforeach
     </ul>
-    @if ($iv->eg_answer_note)<p class="quote">本人のひとこと：{!! nl2br(e($egText($iv->eg_answer_note))) !!}</p>@endif
+    @if ($iv->eg_answer_note)<p class="quote">エンジニアのひとこと：{!! nl2br(e($egText($iv->eg_answer_note))) !!}</p>@endif
     @if ($canAct)
-    <p class="muted">本人が「参加できる」とした候補と別案を、先方へ送ります。@if ((int) $iv->staff_attend === 1)「{{ UpperFlow::ATTEND_LINE }}」の一文も入ります。@endif</p>
-    <form method="post" action="{{ url('/interviews/'.$iv->id.'/upper/send-pv') }}" class="narrow form-wide">@csrf
-    <details><summary>担当者から候補を足す（{{ UpperFlow::MAX_EXTRA }}つまで）</summary>
-    @include('partials.slot-rows', ['name' => 'extra', 'count' => UpperFlow::MAX_EXTRA, 'label' => '追加の候補'])
-    </details>
-    <x-field label="先方へのひとこと（任意）" name="comment" type="textarea" rows="3" />
-    <x-field label="本文に氏名などが残っていても、このまま送る" name="force" type="checkbox" />
-    <button class="btn big">先方へ日程を送る</button>
-    </form>
+    <p class="muted">エンジニアが「参加できる」とした候補と別案を、プロバイダーへ送ります。同席するときは、出られる候補に絞って送ります。</p>
+    @include('upper._send', ['big' => true])
     @endif
 
 @elseif ($now === 'notify' && $iv)
-    <p>面談の日時が決まりました。本人はまだ知りません。</p>
+    <p>面談の日時が決まりました（反映前の依頼です）。エンジニアはまだ知りません。</p>
     <dl class="dl">
     <dt>日時</dt><dd><b>{{ fmt_dt($iv->scheduled_at) }}</b></dd>
     <dt>形式</dt><dd>{{ $iv->style ? lbl('ivStyle', $iv->style) : '未定' }}</dd>
     <dt>場所</dt><dd>{{ $iv->place ?: '—' }}</dd>
     <dt>オンラインの方法・URL</dt><dd>{{ $iv->online_info ?: '—' }}</dd>
-    <dt>同席</dt><dd>{{ $attendText }}</dd>
+    <dt>担当者の同席</dt><dd>{{ $attendText }}</dd>
     </dl>
     @if ($canAct)
     <form method="post" action="{{ url('/interviews/'.$iv->id.'/upper/notify') }}" class="narrow form-wide">@csrf
     <x-field label="ひとこと（任意。日時・場所・URL は自動で入ります）" name="text" type="textarea" rows="3" />
-    <button class="btn big">面談の日時を本人に知らせる</button>
+    <button class="btn big">エンジニアに日時を知らせる</button>
     </form>
     @endif
 
 @elseif ($now === 'contract')
-    <p>先方から合格の連絡がありました。契約の内容を登録してください。</p>
+    <p>プロバイダーから合格の連絡がありました。契約の内容を登録してください。</p>
     @if ($canContract)
         @include('upper._contract')
     @elseif ($noContract)
@@ -125,39 +117,50 @@
     @endif
 
 @elseif ($now === 'relink')
-    <p>先方に、いま使えるリンクがありません（期限切れ、またはまだ送っていません）。新しいリンクをメールで送ります。</p>
+    <p>プロバイダーに、いま使えるリンクがありません（期限切れ、またはまだ送っていません）。新しいリンクをメールで送ります。</p>
     @if ($canAct && $linkKind)
         <x-post :action="'/applications/'.$a->id.'/upper/relink'" label="リンクを送り直す" cls="big" :confirm="$relinkConfirm" />
     @endif
 
 @elseif ($now === 'wait_eg' && $iv)
-    <p>本人に相談しました。回答が届くと、お知らせします。</p>
+    <p>エンジニアに面談の依頼を知らせました。回答が届くと、お知らせします。</p>
     <dl class="dl">
-    <dt>相談した日時</dt><dd>{{ fmt_dt($iv->asked_at) }}@if ($askedBy)　<x-code :v="$askedBy->staff_code ?: $askedBy->admin_code" />　{{ $askedBy->name }}@endif</dd>
-    <dt>同席</dt><dd>{{ $attendText }}</dd>
-    <dt>本人へのひとこと</dt><dd>{!! nl2br(e($iv->staff_note)) ?: '—' !!}</dd>
+    <dt>依頼の日時</dt><dd>{{ fmt_dt($iv->asked_at) }}@if ($askedBy)　<x-code :v="$askedBy->staff_code ?: $askedBy->admin_code" />　{{ $askedBy->name }}@endif</dd>
+    <dt>プロバイダーの希望</dt><dd>{{ $reqText }}</dd>
+    <dt>エンジニアへのひとこと</dt><dd>{!! nl2br(e($iv->staff_note)) ?: '—' !!}</dd>
     <dt>聞いた候補</dt><dd>@foreach ($askedSlots as $s)<div>{{ UpperFlow::slotText($s) }}</div>@endforeach</dd>
     </dl>
 
 @elseif ($now === 'wait_pv' && $iv)
-    <p>先方が日時を確定するのを待っています。</p>
+    <p>プロバイダーが日時を確定するのを待っています。</p>
     <dl class="dl">
     <dt>送った日時</dt><dd>{{ fmt_dt($iv->sent_pv_at) }}</dd>
+    <dt>担当者の同席</dt><dd>{{ $attendText }}</dd>
     <dt>送った候補</dt><dd>@forelse ($sendList as $s)<div>{{ $egText(UpperFlow::slotText($s)) }}</div>@empty<div>候補なし（都合が合わないと伝えました）</div>@endforelse</dd>
     </dl>
+
+@elseif ($now === 'wait_interview' && $iv)
+    <dl class="dl">
+    <dt>面談の日時</dt><dd><b>{{ fmt_dt($iv->scheduled_at) }}</b></dd>
+    <dt>形式</dt><dd>{{ $iv->style ? lbl('ivStyle', $iv->style) : '未定' }}</dd>
+    <dt>場所</dt><dd>{{ $iv->place ?: '—' }}</dd>
+    <dt>オンラインの方法・URL</dt><dd>{{ $iv->online_info ?: '—' }}</dd>
+    <dt>担当者の同席</dt><dd>{{ $attendText }}</dd>
+    </dl>
+    <p>エンジニアにも知らせました（{{ fmt_dt($iv->notified_at) }}）。面談のあと、プロバイダーが結果を入力します。電話で聞いたときは、下の［プロバイダーの返事を代わりに記録する］から記録できます。</p>
 
 @elseif ($now === 'wait_result' && $iv)
     <dl class="dl">
     <dt>面談の日時</dt><dd><b>{{ fmt_dt($iv->scheduled_at) }}</b></dd>
     </dl>
     @if ($iv->scheduled_at && substr((string) $iv->scheduled_at, 0, 10) < now()->format('Y-m-d'))
-        <p class="bad-text">先方の結果がまだです。電話で聞いたら、下の［先方の返事を代わりに記録する］から記録してください。</p>
+        <p class="bad-text">プロバイダーの結果がまだです。電話で聞いたら、下の［プロバイダーの返事を代わりに記録する］から記録してください。</p>
     @else
-        <p>面談のあと、先方が結果を入力します。電話で聞いたときは、下の［先方の返事を代わりに記録する］から記録できます。</p>
+        <p>面談のあと、プロバイダーが結果を入力します。電話で聞いたときは、下の［プロバイダーの返事を代わりに記録する］から記録できます。</p>
     @endif
 
 @elseif ($now === 'wait_reply')
-    <p>先方の返事を待っています。</p>
+    <p>プロバイダーの返事を待っています。</p>
     @if ($proposalAt)<dl class="dl"><dt>提案を送った日</dt><dd>{{ fmt_dt($proposalAt) }}</dd></dl>@endif
 
 @else
@@ -171,31 +174,26 @@
 <div class="sub-ops">
     {{-- 確認事項などが先に出ているときも、今の段階の操作はここから進められる --}}
     @if ($iv && $stage === 'pv_offered' && $now !== 'ask')
-    <details class="fold"><summary>同席を決めて、本人に相談する</summary><div class="fold-body">@include('upper._ask')</div></details>
+    <details class="fold"><summary>エンジニアに日程を聞く</summary><div class="fold-body">@include('upper._ask')</div></details>
     @endif
     @if ($iv && $stage === 'eg_answered' && $now !== 'send')
-    <details class="fold"><summary>先方へ日程を送る</summary><div class="fold-body">
-    <form method="post" action="{{ url('/interviews/'.$iv->id.'/upper/send-pv') }}" class="narrow form-wide">@csrf
-    <x-field label="先方へのひとこと（任意）" name="comment" type="textarea" rows="3" />
-    <x-field label="本文に氏名などが残っていても、このまま送る" name="force" type="checkbox" />
-    <button class="btn">先方へ日程を送る</button>
-    </form></div></details>
+    <details class="fold"><summary>プロバイダーへ日程を送る</summary><div class="fold-body">@include('upper._send')</div></details>
     @endif
     @if ($iv && $stage === 'confirmed' && $now !== 'notify')
-    <details class="fold"><summary>面談の日時を本人に知らせる</summary><div class="fold-body">
+    <details class="fold"><summary>エンジニアに日時を知らせる</summary><div class="fold-body">
     <form method="post" action="{{ url('/interviews/'.$iv->id.'/upper/notify') }}" class="narrow form-wide">@csrf
     <x-field label="ひとこと（任意。日時・場所・URL は自動で入ります）" name="text" type="textarea" rows="3" />
-    <button class="btn">面談の日時を本人に知らせる</button>
+    <button class="btn">エンジニアに日時を知らせる</button>
     </form></div></details>
     @endif
     @if ($now !== 'relay' && $relayList->isNotEmpty())
-    <details class="fold"><summary>先方の返事を本人に伝える（{{ $relayList->count() }} 件）</summary><div class="fold-body">
+    <details class="fold"><summary>プロバイダーの返事をエンジニアに伝える（{{ $relayList->count() }} 件）</summary><div class="fold-body">
     @foreach ($relayList as $p)
-    <form method="post" action="{{ url('/applications/'.$a->id.'/upper/relay') }}" class="narrow form-wide" onsubmit="return confirm('本人に伝えます。よろしいですか？')">@csrf
+    <form method="post" action="{{ url('/applications/'.$a->id.'/upper/relay') }}" class="narrow form-wide" onsubmit="return confirm('エンジニアに伝えます。よろしいですか？')">@csrf
     <input type="hidden" name="reply_id" value="{{ $p->id }}">
     <p><b>{{ $kindName[$p->kind] ?? $p->kind }}</b> <small>{{ fmt_dt($p->created_at) }}</small></p>
-    <x-field label="本人に伝える文（先方の名前は出さないでください）" name="text" type="textarea" rows="4" :value="UpperFlow::relayDefault($p, $case)" required />
-    <button class="btn">本人に伝える</button>
+    <x-field label="エンジニアに伝える文（プロバイダーの名前は出さないでください）" name="text" type="textarea" rows="4" :value="UpperFlow::relayDefault($p, $case)" required />
+    <button class="btn">エンジニアに伝える</button>
     </form>
     @endforeach
     </div></details>
@@ -205,8 +203,8 @@
     @endif
 
     @if ($iv && in_array($stage, ['eg_asked', 'eg_answered'], true))
-    <details class="fold"><summary>同席を変えて本人に相談し直す</summary><div class="fold-body">@include('upper._ask', ['label' => 'この内容で相談し直す'])</div></details>
-    <details class="fold"><summary>本人の回答を代わりに記録する（電話など）</summary><div class="fold-body">
+    <details class="fold"><summary>エンジニアに聞き直す</summary><div class="fold-body">@include('upper._ask', ['label' => 'エンジニアに聞き直す'])</div></details>
+    <details class="fold"><summary>エンジニアの回答を代わりに記録する（電話など）</summary><div class="fold-body">
     @include('partials.eg-answer-form', ['action' => '/interviews/'.$iv->id.'/upper/eg-answer', 'slots' => $askedSlots, 'textFn' => $egText, 'comment' => $iv->eg_answer_note])
     </div></details>
     @endif
@@ -220,8 +218,8 @@
     <x-field label="オンラインの URL など" name="online_info" :value="$iv->online_info" maxlength="255" />
     <x-field label="話した相手" name="counterpart" required maxlength="100" />
     <x-field label="メモ（任意）" name="memo" type="textarea" rows="2" />
-    {{-- はじめは印を入れる。入力の直しで戻ったときは、そのときの印のまま。先方のアドレスが無いときは入れない --}}
-    <x-field label="先方へ確認のメール（結果の入力のリンクつき）を送る" name="send_mail" type="checkbox" :value="old('kind') === 'confirm' || !\App\Services\PvMail::provider($case) ? null : 1" />
+    {{-- はじめは印を入れる。入力の直しで戻ったときは、そのときの印のまま。プロバイダーのアドレスが無いときは入れない --}}
+    <x-field label="プロバイダーへ確認のメール（結果の入力のリンクつき）を送る" name="send_mail" type="checkbox" :value="old('kind') === 'confirm' || !\App\Services\PvMail::provider($case) ? null : 1" />
     <x-field label="本文に氏名などが残っていても、このまま送る" name="force" type="checkbox" />
     <button class="btn">日時を記録する</button>
     </form>
@@ -240,18 +238,18 @@
 <dt>場所</dt><dd>{{ $iv->place ?: '—' }}</dd>
 <dt>オンラインの方法・URL</dt><dd>{{ $iv->online_info ?: '—' }}</dd>
 <dt>中心的な議題</dt><dd>{!! nl2br(e($iv->request_note)) ?: '—' !!}</dd>
-@if ($iv->pv_note)<dt>先方の連絡事項</dt><dd>{!! nl2br(e($iv->pv_note)) !!}</dd>@endif
-<dt>担当者の同席</dt><dd>{{ $attendText }}</dd>
-@if ($iv->asked_at)<dt>本人に相談</dt><dd>{{ fmt_dt($iv->asked_at) }}@if ($askedBy)　<x-code :v="$askedBy->staff_code ?: $askedBy->admin_code" />　{{ $askedBy->name }}@endif</dd>@endif
+@if ($iv->pv_note)<dt>プロバイダーの連絡事項</dt><dd>{!! nl2br(e($iv->pv_note)) !!}</dd>@endif
+<dt>担当者の同席</dt><dd>プロバイダーの希望：{{ $reqText }}　／　最終：{{ $attendText }}</dd>
+@if ($iv->asked_at)<dt>エンジニアに依頼・確認</dt><dd>{{ fmt_dt($iv->asked_at) }}@if ($askedBy)　<x-code :v="$askedBy->staff_code ?: $askedBy->admin_code" />　{{ $askedBy->name }}@endif</dd>@endif
 @if ($iv->staff_note)<dt>担当者のひとこと</dt><dd>{!! nl2br(e($iv->staff_note)) !!}</dd>@endif
-@if ($iv->eg_answer_note)<dt>本人のひとこと</dt><dd>{!! nl2br(e($egText($iv->eg_answer_note))) !!}</dd>@endif
+@if ($iv->eg_answer_note)<dt>エンジニアのひとこと</dt><dd>{!! nl2br(e($egText($iv->eg_answer_note))) !!}</dd>@endif
 </dl>
 @if ($slots->isNotEmpty())
-<x-table :head="['候補', '出した人', '担当者の印', '本人の回答']" :count="$slots->count()" empty="候補はありません。">
+<x-table :head="['候補', '出した人', '担当者の印', 'エンジニアの回答']" :count="$slots->count()" empty="候補はありません。">
 @foreach ($slots as $s)
-@php $notAsked = $s->source === 'pv' && (int) $iv->staff_attend === 1 && (int) $s->staff_ok !== 1; @endphp
-<tr><td>{{ $egText(UpperFlow::slotText($s)) }}</td><td>{{ ['pv' => '先方', 'eg' => 'エンジニア（別案）', 'staff' => '担当者'][$s->source] ?? '' }}</td>
-<td>{{ $s->source === 'pv' && (int) $s->staff_ok === 1 ? '出られる' : '—' }}</td>
+@php $notAsked = $s->source === 'pv' && empty($iv->attend_req) && (int) $iv->staff_attend === 1 && (int) $s->staff_ok !== 1; @endphp
+<tr><td>{{ $egText(UpperFlow::slotText($s)) }}</td><td>{{ ['pv' => 'プロバイダー', 'eg' => 'エンジニア（別案）', 'staff' => '担当者'][$s->source] ?? '' }}</td>
+<td>{{ $s->source !== 'staff' && (int) $s->staff_ok === 1 ? '出られる' : '—' }}</td>
 <td>@if ($s->source !== 'pv')—@elseif ($s->eg_ok !== null){{ (int) $s->eg_ok === 1 ? '参加できる' : '不可' }}@if ($s->eg_note)（{{ $egText($s->eg_note) }}）@endif @else{{ $notAsked ? '聞いていません' : '未回答' }}@endif</td></tr>
 @endforeach
 </x-table>
@@ -260,7 +258,7 @@
 </x-card>
 @endif
 
-<x-card title="先方とのやり取り">
+<x-card title="プロバイダーとのやり取り">
 @php $list = $full ? $replies : $replies->filter(fn ($p) => in_array($p->kind, ['interview', 'reoffer'], true) || $p->relayed_at); @endphp
 @if ($list->isEmpty())<p class="muted">まだありません。</p>@endif
 <ol class="timeline">
@@ -271,8 +269,9 @@
     $lines = [];
     if ($shown) {
         if (!empty($d['slots']) && is_array($d['slots'])) $lines[] = '候補：'.implode(' ／ ', array_map(fn ($s) => UpperFlow::slotText($s), $d['slots']));
-        elseif (!empty($d['slots'])) $lines[] = $egText((string) $d['slots']); // 先方へ送った候補（エンジニアの時刻の希望を含む）
+        elseif (!empty($d['slots'])) $lines[] = $egText((string) $d['slots']); // プロバイダーへ送った候補（エンジニアの時刻の希望を含む）
         if (!empty($d['agenda'])) $lines[] = '議題：'.$d['agenda'];
+        if (!empty($d['attend']) && isset(UpperFlow::ATTEND[$d['attend']])) $lines[] = '担当者の同席：'.UpperFlow::ATTEND[$d['attend']];
         if (!empty($d['style'])) $lines[] = '形式：'.lbl('ivStyle', $d['style']);
         if (!empty($d['date'])) $lines[] = '日時：'.trim($d['date'].' '.($d['from'] ?? '').(!empty($d['to']) ? '〜'.$d['to'] : ''));
         if (!empty($d['reason'])) $lines[] = '理由：'.lbl('pvDeclineReason', $d['reason']);
@@ -284,9 +283,9 @@
     }
     if (!$full) $lines = array_map(fn ($t) => UpperFlow::scrubForHome($t, $case), $lines);
 @endphp
-<li><b>{{ $kindName[$p->kind] ?? $p->kind }}</b> <small>{{ fmt_dt($p->created_at) }}@if ($full)・@if ($p->via === 'link')先方がリンクから回答@else @if (in_array($p->kind, ['staff_answer', 'staff_to_pv'], true))担当者が操作@else担当者が電話で記録@endif（<x-code :v="$p->by_code ?: $p->by_admin_code" />　{{ $p->by_name }}）@endif @if ($p->counterpart)・相手：{{ $p->counterpart }}@endif @endif</small>
+<li><b>{{ $kindName[$p->kind] ?? $p->kind }}</b> <small>{{ fmt_dt($p->created_at) }}@if ($full)・@if ($p->via === 'link')プロバイダーがリンクから回答@else @if (in_array($p->kind, ['staff_answer', 'staff_to_pv'], true))担当者が操作@else担当者が電話で記録@endif（<x-code :v="$p->by_code ?: $p->by_admin_code" />　{{ $p->by_name }}）@endif @if ($p->counterpart)・相手：{{ $p->counterpart }}@endif @endif</small>
 @foreach ($lines as $line)<div>{!! nl2br(e($line)) !!}</div>@endforeach
-@if ($p->relayed_at)<div class="muted">本人に伝えた内容（{{ fmt_dt($p->relayed_at) }}）：{!! nl2br(e($p->relay_text)) !!}</div>@endif
+@if ($p->relayed_at)<div class="muted">エンジニアに伝えた内容（{{ fmt_dt($p->relayed_at) }}）：{!! nl2br(e($p->relay_text)) !!}</div>@endif
 </li>
 @endforeach
 </ol>
@@ -308,9 +307,9 @@
 @include('upper._record')
 @endif
 
-{{-- 先方用のリンクの状態（URL は出さない） --}}
+{{-- プロバイダー用のリンクの状態（URL は出さない） --}}
 @if ($full && ($links->isNotEmpty() || $linkKind))
-<details class="fold"><summary>先方用のリンク</summary><div class="fold-body">
+<details class="fold"><summary>プロバイダー用のリンク</summary><div class="fold-body">
 <x-table :head="['種類', '送った日', '期限', '状態']" :count="$links->count()" empty="まだ送っていません。">
 @foreach ($links as $l)
 <tr><td>{{ $kindLabels[$l->kind] ?? $l->kind }}</td><td>{{ fmt_dt($l->created_at) }}</td><td>{{ fmt_date($l->expires_at) }}</td>

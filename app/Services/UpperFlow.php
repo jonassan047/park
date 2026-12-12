@@ -7,38 +7,42 @@ use App\Services\Workflow as W;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
-// v0.44.0 上位調整：プロバイダー（先方）の返事 → 面談の日程調整 → 面談の結果 → 契約。
-// v0.45.1 先方とのやり取りを扱うのは担当企業（エンジニアの企業）の担当者だけ。案件を振った企業（受注企業）は、振った先の応募に触れない。
+// v0.44.0 上位調整：プロバイダーの返事 → 面談の日程調整 → 面談の結果 → 契約。
+// v0.45.1 プロバイダーとのやり取りを扱うのは担当企業（エンジニアの企業）の担当者だけ。案件を振った企業（受注企業）は、振った先の応募に触れない。
+// v0.55.0 手順を変えた：プロバイダーが依頼のときに担当者の同席（必要／不要／どちらでも良い）を選び、エンジニアがすぐ回答する。
+//         確定したら、エンジニアと担当者に自動で知らせる（担当者の［通達する］は旧い行だけ）。
 // お知らせとメールは、記録が確定（commit）したあとで送る（run() に積んだ順）。
 class UpperFlow
 {
     const KIND = 'upper-flow';
-    // v0.47.0 面談の段階：担当者の確認待ち → 本人の回答待ち → 先方へ未送付 → 先方の確定待ち → 決定（未通達）→ 決定
+    // v0.55.0 面談の段階：エンジニアの回答待ち（eg_asked）→ プロバイダーへ未送付（eg_answered）→ プロバイダーの確定待ち（sent_pv）→ 決定（notified）→ 結果（done）
+    // pv_offered・confirmed は、反映前の行だけに残る（担当者の［エンジニアに日程を聞く］［エンジニアに日時を知らせる］）
     const OPEN_STAGES = ['pv_offered', 'eg_asked', 'eg_answered', 'sent_pv', 'confirmed', 'notified'];
-    const ATTEND_LINE = '当日は担当者も同席いたします。';   // 先方への文（固定の文）
-    const FLOW_STEPS = ['面談の依頼', '担当者の確認（同席）', '本人の回答', '先方へ日程を送付', '先方の確定', '本人へ通達', '面談・結果'];
-    const STAGE_STEP = ['pv_offered' => 1, 'eg_asked' => 2, 'eg_answered' => 3, 'sent_pv' => 4, 'confirmed' => 5, 'notified' => 6, 'done' => 6];
-    const MAX_SLOTS = 7;      // 先方の候補
+    const ATTEND = ['must' => '必要', 'no' => '不要', 'either' => 'どちらでも良い'];   // プロバイダーが選ぶ、担当者の同席（interviews.attend_req）
+    const FLOW_STEPS = ['面談依頼（プロバイダー）', '確認・日程調整（エンジニア）', '確認・日程調整（担当者）', '日程確定（プロバイダー）', '確認（エンジニア・担当者）', '結果通知（プロバイダー）'];
+    const STAGE_STEP = ['pv_offered' => 1, 'eg_asked' => 1, 'eg_answered' => 2, 'sent_pv' => 3, 'confirmed' => 4, 'notified' => 4, 'done' => 5];
+    const LAST_STEP = 5;      // 帯の最後（結果通知）の位置（0 始まり）
+    const MAX_SLOTS = 7;      // プロバイダーの候補
     const MAX_EXTRA = 3;      // エンジニアの別案・担当者が足す候補
     const FIRST_ROWS = 3;     // 画面に初めから出す行
     const DURATIONS = ['30分', '45分', '60分', '90分', 'その他'];
     const RESULTS = ['ok' => 'OK（採用）', 'next' => '次回の面談を調整したい', 'hold' => '確認したいことがある', 'decline' => '今回は見送る'];
 
     // 担当者の「やること」
-    const FLAG_QUESTION = '先方の確認事項に未回答';
-    const FLAG_ASK = '面談の依頼あり・本人へ未相談';
-    const FLAG_SEND = 'エンジニアの回答あり・先方へ未送付';
-    const FLAG_NOTIFY = '本人へ未通達';
-    const FLAG_RELAY = '結果を本人へ未伝達';
+    const FLAG_QUESTION = 'プロバイダーの確認事項に未回答';
+    const FLAG_ASK = '面談の依頼あり・エンジニアへ未連絡';
+    const FLAG_SEND = 'エンジニアの回答あり・プロバイダーへ未送付';
+    const FLAG_NOTIFY = 'エンジニアへ未連絡（日時）';
+    const FLAG_RELAY = '結果をエンジニアへ未伝達';
     const FLAG_CONTRACT = '合格・契約の登録待ち';
-    const FLAG_EXPIRED = 'PV 用リンクの期限切れ';
-    const FLAG_NOLINK = '先方用のリンク未送付';
+    const FLAG_EXPIRED = 'プロバイダー用のリンクの期限切れ';
+    const FLAG_NOLINK = 'プロバイダー用のリンク未送付';
 
     // ====================================================================
     // 権限・人
     // ====================================================================
 
-    // v0.45.1 担当企業の担当者（先方とのやり取りを操作できるのは、この人たちだけ。管理者は見るだけ）。
+    // v0.45.1 担当企業の担当者（プロバイダーとのやり取りを操作できるのは、この人たちだけ。管理者は見るだけ）。
     // 担当企業＝応募のエンジニアの企業。案件を振られた企業も、自社案件と同じ（受注企業は、振った先の応募に触れない）
     public static function isHandler($u, object $app): bool
     {
@@ -50,13 +54,13 @@ class UpperFlow
         return $u && ($u->role === 'admin' || self::isHandler($u, $app));
     }
 
-    // 先方の原文を見せない相手（エンジニア本人）。担当企業の担当者には先方の原文を見せる
+    // プロバイダーの原文を見せない相手（エンジニア）。担当企業の担当者にはプロバイダーの原文を見せる
     public static function isOutsider($u, ?object $case = null): bool
     {
         return !$u || $u->role === 'eg';
     }
 
-    // 上位調整で動いている応募か（段階のある面談・先方の返事・先方用のリンクのどれかがある）
+    // 上位調整で動いている応募か（段階のある面談・プロバイダーの返事・プロバイダー用のリンクのどれかがある）
     public static function inFlow(object $app): bool
     {
         return DB::table('interviews')->where('application_id', $app->id)->whereNotNull('stage')->exists()
@@ -64,13 +68,13 @@ class UpperFlow
             || DB::table('pv_links')->where('case_id', $app->case_id)->where('engineer_id', $app->engineer_id)->exists();
     }
 
-    // 上位調整で動いている応募は、担当企業ではない担当者には操作させない（管理者とエンジニア本人は今までどおり）
+    // 上位調整で動いている応募は、担当企業ではない担当者には操作させない（管理者とエンジニアは今までどおり）
     public static function lockedFor($u, object $app): bool
     {
         return $u && $u->role === 'ses' && self::inFlow($app) && !self::isHandler($u, $app);
     }
 
-    // 先方へ送った提案メール（新しい1通）
+    // プロバイダーへ送った提案メール（新しい1通）
     public static function proposal(int $caseId, int $engineerId): ?object
     {
         return DB::table('provider_mails')->where('case_id', $caseId)->where('engineer_id', $engineerId)->where('status', 'sent')->where('reply', 'interested')->orderByDesc('id')->first();
@@ -86,7 +90,7 @@ class UpperFlow
     // 伏せ方
     // ====================================================================
 
-    // 先方が書いた文から、プロバイダーの企業名・担当者の姓名・メールを消す（所属担当者・エンジニアに出すとき）
+    // プロバイダーが書いた文から、プロバイダーの企業名・担当者の姓名・メールを消す（所属担当者・エンジニアに出すとき）
     public static function scrubForHome(?string $text, object $case): string
     {
         $text = (string) $text;
@@ -101,11 +105,11 @@ class UpperFlow
         if (mb_strlen($mei) >= 2) $words[] = $mei;
         $words = array_unique(array_filter(array_map('trim', $words), fn ($w) => mb_strlen($w) >= 2));
         usort($words, fn ($a, $b) => mb_strlen($b) <=> mb_strlen($a));
-        foreach ($words as $w) $text = str_ireplace($w, '（先方）', $text);
+        foreach ($words as $w) $text = str_ireplace($w, '（プロバイダー）', $text);
         return $text;
     }
 
-    // 所属担当者・エンジニアに見せる面談の行（日時・場所・URL は通達のあと）
+    // 所属担当者・エンジニアに見せる面談の行（日時・場所・URL は、確定してエンジニアに知らせたあと）
     public static function maskInterview(object $iv, object $case): object
     {
         if (empty($iv->stage)) return $iv;
@@ -115,25 +119,26 @@ class UpperFlow
             $o->place = null;
             $o->online_info = null;
             $o->scheduled_at = null;
-            if ($o->stage === 'confirmed') $o->stage = 'sent_pv'; // 通達の前は「決まった」ことも出さない
+            if ($o->stage === 'confirmed') $o->stage = 'sent_pv'; // 反映前の行：知らせる前は「決まった」ことも出さない
         }
         return $o;
     }
 
-    // 担当者がまだ本人に伝えていない返事（応募 id ごと）
+    // 担当者がまだエンジニアに伝えていない返事（応募 id ごと）
     public static function pendingRelay(array $appIds): Collection
     {
         return DB::table('pv_replies')->whereIn('application_id', $appIds)->where('relay_needed', 1)->whereNull('relayed_at')->orderBy('id')->get()->groupBy('application_id');
     }
 
-    // 伝える前の結果と、保留（先方の面談後の問合せ）は、所属担当者・エンジニアに出さない
+    // 伝える前の結果と、保留（プロバイダーの面談後の問合せ）は、所属担当者・エンジニアに出さない
     public static function hideUnrelayed(object $iv, Collection $pending): object
     {
         if ($iv->result !== 'hold' && !$pending->contains(fn ($r) => (int) $r->interview_id === (int) $iv->id)) return $iv;
         $o = clone $iv;
         $o->result = 'pending';
         $o->feedback = null;
-        $o->stage = !empty($o->notified_at) ? 'notified' : (!empty($o->sent_pv_at) || empty($iv->asked_at) ? 'sent_pv' : 'pv_offered');
+        // 取りやめになる前に見えていた段階のまま見せる（v0.55.0 依頼のあと、すぐ eg_asked になる）
+        $o->stage = !empty($o->notified_at) ? 'notified' : (!empty($o->sent_pv_at) ? 'sent_pv' : (!empty($o->eg_answered_at) ? 'eg_answered' : (!empty($o->asked_at) ? 'eg_asked' : 'pv_offered')));
         return $o;
     }
 
@@ -214,7 +219,7 @@ class UpperFlow
         return implode("\n", $out);
     }
 
-    // 記録の前提（案件・エンジニア・誰が記録するか）。$link は先方がリンクから送ったとき
+    // 記録の前提（案件・エンジニア・誰が記録するか）。$link はプロバイダーがリンクから送ったとき
     public static function context(object $case, object $eg, ?object $link, $actor = null, ?string $counterpart = null): object
     {
         // v0.45.1 名乗り・差出人は担当企業（リンクを出した企業が違っても、担当企業にする）
@@ -235,7 +240,7 @@ class UpperFlow
         ]);
     }
 
-    // 先方への控え（先方本人がリンクから送ったときだけ）
+    // プロバイダーへの控え（プロバイダー自身がリンクから送ったときだけ）
     private static function ack(object $x, array &$after, string $kind, string $subject, string $main): ?int
     {
         if ($x->via !== 'link') return null;
@@ -258,7 +263,7 @@ class UpperFlow
             'provider_mail_id' => $pm->id ?? null, 'provider_id' => $x->case->provider_id ?? null, 'ses_id' => $x->sesId, 'issued_by' => $x->staff->id ?? null];
     }
 
-    // 応募の記録が無ければ作る（本人の確認・停止中の検査で、先方の返事を落とさないため、直接作る）。少なくとも「書類提出」にする
+    // 応募の記録が無ければ作る（エンジニアの確認・停止中の検査で、プロバイダーの返事を落とさないため、直接作る）。少なくとも「書類提出」にする
     public static function ensureApplication(object $case, object $e, ?int $by): object
     {
         $a = DB::table('applications')->where('case_id', $case->id)->where('engineer_id', $e->id)->first();
@@ -286,7 +291,7 @@ class UpperFlow
         DB::table('applications')->where('id', $app->id)->update(['status' => $status, 'updated_at' => now_str()]);
     }
 
-    // 進み具合を閉じる（見送り・取り下げ）：開いている面談は取りやめ、先方のリンクは使えなくする
+    // 進み具合を閉じる（見送り・取り下げ）：開いている面談は取りやめ、プロバイダーのリンクは使えなくする
     public static function closeFlow(int $appId, int $caseId, int $engineerId): void
     {
         DB::table('interviews')->where('application_id', $appId)->whereIn('stage', self::OPEN_STAGES)->update(['stage' => 'canceled']);
@@ -294,7 +299,7 @@ class UpperFlow
         self::clearRelay($appId);
     }
 
-    // ほかの操作で本人に知らせたので、「未伝達」を消す
+    // ほかの操作でエンジニアに知らせたので、「未伝達」を消す
     public static function clearRelay(int $appId): void
     {
         DB::table('pv_replies')->where('application_id', $appId)->where('relay_needed', 1)->whereNull('relayed_at')->update(['relay_needed' => 0]);
@@ -313,11 +318,11 @@ class UpperFlow
             ->orderByDesc('round')->orderByDesc('id')->first();
     }
 
-    // 今の段階で、先方に渡すリンクの種類（渡すものが無ければ null）
+    // 今の段階で、プロバイダーに渡すリンクの種類（渡すものが無ければ null）
     public static function currentKind(object $app): ?string
     {
         if (in_array($app->status, ['rejected', 'withdrawn', 'won'], true)) return null;
-        // 先方が見送りと返事したあと（本人へ伝える前）は、渡すリンクが無い
+        // プロバイダーが見送りと返事したあと（エンジニアへ伝える前）は、渡すリンクが無い
         $last = DB::table('pv_replies')->where('application_id', $app->id)->whereIn('kind', ['decline', 'result_decline', 'interview', 'reoffer'])
             ->orderByDesc('id')->first(['kind', 'relay_needed', 'relayed_at']);
         if ($last && in_array($last->kind, ['decline', 'result_decline'], true) && $last->relay_needed && !$last->relayed_at) return null;
@@ -437,18 +442,53 @@ class UpperFlow
         return DB::table('interview_slots')->where('interview_id', $ivId)->whereNull('superseded_at')->orderBy('seq')->orderBy('id')->get();
     }
 
-    // v0.47.0 本人に聞く候補：先方の候補。担当者が同席するときは、担当者が出られる印の付いたものだけ
+    // エンジニアに聞く候補：プロバイダーの候補。
+    // v0.55.0 反映後の行（attend_req あり）は全部。反映前の行は、担当者が同席するとき、担当者が出られる印の付いたものだけ
     public static function askedSlots(object $iv): Collection
     {
         $slots = self::slots((int) $iv->id)->where('source', 'pv');
-        if ((int) ($iv->staff_attend ?? 0) === 1) $slots = $slots->filter(fn ($s) => (int) ($s->staff_ok ?? 0) === 1);
+        if (empty($iv->attend_req) && (int) ($iv->staff_attend ?? 0) === 1) $slots = $slots->filter(fn ($s) => (int) ($s->staff_ok ?? 0) === 1);
         return $slots->values();
     }
 
-    // 先方が確定で選べる候補：エンジニアが参加できる候補と、別案、担当者が足した候補
+    // プロバイダーが確定で選べる候補：エンジニアが参加できる候補と、別案、担当者が足した候補。
+    // v0.55.0 反映後の行で担当者が同席するときは、さらに担当者が出られる印の付いたものだけ（足した候補は、そのまま）
     public static function selectable(int $ivId): Collection
     {
-        return self::slots($ivId)->filter(fn ($s) => $s->source !== 'pv' || (int) $s->eg_ok === 1)->values();
+        $iv = DB::table('interviews')->find($ivId);
+        $attend = $iv && !empty($iv->attend_req) && (int) ($iv->staff_attend ?? 0) === 1;
+        return self::slots($ivId)->filter(function ($s) use ($attend) {
+            if ($s->source === 'staff') return true;
+            if ($s->source === 'pv' && (int) $s->eg_ok !== 1) return false;
+            return !$attend || (int) ($s->staff_ok ?? 0) === 1;
+        })->values();
+    }
+
+    // プロバイダーに出す、担当者の同席の一文（決まった文）
+    public static function attendLine(object $iv): string
+    {
+        if ((int) ($iv->staff_attend ?? 0) !== 1) return '';
+        return ($iv->attend_req ?? null) === 'must' ? 'ご要望のとおり、当日は担当者も同席いたします。' : '当日は担当者も同席いたします。';
+    }
+
+    // エンジニアに出す、担当者の同席の文。$request：依頼のときの文（必要の「プロバイダーの希望」を添える）
+    public static function egAttendLine(?string $req, $final, bool $request = false): string
+    {
+        if ($req === 'either' && $final === null) return '担当者の同席は、担当者が決めます。';
+        if ($final === null) return '';
+        if ((int) $final === 1) return '担当者も同席します'.($request && $req === 'must' ? '（プロバイダーの希望）' : '').'。';
+        return '担当者は同席しません。';
+    }
+
+    // 担当者の同席の見え方：[プロバイダーの希望, 最終]（画面の文）
+    public static function attendTexts(?object $iv): array
+    {
+        if (!$iv) return ['—', '未定'];
+        $req = $iv->attend_req ? self::ATTEND[$iv->attend_req] : '—';
+        // どちらでも良い：担当者が決める（プロバイダーへ日程を送るとき）までは、前の回の値が残っていても「未定」
+        $undecided = $iv->staff_attend === null || ($iv->attend_req === 'either' && in_array($iv->stage, ['eg_asked', 'eg_answered'], true));
+        $final = $undecided ? '未定' : ((int) $iv->staff_attend === 1 ? '同席する' : '同席しない');
+        return [$req, $final];
     }
 
     private static function addSlots(int $ivId, array $slots, string $source): void
@@ -472,7 +512,7 @@ class UpperFlow
         return ['style' => $style, 'place' => $place, 'online_info' => self::text($in, 'online_info', 'オンラインの方法・URL', 255, $errors)];
     }
 
-    // 先方の返事の入力。戻り：[値, 問題の文の一覧]
+    // プロバイダーの返事の入力。戻り：[値, 問題の文の一覧]
     public static function validate(string $action, array $in, ?int $ivId = null): array
     {
         $errors = [];
@@ -482,7 +522,9 @@ class UpperFlow
             if (!$slots) $errors[] = '面談の候補を1つ以上入れてください。';
             if (count($slots) > self::MAX_SLOTS) $errors[] = '候補は '.self::MAX_SLOTS.' つまでです。';
             $duration = is_string($in['duration'] ?? null) && in_array($in['duration'], self::DURATIONS, true) ? $in['duration'] : null;
-            $d = ['slots' => $slots, 'duration' => $duration] + self::styleInput($in, $errors) + [
+            $attend = is_string($in['attend'] ?? null) && isset(self::ATTEND[$in['attend']]) ? $in['attend'] : null;
+            if ($attend === null) $errors[] = '担当者の同席を選んでください。';
+            $d = ['slots' => $slots, 'duration' => $duration, 'attend' => $attend] + self::styleInput($in, $errors) + [
                 'agenda' => self::text($in, 'agenda', '面談の中心的な議題', 1000, $errors, true), 'note' => self::text($in, 'note', '連絡事項', 1000, $errors)];
         } elseif ($action === 'question') {
             $d = ['body' => self::text($in, 'body', '確認したいこと', 2000, $errors, true), 'reply_by' => self::date($in, 'reply_by', '回答の希望日', $errors, false, true)];
@@ -541,7 +583,7 @@ class UpperFlow
     }
 
     // ====================================================================
-    // 先方の返事（T2〜T13）。run() の中から呼ぶ。戻り：['summary' => [[見出し, 中身]], 'next' => 次の画面の URL]
+    // プロバイダーの返事（T2〜T13）。run() の中から呼ぶ。戻り：['summary' => [[見出し, 中身]], 'next' => 次の画面の URL]
     // ====================================================================
 
     public static function record(string $action, object $x, array $d, array &$after, ?object $iv = null): array
@@ -567,14 +609,18 @@ class UpperFlow
             ->where(fn ($q) => $q->whereNull('stage')->orWhere('stage', '!=', 'canceled'))->orderByDesc('round')->first();
         $cands = array_map([self::class, 'slotText'], $d['slots']);
         $cut = fn (int $i) => isset($cands[$i]) ? mb_substr($cands[$i], 0, W::IV_CAND_MAX) : null;
+        // v0.55.0 依頼のときに、担当者の同席（必要・不要・どちらでも良い）を選ぶ。依頼のあと、すぐエンジニアに回答してもらう
+        $attend = $d['attend'] ?? 'either';
         $fields = [
-            'stage' => 'pv_offered', 'scheduled_at' => null, 'style' => $d['style'], 'place' => $d['place'], 'online_info' => $d['online_info'], 'duration' => $d['duration'],
+            'stage' => 'eg_asked', 'scheduled_at' => null, 'style' => $d['style'], 'place' => $d['place'], 'online_info' => $d['online_info'], 'duration' => $d['duration'],
             'request_note' => $d['agenda'], 'pv_note' => $d['note'], 'cand1' => $cut(0), 'cand2' => $cut(1), 'cand3' => $cut(2),
             'eg_answer_note' => null, 'eg_answered_at' => null, 'sent_pv_at' => null, 'confirmed_at' => null, 'confirmed_via' => null, 'confirmed_by' => null,
             'notified_at' => null, 'notified_by' => null,
-            // v0.47.0 相談は新しい候補でやり直し。同席の選択（staff_attend）は、次の相談の初期値にするので消さない
-            'staff_note' => null, 'asked_at' => null, 'asked_by' => null,
+            'staff_note' => null, 'asked_at' => now_str(), 'asked_by' => null, 'attend_req' => $attend,
         ];
+        // 必要＝同席する、不要＝同席しない。どちらでも良い＝担当者が決める（出し直しのときは、前の値を初期値として残す）
+        if ($attend === 'must') $fields['staff_attend'] = 1;
+        elseif ($attend === 'no') $fields['staff_attend'] = 0;
         if ($iv) {
             $ivId = (int) $iv->id;
             $round = (int) $iv->round;
@@ -582,7 +628,7 @@ class UpperFlow
             DB::table('interview_slots')->where('interview_id', $ivId)->whereNull('superseded_at')->update(['superseded_at' => now_str()]);
         } else {
             $round = (int) DB::table('interviews')->where('application_id', $app->id)->max('round') + 1;
-            // 面談の想定質問は本人も読むので、先方の名前を消した議題から作る
+            // 面談の想定質問はエンジニアも読むので、プロバイダーの名前を消した議題から作る
             $ivId = (int) DB::table('interviews')->insertGetId($fields + ['application_id' => $app->id, 'round' => $round, 'title' => "{$round}次面談", 'result' => 'pending',
                 'qa_json' => json_encode(Qa::generate((int) $case->id, (int) $e->id, self::scrubForHome($d['agenda'], $case)), JSON_UNESCAPED_UNICODE), 'created_at' => now_str()]);
         }
@@ -596,19 +642,22 @@ class UpperFlow
 
         $list = implode("\n", array_map(fn ($c, $i) => ($i + 1).'. '.$c, $cands, array_keys($cands)));
         $style = lbl('ivStyle', $d['style']);
+        $attendName = self::ATTEND[$attend];
         $summary = [['面談の候補', $list], ['所要時間', (string) $d['duration']], ['形式', $style], ['場所', (string) $d['place']],
-            ['オンラインの方法・URL', (string) $d['online_info']], ['中心的な議題', (string) $d['agenda']], ['連絡事項', (string) $d['note']]];
+            ['オンラインの方法・URL', (string) $d['online_info']], ['中心的な議題', (string) $d['agenda']], ['連絡事項', (string) $d['note']], ['担当者の同席', $attendName]];
         self::replyRow($x, $reoffer ? 'reoffer' : 'interview', $app, $ivId, $d['note'], ['slots' => $d['slots'], 'duration' => $d['duration'], 'style' => $d['style'],
-            'place' => $d['place'], 'online_info' => $d['online_info'], 'agenda' => $d['agenda']]);
+            'place' => $d['place'], 'online_info' => $d['online_info'], 'agenda' => $d['agenda'], 'attend' => $attend]);
 
         $title = self::title($reoffer ? '面談の候補が出し直されました' : '面談の依頼が来ました', $case, $app, $round);
         $link = self::upperUrl($app);
-        $body = "エンジニア：".id_title($e->code, $e->name)."\n".self::lines($summary)."\n\n同席するかを決めて、本人に相談してください。";
-        // エンジニアには、先方の名前を消し、場所・URL は出さない。この時点では回答はまだ要らない（担当者の相談を待つ）
-        $safe = self::scrubForHome(self::lines([['面談の候補', $list], ['形式', $style], ['中心的な議題', (string) $d['agenda']]]), $case);
+        $body = "エンジニア：".id_title($e->code, $e->name)."\n".self::lines($summary)."\n\nエンジニアに日程を聞いています。回答が届いたら、お知らせします。"
+            .($attend === 'either' ? "\n同席するかは、プロバイダーへ日程を送るときに決めてください。" : '');
+        // エンジニアには、プロバイダーの名前を消し、場所・URL は出さない（日時が決まってから知らせる）
+        $egAttend = self::egAttendLine($attend, $attend === 'either' ? null : ($attend === 'must' ? 1 : 0), true);
+        $safe = self::scrubForHome(self::lines([['面談の候補', $list], ['形式', $style], ['中心的な議題', (string) $d['agenda']], ['担当者の同席', rtrim($egAttend, '。')]]), $case);
         if ($x->via === 'staff') self::memo($after, $actor, $title, $body, $link);
         else self::tell($after, self::staffFor($case, (int) $e->id), $title, $body, $link);
-        self::tellEg($after, (int) $e->id, $title, "面談の依頼が来ました。担当者が確認しています（回答はまだ不要です）。担当者から相談が届いたら、ご都合を回答してください。\n\n".$safe, "/eg/interviews/{$ivId}/answer");
+        self::tellEg($after, (int) $e->id, $title, "面談の依頼が来ました。ご都合を回答してください。\n\n".$safe, "/eg/interviews/{$ivId}/answer");
 
         self::ack($x, $after, 'pv-ack', "【受付】{$case->title}", "次の内容を承りました。\n\n".self::lines($summary)."\n\nエンジニアの都合を確かめて、改めてご連絡いたします。");
         return ['summary' => $summary, 'next' => null];
@@ -622,14 +671,14 @@ class UpperFlow
         $iv = self::currentInterview((int) $app->id);
         $summary = [['確認したいこと', (string) $d['body']], ['回答の希望日', (string) ($d['reply_by'] ?? '')]];
         self::replyRow($x, 'question', $app, $iv->id ?? null, $d['body'], ['reply_by' => $d['reply_by'] ?? null]);
-        $title = self::title('先方から確認事項が届きました', $x->case, $app);
+        $title = self::title('プロバイダーから確認事項が届きました', $x->case, $app);
         if ($x->via === 'staff') self::memo($after, $x->actor, $title, self::lines($summary), self::upperUrl($app));
         else self::tell($after, self::staffFor($x->case, (int) $x->eg->id), $title, self::lines($summary), self::upperUrl($app));
         self::ack($x, $after, 'pv-ack', "【受付】{$x->case->title}", "次の内容を承りました。\n\n".self::lines($summary)."\n\n確かめて、改めてご回答いたします。");
         return ['summary' => $summary, 'next' => null];
     }
 
-    // T5 今回は見合わせる（応募の状態はまだ変えない。担当者が本人に伝えたときに見送りにする）
+    // T5 今回は見合わせる（応募の状態はまだ変えない。担当者がエンジニアに伝えたときに見送りにする）
     private static function recordDecline(object $x, array $d, array &$after): array
     {
         $case = $x->case;
@@ -649,28 +698,49 @@ class UpperFlow
     private static function tellDeclined(object $x, object $app, array &$after, string $detail): void
     {
         $title = self::title('今回は見送りとなりました', $x->case, $app);
-        $body = $detail."\n\n本人へはまだ伝えていません。上位調整の画面の［本人に伝える］から伝えてください。";
+        $body = $detail."\n\nエンジニアへはまだ伝えていません。上位調整の画面の［エンジニアに伝える］から伝えてください。";
         if ($x->via === 'staff') self::memo($after, $x->actor, $title, $body, self::upperUrl($app));
         else self::tell($after, self::staffFor($x->case, (int) $x->eg->id), $title, $body, self::upperUrl($app));
-        self::tellAdmins($after, $title, '先方が見送りとしました。', self::upperUrl($app), $x->actor->id ?? null);
+        self::tellAdmins($after, $title, 'プロバイダーが見送りとしました。', self::upperUrl($app), $x->actor->id ?? null);
     }
 
-    // T8 先方が日時を確定
+    // T8 プロバイダーが日時を確定（v0.55.0 すぐ「決定」にして、エンジニアと担当者に自動で知らせる）
     private static function recordConfirm(object $x, array $d, array &$after, object $iv): array
     {
         $case = $x->case;
         $app = DB::table('applications')->find($iv->application_id);
         $when = $d['date'].' '.$d['from'].':00';
-        DB::table('interviews')->where('id', $iv->id)->update(['stage' => 'confirmed', 'scheduled_at' => $when, 'style' => $d['style'], 'place' => $d['place'],
-            'online_info' => $d['online_info'], 'duration' => $d['to'] !== '' ? $d['to'].'まで' : $iv->duration, 'confirmed_at' => now_str(), 'confirmed_via' => $x->via, 'confirmed_by' => $x->actor->id ?? null]);
-        W::addEvent($app->id, 'interview', "{$iv->round}次面談の日程を調整しています", $x->actor);
+        $by = $x->actor->id ?? null;
+        DB::table('interviews')->where('id', $iv->id)->update(['stage' => 'notified', 'scheduled_at' => $when, 'style' => $d['style'], 'place' => $d['place'],
+            'online_info' => $d['online_info'], 'duration' => $d['to'] !== '' ? $d['to'].'まで' : $iv->duration, 'confirmed_at' => now_str(), 'confirmed_via' => $x->via, 'confirmed_by' => $by,
+            'notified_at' => now_str(), 'notified_by' => $by]);
         $summary = self::whenSummary($d, $iv);
         if ($d['note'] ?? null) $summary[] = ['ひとこと', $d['note']];
         self::replyRow($x, 'confirm', $app, (int) $iv->id, $d['note'] ?? null, ['date' => $d['date'], 'from' => $d['from'], 'to' => $d['to'], 'slot' => $d['slot'] ?? null]);
-        $title = self::title('先方が面談の日時を確定しました', $case, $app, (int) $iv->round);
-        self::tell($after, self::staffFor($case, (int) $x->eg->id), $title, self::lines($summary)."\n\n本人へ通達してください。", self::upperUrl($app));
+        self::announceDecided($after, $x, $app, (int) $iv->id, $summary);
         self::confirmedMail($x, $app, $iv, $summary, $after, $d['date']);
         return ['summary' => $summary, 'next' => null];
+    }
+
+    // ⑤ 日時が決まったことを、エンジニアと担当者に自動で知らせる（確定のリンク・電話の代理記録の両方）。
+    // エンジニアには、プロバイダーの名前を消した文だけ。担当者の代理記録（電話）のときは、担当者には自分あての控え
+    private static function announceDecided(array &$after, object $x, object $app, int $ivId, array $summary): void
+    {
+        $iv = DB::table('interviews')->find($ivId);
+        $case = $x->case;
+        $e = $x->eg;
+        $when = fmt_dt($iv->scheduled_at);
+        W::addEvent($app->id, 'interview', "{$iv->round}次面談の日時が決まりました：{$when}", $x->actor);
+        DB::table('applications')->where('id', $app->id)->update(['updated_at' => now_str()]);
+        // 同席が決まっていない（空）ときは、同席の文は入れない
+        $attend = $iv->staff_attend === null ? '' : self::egAttendLine($iv->attend_req ?? null, $iv->staff_attend);
+        $egBody = self::scrubForHome(self::lines([['日時', $when], ['形式', $iv->style ? lbl('ivStyle', $iv->style) : ''], ['場所', (string) $iv->place],
+            ['オンラインの方法・URL', (string) $iv->online_info]]), $case).($attend !== '' ? "\n\n{$attend}" : '');
+        self::tellEg($after, (int) $e->id, self::title('面談が決まりました', $case, $app, (int) $iv->round), $egBody."\n\n面談の前に「面談対策の Q&A」に目を通してください。", "/interviews/{$ivId}");
+        $title = self::title('プロバイダーが面談の日時を確定しました', $case, $app, (int) $iv->round);
+        $body = self::lines($summary).(self::attendLine($iv) !== '' ? "\n\n担当者も同席します。" : '')."\n\nエンジニアにも知らせました。";
+        if ($x->via === 'staff') self::memo($after, $x->actor, $title, $body, self::upperUrl($app));
+        else self::tell($after, self::staffFor($case, (int) $e->id), $title, $body, self::upperUrl($app));
     }
 
     private static function whenSummary(array $d, object $iv): array
@@ -683,7 +753,8 @@ class UpperFlow
     private static function confirmedMail(object $x, object $app, object $iv, array $summary, array &$after, string $date): void
     {
         [$linkId, $token, $expires] = PvLinks::issue('result', self::linkData($x, $app, (int) $iv->id), PvLinks::expiry($date));
-        $attend = (int) ($iv->staff_attend ?? 0) === 1 ? "\n\n".self::ATTEND_LINE : '';
+        $line = self::attendLine(DB::table('interviews')->find($iv->id) ?: $iv);
+        $attend = $line !== '' ? "\n\n{$line}" : '';
         $out = self::mail($x, $after, 'pv-confirmed', "【面談日程の確定】{$x->case->title}",
             "面談の日程が次のとおり確定しました。\n\n".self::lines($summary).$attend."\n\n面談のあと、結果を次のリンクからご入力ください。\n\n".PvLinks::block('result', $token, $expires));
         if ($out) DB::table('pv_links')->where('id', $linkId)->update(['outbox_id' => $out]);
@@ -721,18 +792,18 @@ class UpperFlow
                 ['勤務形態・場所', (string) $d['workplace']], ['備考', (string) $d['remarks']]];
             self::replyRow($x, 'result_ok', $app, (int) $iv->id, $d['remarks'], ['price' => $d['price'], 'start_date' => $d['start_date'], 'end_date' => $end,
                 'settle_low' => $d['settle_low'], 'settle_high' => $d['settle_high'], 'workplace' => $d['workplace']], true);
-            $title = self::title('先方から合格の連絡がありました', $case, $app);
-            // 先方（プロバイダー）の単価は、案件を振られた企業には見せない（2026-12-09 TEZZO）。受注企業・管理者だけ
+            $title = self::title('プロバイダーから合格の連絡がありました', $case, $app);
+            // プロバイダーの単価は、案件を振られた企業には見せない（2026-12-09 TEZZO）。受注企業・管理者だけ
             $shownSummary = CaseHandler::sesSeesMoney((int) $app->ses_id, $case) ? $summary : array_values(array_filter($summary, fn ($row) => $row[0] !== '単価'));
-            $notice($title, self::lines($shownSummary)."\n\n本人へはまだ伝えていません。上位調整の画面から伝えて、契約を登録してください。");
-            self::tellAdmins($after, $title, '先方から合格の連絡がありました。', $link, $x->actor->id ?? null);
+            $notice($title, self::lines($shownSummary)."\n\nエンジニアへはまだ伝えていません。上位調整の画面から伝えて、契約を登録してください。");
+            self::tellAdmins($after, $title, 'プロバイダーから合格の連絡がありました。', $link, $x->actor->id ?? null);
             W::refreshEngineerStatus((int) $e->id);
         } elseif ($r === 'next') {
             self::setApp($app, 'interviewed');
             W::addEvent($app->id, 'interviewed', "{$round}回目の面談の結果が届きました", $x->actor);
             $summary = [['結果', '次回の面談を調整したい'], ['ひとこと', (string) $d['comment']]];
             self::replyRow($x, 'result_next', $app, (int) $iv->id, $d['comment'], [], true);
-            $notice("面談通過：{$case->title}（{$round}次・次回の面談へ）".Ids::tag($app->code), self::lines($summary)."\n\n本人へはまだ伝えていません。上位調整の画面の［本人に伝える］から伝えてください。");
+            $notice("面談通過：{$case->title}（{$round}次・次回の面談へ）".Ids::tag($app->code), self::lines($summary)."\n\nエンジニアへはまだ伝えていません。上位調整の画面の［エンジニアに伝える］から伝えてください。");
             if ($x->via === 'link') {
                 [$linkId, $token, $expires] = PvLinks::issue('reply', self::linkData($x, $app, null));
                 $next = PvLinks::url($token, 'interview');
@@ -743,9 +814,9 @@ class UpperFlow
             W::addEvent($app->id, 'pv_question', '', $x->actor);
             $summary = [['結果', '確認したいことがある'], ['確認したいこと', (string) $d['body']]];
             self::replyRow($x, 'result_hold', $app, (int) $iv->id, $d['body']);
-            $notice(self::title('先方から面談後の確認事項が届きました', $case, $app), self::lines($summary));
+            $notice(self::title('プロバイダーから面談後の確認事項が届きました', $case, $app), self::lines($summary));
         } else {
-            // 応募の状態は変えない（担当者が本人に伝えたときに見送りにする）
+            // 応募の状態は変えない（担当者がエンジニアに伝えたときに見送りにする）
             W::addEvent($app->id, 'pv_decline', '', $x->actor);
             $summary = [['結果', '今回は見送る'], ['理由', lbl('pvDeclineReason', $d['reason'])], ['詳しく', (string) $d['detail']]];
             self::replyRow($x, 'result_decline', $app, (int) $iv->id, $d['detail'], ['reason' => $d['reason']], true);
@@ -757,7 +828,8 @@ class UpperFlow
     }
 
     // ====================================================================
-    // v0.47.0 担当者が同席を決めて、本人に相談する（T2b。相談し直しも同じ）。権限は UpperFlowController で確かめる
+    // v0.55.0 担当者が、エンジニアに日程を聞き直す／（反映前の行は）はじめて聞く。入力はひとことだけ（T2b）。
+    // 権限は UpperFlowController で確かめる
     // ====================================================================
 
     public static function ask($u, object $app, object $iv, array $in): array
@@ -765,49 +837,37 @@ class UpperFlow
         $stages = ['pv_offered', 'eg_asked', 'eg_answered'];
         $bad = fn (string $msg) => ['type' => 'bad', 'msg' => $msg];
         if (in_array($app->status, ['rejected', 'withdrawn'], true)) return $bad('この応募は終わっています。');
-        if (!in_array($iv->stage, $stages, true)) return $bad('いまは本人に相談できません。');
-        $attend = is_string($in['attend'] ?? null) && in_array($in['attend'], ['0', '1'], true) ? (int) $in['attend'] : null;
-        if ($attend === null) return $bad('同席するかを選んでください。');
-        $pvIds = self::slots((int) $iv->id)->where('source', 'pv')->pluck('id')->map(fn ($v) => (int) $v)->all();
-        $mine = array_values(array_intersect(array_map('intval', array_filter((array) ($in['staff_ok'] ?? []), 'is_scalar')), $pvIds));
-        if ($attend === 1 && !$mine) return $bad('同席するときは、出られる候補に1つ以上印を付けてください。どれも出られないときは「同席しない」にするか、先方に候補の出し直しを頼んでください。');
+        if (!in_array($iv->stage, $stages, true)) return $bad('いまはエンジニアに聞けません。');
         $errors = [];
-        $note = self::text($in, 'note', '本人へのひとこと', 1000, $errors);
+        $note = self::text($in, 'note', 'エンジニアへのひとこと', 1000, $errors);
         if ($errors) return $bad(implode(' ', $errors));
 
-        return self::run(function (array &$after) use ($u, $app, $iv, $stages, $attend, $mine, $note, $bad) {
-            // 二重押し・同時押し：面談の行を押さえて、まだ相談できる段階かを確かめ直す
+        return self::run(function (array &$after) use ($u, $app, $iv, $stages, $note, $bad) {
+            // 二重押し・同時押し：面談の行を押さえて、まだ聞ける段階かを確かめ直す
             $row = DB::table('interviews')->where('id', $iv->id)->lockForUpdate()->first();
-            if (!$row || !in_array($row->stage, $stages, true)) return $bad('いまは本人に相談できません。');
-            // 先方が候補を出し直したあとの、古い画面からの相談は止める
-            $live = self::slots((int) $row->id)->where('source', 'pv')->pluck('id')->map(fn ($v) => (int) $v)->all();
-            if ($attend === 1 && !array_intersect($mine, $live)) return $bad('先方の候補が変わりました。画面を開き直して、もう一度選んでください。');
+            if (!$row || !in_array($row->stage, $stages, true)) return $bad('いまはエンジニアに聞けません。');
             $again = $row->stage !== 'pv_offered';
-            DB::table('interviews')->where('id', $row->id)->update(['stage' => 'eg_asked', 'staff_attend' => $attend, 'staff_note' => $note,
+            // 候補ごとの回答（eg_ok）は残す（聞き直しのはじめの値）
+            DB::table('interviews')->where('id', $row->id)->update(['stage' => 'eg_asked', 'staff_note' => $note,
                 'asked_at' => now_str(), 'asked_by' => $u->id, 'eg_answered_at' => null]);
-            foreach (self::slots((int) $row->id)->where('source', 'pv') as $s) {
-                $ok = $attend === 1 && in_array((int) $s->id, $mine, true);
-                $upd = ['staff_ok' => $ok ? 1 : null];
-                // 本人に聞かない候補の、前の回答は消す
-                if ($attend === 1 && !$ok) $upd += ['eg_ok' => null, 'eg_note' => null];
-                DB::table('interview_slots')->where('id', $s->id)->update($upd);
-            }
 
             [$case, $e] = self::parts($app);
             $round = (int) $row->round;
-            $list = self::askedSlots(DB::table('interviews')->find($row->id))->map(fn ($s, $i) => ($i + 1).'. '.self::slotText($s))->implode("\n");
-            $body = self::scrubForHome(($again ? "相談し直しです。\n\n" : '').($attend ? '担当者も同席します。' : '担当者は同席しません。')."\n\n"
-                .self::lines([['担当者から', (string) $note], ['都合を聞きたい候補', $list]]), $case);
-            self::tellEg($after, (int) $e->id, self::title('担当者から面談の日程の相談が届きました', $case, $app, $round), $body."\n\nご都合を回答してください。", "/eg/interviews/{$row->id}/answer");
-            self::memo($after, $u, self::title('本人に面談の日程を相談しました', $case, $app, $round), 'エンジニア：'.id_title($e->code, $e->name)."\n".$body, self::upperUrl($app));
-            W::addEvent($app->id, 'interview', "{$round}次面談の日程を本人に相談しました", $u);
+            $fresh = DB::table('interviews')->find($row->id);
+            $list = self::askedSlots($fresh)->map(fn ($s, $i) => ($i + 1).'. '.self::slotText($s))->implode("\n");
+            $attend = self::egAttendLine($fresh->attend_req, $fresh->attend_req === 'either' ? null : $fresh->staff_attend);
+            $body = self::scrubForHome(self::lines([['担当者から', (string) $note], ['都合を聞きたい候補', $list], ['担当者の同席', rtrim($attend, '。')]]), $case);
+            self::tellEg($after, (int) $e->id, self::title('担当者から面談の日程の確認が届きました', $case, $app, $round), $body."\n\nご都合を回答してください。", "/eg/interviews/{$row->id}/answer");
+            self::memo($after, $u, self::title($again ? 'エンジニアに面談の日程を聞き直しました' : 'エンジニアに面談の日程を聞きました', $case, $app, $round),
+                'エンジニア：'.id_title($e->code, $e->name)."\n".$body, self::upperUrl($app));
+            W::addEvent($app->id, 'interview', "{$round}次面談の日程をエンジニアに".($again ? '聞き直しました' : '聞きました'), $u);
             N::audit($u->id, 'upper-ask', $app->code);
-            return ['type' => 'ok', 'msg' => '本人に相談しました。回答が届いたら、お知らせします。'];
+            return ['type' => 'ok', 'msg' => 'エンジニアに日程を'.($again ? '聞き直しました' : '聞きました').'。回答が届いたら、お知らせします。'];
         });
     }
 
     // ====================================================================
-    // エンジニアの日程の回答（本人、または所属担当者の代理）。T6
+    // エンジニアの日程の回答（エンジニア、または所属担当者の代理）。T6
     // ====================================================================
 
     public static function egAnswer($u, int $ivId, array $in, bool $proxy): array
@@ -815,7 +875,7 @@ class UpperFlow
         $errors = [];
         $iv = DB::table('interviews')->find($ivId);
         if ($iv && $iv->stage === 'pv_offered') {
-            return ['type' => 'bad', 'msg' => $proxy ? '先に、同席を決めて［本人に相談する］を押してください。' : '担当者が確認しています。相談が届いてから回答してください。'];
+            return ['type' => 'bad', 'msg' => $proxy ? '先に、［エンジニアに日程を聞く］を押してください。' : '担当者が確認しています。確認が届いてから回答してください。'];
         }
         if (!$iv || !in_array($iv->stage, ['eg_asked', 'eg_answered'], true)) return ['type' => 'bad', 'msg' => 'この面談の日程は、いまは回答できません。'];
         $slots = self::askedSlots($iv); // 聞かれた候補だけ受け取る
@@ -831,10 +891,10 @@ class UpperFlow
         if ($errors) return ['type' => 'bad', 'msg' => implode(' ', $errors)];
 
         return self::run(function (array &$after) use ($u, $iv, $slots, $ok, $in, $alts, $comment, $proxy) {
-            // 同時押し：面談の行を押さえて、段階と聞いている候補が変わっていないかを確かめ直す（先方へ送ったあとに戻さない）
+            // 同時押し：面談の行を押さえて、段階と聞いている候補が変わっていないかを確かめ直す（プロバイダーへ送ったあとに戻さない）
             $row = DB::table('interviews')->where('id', $iv->id)->lockForUpdate()->first();
             if (!$row || !in_array($row->stage, ['eg_asked', 'eg_answered'], true)) return ['type' => 'bad', 'msg' => 'この面談の日程は、いまは回答できません。'];
-            if (self::askedSlots($row)->pluck('id')->all() != $slots->pluck('id')->all()) return ['type' => 'bad', 'msg' => '担当者の相談の内容が変わりました。画面を開き直して、もう一度回答してください。'];
+            if (self::askedSlots($row)->pluck('id')->all() != $slots->pluck('id')->all()) return ['type' => 'bad', 'msg' => '聞かれている内容が変わりました。画面を開き直して、もう一度回答してください。'];
             $notes = is_array($in['note'] ?? null) ? $in['note'] : [];
             foreach ($slots as $s) {
                 $note = is_string($notes[$s->id] ?? null) ? trim($notes[$s->id]) : '';
@@ -864,11 +924,11 @@ class UpperFlow
     // 受注担当者の操作（権限は UpperFlowController で確かめる）
     // ====================================================================
 
-    // 画面に出す「本人に伝える」文のはじめの値
+    // 画面に出す「エンジニアに伝える」文のはじめの値
     public static function relayDefault(object $reply, object $case): string
     {
         return match ($reply->kind) {
-            'result_ok' => '面談の結果、先方から合格の連絡がありました。契約の内容は、追ってご連絡します。',
+            'result_ok' => '面談の結果、プロバイダーから合格の連絡がありました。契約の内容は、追ってご連絡します。',
             'result_next' => '面談を通過しました。次の面談の日程は、決まり次第ご連絡します。',
             default => "今回の案件「{$case->title}」は、見送りとなりました。次の案件に向けて、引き続きご一緒します。",
         };
@@ -882,10 +942,10 @@ class UpperFlow
     private static function leakStop(object $e, string $text, bool $force): ?array
     {
         if ($force || !($kinds = ProviderReply::leaks($e, $text))) return null;
-        return ['type' => 'bad', 'msg' => '先方に出る文に '.implode('・', $kinds).' が残っています。直すか、「このまま送る」に印を付けてください。'];
+        return ['type' => 'bad', 'msg' => 'プロバイダーに出る文に '.implode('・', $kinds).' が残っています。直すか、「このまま送る」に印を付けてください。'];
     }
 
-    // 先方の確認事項に、まだ答えていないもの
+    // プロバイダーの確認事項に、まだ答えていないもの
     public static function openQuestion(Collection $replies): ?object
     {
         $q = $replies->whereIn('kind', ['question', 'result_hold'])->sortBy('id')->last();
@@ -894,7 +954,7 @@ class UpperFlow
         return (int) $q->id > (int) $closed ? $q : null;
     }
 
-    // T4 先方の確認事項に答える
+    // T4 プロバイダーの確認事項に答える
     public static function answer($u, object $app, array $in): array
     {
         $errors = [];
@@ -925,52 +985,72 @@ class UpperFlow
             if ($out && $linkId) DB::table('pv_links')->where('id', $linkId)->update(['outbox_id' => $out]);
             self::replyRow($x, 'staff_answer', $app, $iv->id ?? null, $body, [], false, $out);
             W::addEvent($app->id, 'pv_answer', '', $u);
-            self::memo($after, $u, self::title('先方へ回答しました', $case, $app), $body, self::upperUrl($app));
+            self::memo($after, $u, self::title('プロバイダーへ回答しました', $case, $app), $body, self::upperUrl($app));
             N::audit($u->id, 'upper-answer', $app->code);
-            return ['type' => 'ok', 'msg' => '先方へ回答を'.(N::canSend() ? '送りました。' : '送る準備をしました（送信の設定が無いため、保存だけしました）。')];
+            return ['type' => 'ok', 'msg' => 'プロバイダーへ回答を'.(N::canSend() ? '送りました。' : '送る準備をしました（送信の設定が無いため、保存だけしました）。')];
         });
     }
 
-    // T7 先方へ日程を返す
+    // T7 プロバイダーへ日程を返す（v0.55.0 ③ 同席を決め、出られる候補に絞って送る）
     public static function sendPv($u, object $app, object $iv, array $in): array
     {
-        if ($iv->stage !== 'eg_answered') return ['type' => 'bad', 'msg' => 'エンジニアの回答のあとに、先方へ日程を返せます。'];
+        if ($iv->stage !== 'eg_answered') return ['type' => 'bad', 'msg' => 'エンジニアの回答のあとに、プロバイダーへ日程を返せます。'];
+        $bad = fn (string $msg) => ['type' => 'bad', 'msg' => $msg];
         $errors = [];
         $extra = self::parseSlots($in['extra'] ?? [], $errors, '追加の候補');
         if (count($extra) > self::MAX_EXTRA) $errors[] = '追加の候補は '.self::MAX_EXTRA.' つまでです。';
         $comment = self::text($in, 'comment', 'ひとこと', 1000, $errors);
-        if ($errors) return ['type' => 'bad', 'msg' => implode(' ', $errors)];
+        if ($errors) return $bad(implode(' ', $errors));
+
+        // 同席：必要・不要は決まっている（変えられない）。どちらでも良い（と反映前の行）は、担当者が選ぶ
+        $req = $iv->attend_req ?? null;
+        $given = is_string($in['attend'] ?? null) && in_array($in['attend'], ['0', '1'], true) ? (int) $in['attend'] : null;
+        $attend = $req === 'must' ? 1 : ($req === 'no' ? 0 : ($req === 'either' ? $given : ($given ?? ($iv->staff_attend === null ? null : (int) $iv->staff_attend))));
+        if ($attend === null) return $bad('担当者が同席するかを選んでください。');
+        // 出られる印（反映後の行で、同席するときだけ）。印を付けられるのは、エンジニアが参加できる候補と、エンジニアの別案
+        $eligible = self::slots((int) $iv->id)->filter(fn ($s) => $s->source === 'eg' || ($s->source === 'pv' && (int) $s->eg_ok === 1))->pluck('id')->map(fn ($v) => (int) $v)->all();
+        $marks = array_values(array_intersect(array_map('intval', array_filter((array) ($in['staff_ok'] ?? []), 'is_scalar')), $eligible));
+        $useMarks = $req !== null && $req !== '' && $attend === 1;
+        if ($useMarks && !$marks && !$extra && empty($in['none_ok'])) {
+            return $bad('同席するときは、出られる候補に印を付けるか、候補を足してください。どれも出られないときは「候補なしで送る」に印を付けてください。');
+        }
         [$case, $e] = self::parts($app);
         if (!PvMail::provider($case)) return ['type' => 'bad', 'msg' => PvMail::NO_PROVIDER];
-        $selectable = self::selectable((int) $iv->id);
-        $written = implode("\n", array_filter(array_merge([(string) $comment], $selectable->map(fn ($s) => trim($s->eg_note.' '.$s->free_text))->all(), array_column($extra, 'free_text'))));
+        $shown = self::slots((int) $iv->id)->filter(fn ($s) => $s->source !== 'pv' || (int) $s->eg_ok === 1);
+        $written = implode("\n", array_filter(array_merge([(string) $comment], $shown->map(fn ($s) => trim($s->eg_note.' '.$s->free_text))->all(), array_column($extra, 'free_text'))));
         if ($stop = self::leakStop($e, $written, !empty($in['force']))) return $stop;
 
-        return self::run(function (array &$after) use ($u, $app, $iv, $case, $e, $extra, $comment) {
+        return self::run(function (array &$after) use ($u, $app, $iv, $case, $e, $extra, $comment, $attend, $marks, $req) {
             // 二重押し・同時押し：回答ありのままのときだけ、先へ進める
-            if (!DB::table('interviews')->where('id', $iv->id)->where('stage', 'eg_answered')->update(['stage' => 'sent_pv', 'sent_pv_at' => now_str()])) {
-                return ['type' => 'bad', 'msg' => 'この日程は、もう先方へ送っています。'];
+            if (!DB::table('interviews')->where('id', $iv->id)->where('stage', 'eg_answered')->update(['stage' => 'sent_pv', 'sent_pv_at' => now_str(), 'staff_attend' => $attend])) {
+                return ['type' => 'bad', 'msg' => 'この日程は、もうプロバイダーへ送っています。'];
+            }
+            if ($req !== null && $req !== '') {
+                // 出られる印を入れ直す（同席しないときは全部空）
+                DB::table('interview_slots')->where('interview_id', $iv->id)->whereNull('superseded_at')->whereIn('source', ['pv', 'eg'])->update(['staff_ok' => null]);
+                if ($attend === 1 && $marks) DB::table('interview_slots')->whereIn('id', $marks)->update(['staff_ok' => 1]);
             }
             $x = self::context($case, $e, null, $u);
             self::addSlots((int) $iv->id, $extra, 'staff');
             $list = self::selectable((int) $iv->id)->values()->map(fn ($s, $i) => ($i + 1).'. '.self::slotText($s).($s->eg_note ? '（'.$s->eg_note.'）' : '')
                 .($s->source === 'eg' ? '［別案］' : ''))->implode("\n");
+            $line = self::attendLine(DB::table('interviews')->find($iv->id));
             [$linkId, $token, $expires] = PvLinks::issue('confirm', self::linkData($x, $app, (int) $iv->id));
             $main = '面談の日程について、ご相談いたします。'."\n\n"
                 .($list !== '' ? self::lines([['参加できる候補', $list]]) : '申し訳ありません。いただいた候補では都合が合いませんでした。')
-                .($list !== '' && (int) ($iv->staff_attend ?? 0) === 1 ? "\n\n".self::ATTEND_LINE : '')
+                .($list !== '' && $line !== '' ? "\n\n{$line}" : '')
                 .($comment ? "\n\n{$comment}" : '')."\n\n次のリンクから、日程の確定（または候補の出し直し）をお願いいたします。\n\n".PvLinks::block('confirm', $token, $expires);
             $out = self::mail($x, $after, 'pv-schedule', "【面談日程のご相談】{$case->title}", $main);
             if ($out) DB::table('pv_links')->where('id', $linkId)->update(['outbox_id' => $out]);
             self::replyRow($x, 'staff_to_pv', $app, (int) $iv->id, $comment, ['slots' => $list], false, $out);
             // 控えは自分の画面に出るので、他社のエンジニアの時刻の希望は、氏名・連絡先を伏せる
-            self::memo($after, $u, self::title('面談の日程を先方へ送りました', $case, $app, (int) $iv->round), $list, self::upperUrl($app));
+            self::memo($after, $u, self::title('面談の日程をプロバイダーへ送りました', $case, $app, (int) $iv->round), $list, self::upperUrl($app));
             N::audit($u->id, 'upper-send-pv', $app->code);
-            return ['type' => 'ok', 'msg' => '先方へ日程を'.(N::canSend() ? '送りました。' : '送る準備をしました（送信の設定が無いため、保存だけしました）。')];
+            return ['type' => 'ok', 'msg' => 'プロバイダーへ日程を'.(N::canSend() ? '送りました。' : '送る準備をしました（送信の設定が無いため、保存だけしました）。')];
         });
     }
 
-    // 先方の返事の代理記録（電話など）
+    // プロバイダーの返事の代理記録（電話など）
     public static function staffRecord($u, object $app, array $in): array
     {
         $kind = is_string($in['kind'] ?? null) ? $in['kind'] : '';
@@ -995,11 +1075,11 @@ class UpperFlow
         return self::run(function (array &$after) use ($u, $app, $case, $e, $kind, $d, $iv, $counterpart) {
             self::record($kind, self::context($case, $e, null, $u, $counterpart), $d, $after, $iv);
             N::audit($u->id, 'upper-record', $app->code.' '.$kind);
-            return ['type' => 'ok', 'msg' => '先方の返事を記録しました。'];
+            return ['type' => 'ok', 'msg' => 'プロバイダーの返事を記録しました。'];
         });
     }
 
-    // T8b 電話で確定した
+    // T8b 電話で確定した（v0.55.0 すぐ「決定」にして、エンジニアにも自動で知らせる。担当者には自分あての控え）
     private static function phoneConfirm($u, object $app, array $in, ?string $counterpart): array
     {
         $iv = self::currentInterview((int) $app->id);
@@ -1015,36 +1095,40 @@ class UpperFlow
 
         return self::run(function (array &$after) use ($u, $app, $iv, $case, $e, $d, $memo, $send, $counterpart) {
             $x = self::context($case, $e, null, $u, $counterpart);
-            DB::table('interviews')->where('id', $iv->id)->update(['stage' => 'confirmed', 'scheduled_at' => $d['date'].' '.$d['from'].':00', 'style' => $d['style'], 'place' => $d['place'],
-                'online_info' => $d['online_info'], 'duration' => $d['to'] !== '' ? $d['to'].'まで' : $iv->duration, 'confirmed_at' => now_str(), 'confirmed_via' => 'phone', 'confirmed_by' => $u->id]);
+            $upd = ['stage' => 'notified', 'scheduled_at' => $d['date'].' '.$d['from'].':00', 'style' => $d['style'], 'place' => $d['place'],
+                'online_info' => $d['online_info'], 'duration' => $d['to'] !== '' ? $d['to'].'まで' : $iv->duration, 'confirmed_at' => now_str(), 'confirmed_via' => 'phone', 'confirmed_by' => $u->id,
+                'notified_at' => now_str(), 'notified_by' => $u->id];
+            // どちらでも良い：担当者が決める前に電話で決まったときは、前の回の同席を引き継がない
+            if (($iv->attend_req ?? null) === 'either' && in_array($iv->stage, ['eg_asked', 'eg_answered'], true)) $upd['staff_attend'] = null;
+            DB::table('interviews')->where('id', $iv->id)->update($upd);
             PvLinks::revoke((int) $case->id, (int) $e->id);
-            W::addEvent($app->id, 'interview', "{$iv->round}次面談の日程を調整しています", $u);
             $summary = self::whenSummary($d, $iv);
             self::replyRow($x, 'phone_confirm', $app, (int) $iv->id, $memo, ['date' => $d['date'], 'from' => $d['from'], 'to' => $d['to']]);
             if ($send) self::confirmedMail($x, $app, $iv, $summary, $after, $d['date']);
-            self::memo($after, $u, self::title('先方が面談の日時を確定しました', $case, $app, (int) $iv->round), self::lines($summary)."\n\n本人へ通達してください。", self::upperUrl($app));
+            self::announceDecided($after, $x, $app, (int) $iv->id, $summary);
             N::audit($u->id, 'upper-phone-confirm', $app->code);
-            return ['type' => 'ok', 'msg' => '日程を記録しました。本人へ通達してください。'];
+            return ['type' => 'ok', 'msg' => '日程を記録しました。エンジニアにも知らせました。'];
         });
     }
 
-    // T9 本人に通達する
+    // T9 エンジニアに日時を知らせる（反映前の「決定（エンジニアへ未連絡）」の行だけ）
     public static function notifyEg($u, object $app, object $iv, array $in): array
     {
-        if ($iv->stage !== 'confirmed') return ['type' => 'bad', 'msg' => '日程が決まった面談だけ通達できます。'];
+        if ($iv->stage !== 'confirmed') return ['type' => 'bad', 'msg' => '日程が決まった面談だけ知らせられます。'];
         $errors = [];
         $text = self::text($in, 'text', 'ひとこと', 1000, $errors);
         if ($errors) return ['type' => 'bad', 'msg' => implode(' ', $errors)];
 
         return self::run(function (array &$after) use ($u, $app, $iv, $text) {
-            // 二重押し・同時押し：未通達のままのときだけ知らせる
+            // 二重押し・同時押し：まだ知らせていないときだけ知らせる
             if (!DB::table('interviews')->where('id', $iv->id)->where('stage', 'confirmed')->update(['stage' => 'notified', 'notified_at' => now_str(), 'notified_by' => $u->id])) {
                 return ['type' => 'bad', 'msg' => 'この面談の日時は、もう知らせています。'];
             }
             [$case, $e] = self::parts($app);
             $text = self::scrubForHome($text, $case);
             $when = fmt_dt($iv->scheduled_at);
-            $body = self::lines([['日時', $when], ['形式', $iv->style ? lbl('ivStyle', $iv->style) : ''], ['場所', (string) $iv->place], ['オンラインの方法・URL', (string) $iv->online_info]])
+            // 場所・URL にプロバイダーの名前などが入っていても、エンジニアには伏せる（announceDecided と同じ）
+            $body = self::scrubForHome(self::lines([['日時', $when], ['形式', $iv->style ? lbl('ivStyle', $iv->style) : ''], ['場所', (string) $iv->place], ['オンラインの方法・URL', (string) $iv->online_info]]), $case)
                 .((int) ($iv->staff_attend ?? 0) === 1 ? "\n\n担当者も同席します。" : '')
                 .($text !== '' ? "\n\n{$text}" : '');
             W::addEvent($app->id, 'interview', "{$iv->round}次面談の日時が決まりました：{$when}", $u);
@@ -1053,15 +1137,15 @@ class UpperFlow
             self::tellEg($after, (int) $e->id, $title, $body."\n\n面談の前に「面談対策の Q&A」に目を通してください。", "/interviews/{$iv->id}");
             self::memo($after, $u, $title, $body, self::upperUrl($app));
             N::audit($u->id, 'upper-notify', $app->code);
-            return ['type' => 'ok', 'msg' => '本人に、面談の日時を知らせました。'];
+            return ['type' => 'ok', 'msg' => 'エンジニアに、面談の日時を知らせました。'];
         });
     }
 
-    // T14 結果・見合わせを本人に伝える
+    // T14 結果・見合わせをエンジニアに伝える
     public static function relay($u, object $app, int $replyId, array $in): array
     {
         $errors = [];
-        $text = self::text($in, 'text', '本人に伝える文', 2000, $errors, true);
+        $text = self::text($in, 'text', 'エンジニアに伝える文', 2000, $errors, true);
         if ($errors) return ['type' => 'bad', 'msg' => implode(' ', $errors)];
 
         return self::run(function (array &$after) use ($u, $app, $replyId, $text) {
@@ -1071,19 +1155,19 @@ class UpperFlow
             $text = self::scrubForHome($text, $case);
             DB::table('pv_replies')->where('id', $row->id)->update(['relayed_at' => now_str(), 'relayed_by' => $u->id, 'relay_text' => $text]);
             $data = json_decode((string) $row->data, true) ?: [];
-            $head = ['result_ok' => '先方から合格の連絡がありました', 'result_next' => '面談を通過しました'][$row->kind] ?? '今回は見送りとなりました';
+            $head = ['result_ok' => 'プロバイダーから合格の連絡がありました', 'result_next' => '面談を通過しました'][$row->kind] ?? '今回は見送りとなりました';
             if (in_array($row->kind, ['decline', 'result_decline'], true)) {
-                W::setStatus((int) $app->id, 'rejected', $u, empty($data['no_contract']) ? '先方見送り' : '契約不成立', '', false);
+                W::setStatus((int) $app->id, 'rejected', $u, empty($data['no_contract']) ? 'プロバイダー見送り' : '契約不成立', '', false);
             }
             $title = self::title($head, $case, $app);
             self::tellEg($after, (int) $e->id, $title, $text, "/applications/{$app->id}");
             self::memo($after, $u, $title, $text, self::upperUrl($app));
             N::audit($u->id, 'upper-relay', $app->code);
-            return ['type' => 'ok', 'msg' => '本人に伝えました。'];
+            return ['type' => 'ok', 'msg' => 'エンジニアに伝えました。'];
         });
     }
 
-    // 契約に至らなかった（本人に伝える行を作る）
+    // 契約に至らなかった（エンジニアに伝える行を作る）
     public static function noContract($u, object $app, array $in): array
     {
         if ($app->status !== 'won' || DB::table('contracts')->where('application_id', $app->id)->exists()) return ['type' => 'bad', 'msg' => '契約の登録を待っている応募だけ、取りやめられます。'];
@@ -1091,18 +1175,18 @@ class UpperFlow
         $memo = self::text($in, 'memo', 'メモ', 1000, $errors);
         if ($errors) return ['type' => 'bad', 'msg' => implode(' ', $errors)];
         if (DB::table('pv_replies')->where('application_id', $app->id)->where('kind', 'result_decline')->where('relay_needed', 1)->whereNull('relayed_at')->exists()) {
-            return ['type' => 'bad', 'msg' => 'もう記録しています。［本人に伝える］で伝えてください。'];
+            return ['type' => 'bad', 'msg' => 'もう記録しています。［エンジニアに伝える］で伝えてください。'];
         }
         return self::run(function (array &$after) use ($u, $app, $memo) {
             [$case, $e] = self::parts($app);
             $iv = self::currentInterview((int) $app->id);
             self::replyRow(self::context($case, $e, null, $u), 'result_decline', $app, $iv->id ?? null, $memo, ['no_contract' => true], true);
             N::audit($u->id, 'upper-no-contract', $app->code);
-            return ['type' => 'ok', 'msg' => '契約に至らなかったと記録しました。［本人に伝える］で伝えてください。'];
+            return ['type' => 'ok', 'msg' => '契約に至らなかったと記録しました。［エンジニアに伝える］で伝えてください。'];
         });
     }
 
-    // 先方のリンクを送り直す（前のリンクは使えなくなる）
+    // プロバイダーのリンクを送り直す（前のリンクは使えなくなる）
     public static function relink($u, object $app): array
     {
         [$case, $e] = self::parts($app);
@@ -1121,7 +1205,7 @@ class UpperFlow
                 "先にお送りしたご返事用のリンクは使えなくなりました。恐れ入りますが、次のリンクからお願いいたします。\n\n".PvLinks::block($kind, $token, $expires));
             if ($out) DB::table('pv_links')->where('id', $linkId)->update(['outbox_id' => $out]);
             N::audit($u->id, 'upper-relink', $app->code.' '.$kind);
-            return ['type' => 'ok', 'msg' => '先方へ新しいリンクを'.(N::canSend() ? '送りました。' : '送る準備をしました（送信の設定が無いため、保存だけしました）。')];
+            return ['type' => 'ok', 'msg' => 'プロバイダーへ新しいリンクを'.(N::canSend() ? '送りました。' : '送る準備をしました（送信の設定が無いため、保存だけしました）。')];
         });
     }
 
@@ -1152,13 +1236,13 @@ class UpperFlow
         return ['type' => 'ok', 'msg' => '契約を記録しました。おめでとうございます。', 'id' => $kid];
     }
 
-    // 契約内容・精算幅・先方の単価
-    // $withPv が偽（案件を振られた企業）のときは、先方の単価を受け取らない（入力欄も出さない。今ある値も変えない）
+    // 契約内容・精算幅・プロバイダーの単価
+    // $withPv が偽（案件を振られた企業）のときは、プロバイダーの単価を受け取らない（入力欄も出さない。今ある値も変えない）
     public static function termsInput(array $in, array &$errors, bool $withPv = true): array
     {
         $v = ['terms' => self::text($in, 'terms', '契約内容', 4000, $errors), 'settle_low' => self::number($in, 'settle_low', '精算幅の下限', 999, $errors),
             'settle_high' => self::number($in, 'settle_high', '精算幅の上限', 999, $errors)];
-        if ($withPv) $v['pv_price'] = self::number($in, 'pv_price', '先方の単価', 9999, $errors);
+        if ($withPv) $v['pv_price'] = self::number($in, 'pv_price', 'プロバイダーの単価', 9999, $errors);
         return $v;
     }
 
@@ -1192,8 +1276,8 @@ class UpperFlow
             if ($a->status === 'won' && !isset($contracts[$a->id]) && $rows->contains('kind', 'result_ok') && !$waiting->contains('kind', 'result_decline')) $f[] = self::FLAG_CONTRACT;
             $last = $links->get($a->case_id.'-'.$a->engineer_id)?->last();
             if ($a->status !== 'won' && !$stages->intersect(['pv_offered', 'eg_asked', 'eg_answered'])->count() && $last && !$last->used_at && !$last->revoked_at && (string) $last->expires_at < $now) $f[] = self::FLAG_EXPIRED;
-            // 先方に返事を待っているはずなのに、今の段階のリンクを送っていない（期限切れは上の印）。
-            // 先方の返事が無い応募・確認事項に未回答・先方の候補をこちらで調整中の間は出さない
+            // プロバイダーが返事を待っているはずなのに、今の段階のリンクを送っていない（期限切れは上の印）。
+            // プロバイダーの返事が無い応募・確認事項に未回答・プロバイダーの候補をこちらで調整中の間は出さない
             if ($rows->isNotEmpty() && !in_array(self::FLAG_QUESTION, $f, true) && ($kind = self::currentKind($a))) {
                 $iv = self::currentInterview((int) $a->id);
                 $alive = $links->get($a->case_id.'-'.$a->engineer_id, collect())->contains(fn ($l) => $l->kind === $kind && $l->outbox_id && !$l->used_at && !$l->revoked_at
@@ -1213,80 +1297,91 @@ class UpperFlow
             ->merge(DB::table('pv_links')->whereNotNull('application_id')->pluck('application_id'))->filter()->unique()->values()->all();
     }
 
-    // v0.47.0 「あなたの番」：担当者に次の操作がある応募を、1件につき1行。$sesId が null なら全社（管理者が見る）
-    public static function turns(?int $sesId): array
+    // v0.55.0 進行中の上位調整：結果が出て応募が終わる（見送り・取り下げ）か、契約を登録するまで、1件につき1行を出し続ける（⑦）。
+    // 担当者に操作があるもの（act）を先に、残りは更新の新しい順。$sesId が null なら全社（管理者が見る）。
+    // 中身は progress() から作る（同じ判定を2か所に書かない）
+    public static function active(?int $sesId): array
     {
-        // 上から先に当たった1つだけ出す [やること => [画面の文, ボタンの文]]
-        $order = [
-            self::FLAG_QUESTION => ['先方の確認事項に答える', '答える'],
-            self::FLAG_RELAY => ['結果を本人に伝える', '本人に伝える'],
-            self::FLAG_ASK => ['本人に相談する（同席を決める）', '相談する'],
-            self::FLAG_SEND => ['先方へ日程を送る', '日程を送る'],
-            self::FLAG_NOTIFY => ['本人に通達する', '通達する'],
-            self::FLAG_CONTRACT => ['契約を登録する', '契約を登録'],
-            self::FLAG_EXPIRED => ['先方へリンクを送り直す（期限切れ）', '送り直す'],
-            self::FLAG_NOLINK => ['先方へリンクを送り直す（未送付）', '送り直す'],
+        // 担当者に操作があるときの、一行の文とボタンの文（now の種類ごと）
+        $acts = [
+            'question' => ['プロバイダーの確認事項に答える', '答える'],
+            'relay' => ['結果をエンジニアに伝える', 'エンジニアに伝える'],
+            'ask' => ['エンジニアに日程を聞く', '日程を聞く'],
+            'send' => ['プロバイダーへ日程を送る', '日程を送る'],
+            'notify' => ['エンジニアに日時を知らせる', '知らせる'],
+            'contract' => ['契約を登録する', '契約を登録'],
+            'relink' => ['プロバイダーへリンクを送り直す', '送り直す'],
         ];
+        $waits = ['wait_eg' => 'エンジニアの回答待ち', 'wait_pv' => 'プロバイダーの確定待ち', 'wait_result' => 'プロバイダーの結果待ち', 'wait_reply' => 'プロバイダーの返事待ち'];
         $apps = DB::table('applications as a')->join('cases as c', 'c.id', '=', 'a.case_id')->join('engineers as e', 'e.id', '=', 'a.engineer_id')
             ->join('ses_companies as s', 's.id', '=', 'a.ses_id')
             ->whereIn('a.id', self::flowAppIds())->when($sesId !== null, fn ($q) => $q->where('a.ses_id', $sesId))
             ->orderByDesc('a.updated_at')->orderByDesc('a.id')
-            ->get(['a.id', 'a.code', 'a.status', 'c.code as case_code', 'c.title', 'e.code as eg_code', 'e.name as eg_name', 's.code as ses_code', 's.name as ses_name']);
+            ->get(['a.id', 'a.code', 'a.status', 'a.case_id', 'c.code as case_code', 'c.title', 'e.code as eg_code', 'e.name as eg_name', 's.code as ses_code', 's.name as ses_name']);
         $ids = $apps->pluck('id')->all();
-        $flags = self::flags($ids);
-        $contracts = DB::table('contracts')->whereIn('application_id', $ids)->pluck('application_id')->flip();
+        $replies = DB::table('pv_replies')->whereIn('application_id', $ids)->get()->groupBy('application_id');
+        $pending = self::pendingRelay($ids);
         $out = [];
         foreach ($apps as $a) {
-            $mine = $flags[(int) $a->id] ?? [];
-            // 契約の済んだ応募は、確認事項が残っているときだけ
-            if (isset($contracts[$a->id])) $mine = array_intersect($mine, [self::FLAG_QUESTION]);
-            foreach ($order as $flag => [$do, $btn]) {
-                if (!in_array($flag, $mine, true)) continue;
-                $out[] = ['id' => (int) $a->id, 'app' => $a->code, 'case_code' => $a->case_code, 'title' => $a->title, 'eg_code' => $a->eg_code, 'eg_name' => $a->eg_name,
-                    'ses_code' => $a->ses_code, 'ses_name' => $a->ses_name, 'do' => $do, 'btn' => $btn, 'url' => "/applications/{$a->id}/upper"];
-                break;
-            }
+            $iv = self::currentInterview((int) $a->id);
+            $p = self::progress($a, $iv, $replies->get($a->id, collect()), $pending->get($a->id, collect()), false);
+            if ($p['now'] === 'closed') continue; // 応募が終わった（見送り・取り下げ）か、契約を登録した
+            $act = isset($acts[$p['now']]);
+            [$do, $btn] = $acts[$p['now']] ?? [$waits[$p['now']] ?? ($p['now'] === 'wait_interview' ? '面談 '.fmt_dt($iv->scheduled_at) : $p['say']), null];
+            $out[] = ['id' => (int) $a->id, 'app' => $a->code, 'case_code' => $a->case_code, 'title' => $a->title, 'eg_code' => $a->eg_code, 'eg_name' => $a->eg_name,
+                'ses_code' => $a->ses_code, 'ses_name' => $a->ses_name, 'step' => $p['at'] + 1, 'step_name' => $p['steps'][$p['at']], 'who' => $p['turn'] ?? '—',
+                'do' => $do, 'act' => $act, 'btn' => $btn, 'url' => "/applications/{$a->id}/upper"];
         }
+        // 操作のあるものを先に（同じ中では、更新の新しい順のまま）
+        usort($out, fn ($x, $y) => (int) $y['act'] <=> (int) $x['act']); // PHP 8 の usort は、同じ値の並びを変えない
         return $out;
     }
 
-    // v0.47.0 段階の帯（いまどこか・番はだれか）と、担当者の画面で出す「いまやること」の種類。
-    // $iv は今の面談。本人に見せるとき（$forEg）は、viewInterview を通した行を渡す（伝える前のことは出さない）
-    // 戻り：['steps' => 7つの段の名前, 'at' => 今の段（0〜6）, 'turn' => '担当者'|'本人'|'先方'|null, 'say' => 一行の説明, 'now' => 種類]
+    // v0.55.0 段階の帯（いまどこか・次の対応はだれか）と、担当者の画面で出す「いまやること」の種類。
+    // $iv は今の面談。エンジニアに見せるとき（$forEg）は、viewInterview を通した行を渡す（伝える前のことは出さない）
+    // 戻り：['steps' => 6つの段の名前, 'at' => 今の段（0〜5）, 'turn' => '担当者'|'エンジニア'|'プロバイダー'|null, 'say' => 一行の説明, 'now' => 種類]
     public static function progress(object $app, ?object $iv, Collection $replies, Collection $pending, bool $forEg): array
     {
         $stage = $iv->stage ?? null;
-        $at = self::STAGE_STEP[$stage] ?? ($iv && $iv->scheduled_at ? 6 : 0);
+        $at = self::STAGE_STEP[$stage] ?? ($iv && $iv->scheduled_at ? self::LAST_STEP : 0);
+        // 決定のあと、面談の日を過ぎたら「結果通知」の段
+        $past = $stage === 'notified' && $iv->scheduled_at && substr((string) $iv->scheduled_at, 0, 10) < now()->format('Y-m-d');
+        if ($past) $at = self::LAST_STEP;
         $r = fn (string $now, ?string $turn, string $say, ?int $step = null) => ['steps' => self::FLOW_STEPS, 'at' => $step ?? $at, 'turn' => $turn, 'say' => $say, 'now' => $now];
         $contract = DB::table('contracts')->where('application_id', $app->id)->exists();
+        $last = self::LAST_STEP;
 
-        if (in_array($app->status, ['rejected', 'withdrawn'], true)) return $r('closed', null, 'この応募は終わりました。', 6);
-        if (!$forEg && self::openQuestion($replies)) return $r('question', '担当者', '先方から確認事項が届いています。回答を送ってください。');
-        if ($contract) return $r('closed', null, '契約しました。', 6);
-        // 本人には、担当者が伝える前の返事は出さない。面談が取りやめになった返事は、帯の最後（結果）に置く
-        if (!$forEg && $pending->isNotEmpty()) return $r('relay', '担当者', '先方の返事を、まだ本人に伝えていません。', $app->status === 'won' || !$iv ? 6 : null);
+        if (in_array($app->status, ['rejected', 'withdrawn'], true)) return $r('closed', null, 'この応募は終わりました。', $last);
+        if (!$forEg && self::openQuestion($replies)) return $r('question', '担当者', 'プロバイダーから確認事項が届いています。回答を送ってください。');
+        if ($contract) return $r('closed', null, '契約しました。', $last);
+        // エンジニアには、担当者が伝える前の返事は出さない。面談が取りやめになった返事は、帯の最後（結果）に置く
+        if (!$forEg && $pending->isNotEmpty()) return $r('relay', '担当者', 'プロバイダーの返事を、まだエンジニアに伝えていません。', $app->status === 'won' || !$iv ? $last : null);
 
         if ($stage === 'pv_offered') {
-            return $r('ask', '担当者', $forEg ? '面談の依頼が来ました。担当者が確認しています（回答はまだ不要です）。' : '面談の依頼が来ました。同席するかを決めて、本人に相談してください。');
+            return $r('ask', '担当者', $forEg ? '面談の依頼が来ました。担当者が確認しています。確認が届いたら、ご都合を回答してください。' : '面談の依頼が来ました。エンジニアに日程を聞いてください。');
         }
         if ($stage === 'eg_asked') {
-            return $r('wait_eg', '本人', $forEg ? '担当者から相談が届いています。ご都合を回答してください。' : '本人に相談しました。回答を待っています。');
+            return $r('wait_eg', 'エンジニア', $forEg ? '面談の依頼が来ています。ご都合を回答してください。' : 'エンジニアの回答を待っています。');
         }
         if ($stage === 'eg_answered') {
-            return $r('send', '担当者', $forEg ? '回答を受け付けました。担当者が先方へ送ります。' : '本人の回答が届きました。先方へ日程を送ってください。');
+            return $r('send', '担当者', $forEg ? '回答を受け付けました。担当者がプロバイダーへ送ります。' : 'エンジニアの回答が届きました。プロバイダーへ日程を送ってください。');
         }
-        if ($stage === 'confirmed') return $r('notify', '担当者', '面談の日時が決まりました。本人に知らせてください。');
-        if ($app->status === 'won') return $r('contract', '担当者', $forEg ? '合格です。担当者が契約の手続きをしています。' : '合格です。契約を登録してください。', 6);
-        // 先方の番のはずなのに、先方の手元に使えるリンクが無い
+        if ($stage === 'confirmed') return $r('notify', '担当者', '面談の日時が決まりました。エンジニアに知らせてください。');
+        if ($app->status === 'won') return $r('contract', '担当者', $forEg ? '合格です。担当者が契約の手続きをしています。' : '合格です。契約を登録してください。', $last);
+        // プロバイダーの対応のはずなのに、プロバイダーの手元に使えるリンクが無い
         if (!$forEg && array_intersect(self::flags([(int) $app->id])[(int) $app->id] ?? [], [self::FLAG_EXPIRED, self::FLAG_NOLINK])) {
-            return $r('relink', '担当者', '先方に使えるリンクがありません。リンクを送り直してください。');
+            return $r('relink', '担当者', 'プロバイダーに使えるリンクがありません。リンクを送り直してください。');
         }
-        if ($stage === 'sent_pv') return $r('wait_pv', '先方', '先方が日時を確定するのを待っています。');
+        if ($stage === 'sent_pv') return $r('wait_pv', 'プロバイダー', 'プロバイダーが日時を確定するのを待っています。');
         if ($stage === 'notified') {
-            return $r('wait_result', '先方', $forEg ? '面談の日時が決まっています。前に「面談対策の Q&A」に目を通してください。' : '面談の日時を本人に知らせました。面談のあと、先方の結果を待ちます。');
+            $when = fmt_dt($iv->scheduled_at);
+            if (!$past) {
+                return $r('wait_interview', 'エンジニア・担当者', $forEg ? '面談の日時が決まっています（'.$when.'）。前に「面談対策の Q&A」に目を通してください。' : "面談は {$when} です。エンジニアにも知らせました。");
+            }
+            return $r('wait_result', 'プロバイダー', '面談のあと、プロバイダーの結果を待ちます。');
         }
-        if ($iv && ($iv->result === 'hold' || (!$stage && $iv->result === 'pending' && $iv->scheduled_at))) return $r('wait_result', '先方', '先方の面談の結果を待っています。', 6);
-        return $r('wait_reply', '先方', '先方の返事を待っています。');
+        if ($iv && ($iv->result === 'hold' || (!$stage && $iv->result === 'pending' && $iv->scheduled_at))) return $r('wait_result', 'プロバイダー', 'プロバイダーの面談の結果を待っています。', $last);
+        return $r('wait_reply', 'プロバイダー', 'プロバイダーの返事を待っています。');
     }
 
     // 担当企業の担当者の「今やること」（自社のエンジニアの応募だけ。ほかの企業の応募は出さない）
@@ -1303,7 +1398,7 @@ class UpperFlow
             $url = "/applications/{$a->id}/upper";
             foreach ($flags[(int) $a->id] ?? [] as $f) $out[] = ['text' => "{$who} さん「{$a->title}」：{$f}", 'do' => '上位調整の画面で進める', 'url' => $url];
             if (isset($asked[$a->id]) && !in_array($a->status, ['rejected', 'withdrawn'], true)) {
-                $out[] = ['text' => "{$who} さん「{$a->title}」：エンジニアの日程の回答待ち", 'do' => 'ご本人に声をかける（代わりに記録もできます）', 'url' => $url];
+                $out[] = ['text' => "{$who} さん「{$a->title}」：エンジニアの日程の回答待ち", 'do' => 'エンジニアに声をかける（代わりに記録もできます）', 'url' => $url];
             }
         }
         return $out;

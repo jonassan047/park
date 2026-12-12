@@ -137,10 +137,10 @@ class CaseMail
         $s = [];
         if ($score['score'] < Matcher::threshold()) $s[] = "点数が低め（{$score['score']}点）。送らないほうが、成約率は上がります";
         if ($score['missing']) $s[] = '足りない点：'.implode('、', $score['missing']).'。メールで経験を聞いてみてください';
-        if ($c->price && $e->min_price && (float) $e->min_price > (float) $c->price) $s[] = '本人の下限の単価（'.man($e->min_price).'）が、案件（'.man($c->price).'）より高い';
-        if ($c->start_date && $e->available_from && $e->available_from > $c->start_date) $s[] = '本人が動ける日（'.fmt_date($e->available_from).'）が、開始より後';
+        if ($c->price && $e->min_price && (float) $e->min_price > (float) $c->price) $s[] = 'エンジニアの下限の単価（'.man($e->min_price).'）が、案件（'.man($c->price).'）より高い';
+        if ($c->start_date && $e->available_from && $e->available_from > $c->start_date) $s[] = 'エンジニアが動ける日（'.fmt_date($e->available_from).'）が、開始より後';
         if ($e->status === 'working') $s[] = '今は稼働中です';
-        if (!$e->self_confirmed_at) $s[] = '本人が登録の内容をまだ確認していないので、応募は確認のあとになります';
+        if (!$e->self_confirmed_at) $s[] = 'エンジニアが登録の内容をまだ確認していないので、応募は確認のあとになります';
         $p = self::pastReplies($e->id);
         if ($p['declined'] >= 2) $s[] = "これまでの案内を{$p['declined']}回見送っています".($p['reasons'] ? '（'.implode('、', array_slice($p['reasons'], 0, 3)).'）' : '');
         return $s;

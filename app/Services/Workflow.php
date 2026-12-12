@@ -1078,7 +1078,7 @@ class Workflow
             'rejected' => '今回は見送りとなりました。'.($reason ? "理由：{$reason}。" : '').($note ? "{$note}。" : '').'次の案件に活かします。',
             'withdrawn' => '応募を取り下げました。',
         ];
-        // 見送り・取り下げ：調整中の面談は取りやめ、先方のリンクは使えなくする（v0.44.0）
+        // 見送り・取り下げ：調整中の面談は取りやめ、プロバイダーのリンクは使えなくする（v0.44.0）
         if (in_array($status, ['rejected', 'withdrawn'], true)) UpperFlow::closeFlow($appId, (int) $a->case_id, (int) $a->engineer_id);
         if ($notify && isset($msgs[$status])) {
             N::toEg($a->engineer_id, "{$label}：{$a->title}".Ids::tag($a->code), $msgs[$status], "/applications/$appId", true, 'status');
@@ -1173,7 +1173,7 @@ class Workflow
         $subject = "面談の日時が決まりました：{$a->title}（{$iv->round} 次）".Ids::tag($a->code);
         N::toEg($a->engineer_id, $subject, "面談：{$whenText}\n\n面談の前に「面談対策の Q&A」に目を通してください。", "/interviews/$ivId", true, 'interview');
         N::toSes($a->ses_id, $subject, "面談：{$whenText}", "/interviews/$ivId", true, 'interview');
-        return ['type' => 'ok', 'msg' => '保存しました。面談の日時を、本人と SES に知らせました。'];
+        return ['type' => 'ok', 'msg' => '保存しました。面談の日時を、エンジニアと SES に知らせました。'];
     }
 
     public static function interviewResult(int $ivId, string $result, ?string $feedback, $actor): void

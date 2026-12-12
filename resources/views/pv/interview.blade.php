@@ -21,6 +21,12 @@
         </div>
     </section>
     <section class="card">
+        <header><h2>担当者の同席</h2></header>
+        <div class="body">
+            @include('pv._attend', ['attend' => $iv->attend_req ?? null, 'who' => $sesName ?? ''])
+        </div>
+    </section>
+    <section class="card">
         <header><h2>議題・連絡事項</h2></header>
         <div class="body">
             <label class="field"><span>面談の中心的な議題<i>必須</i></span><textarea name="agenda" rows="4" maxlength="1000" required>{{ old('agenda', $iv->request_note ?? '') }}</textarea></label>

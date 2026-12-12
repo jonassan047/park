@@ -1,10 +1,10 @@
 @extends('layouts.app', ['title' => '上位調整', 'wide' => true])
 @section('content')
 @if($pager['total'])
-{{-- v0.47.0 上に「あなたの番」、次に進んでいる面談の段階の帯、下にすべての応募 --}}
-<x-card title="あなたの番（{{ $turns->count() }}件）" class="turn-card">
+{{-- v0.55.0 上に「回答・確認が必要な面談」、次に進んでいる面談の段階の帯、下にすべての応募 --}}
+<x-card title="回答・確認が必要な面談（{{ $turns->count() }}件）" class="turn-card">
 @if($turns->isEmpty())
-<p class="muted">いま、あなたの番の応募はありません。</p>
+<p class="muted">いま、回答・確認が必要な面談はありません。</p>
 @else
 <div class="tablewrap"><table class="my-turn">
 <thead><tr><th>応募</th><th>案件</th><th>やること</th><th></th></tr></thead>

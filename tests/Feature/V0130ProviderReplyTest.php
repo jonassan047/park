@@ -202,7 +202,7 @@ class V0130ProviderReplyTest extends TestCase
         $c = DB::table('case_mails')->find($cm->id);
         $this->assertSame('interested', $c->reply);
         $this->assertSame('pending', $c->result);
-        $this->assertSame(1, $this->notes(self::EG1, '先方へご返事を伝えました%'));
+        $this->assertSame(1, $this->notes(self::EG1, 'プロバイダーへご返事を伝えました%'));
         // 2 回目は送らない
         $this->as(self::SES1)->post("/provider-mails/{$d->id}/send");
         $this->assertSame($before + 1, DB::table('mail_outbox')->count());
@@ -356,16 +356,16 @@ class V0130ProviderReplyTest extends TestCase
         $this->as(self::SES1)->post("/case-mails/{$cm->id}/result", ['result' => 'passed', 'note' => '架空のメモ'])->assertRedirect();
         $c = DB::table('case_mails')->find($cm->id);
         $this->assertSame(['passed', '架空のメモ'], [$c->result, $c->result_note]);
-        $this->assertSame(1, $this->notes(self::EG1, '先方から合格の連絡がありました%'));
+        $this->assertSame(1, $this->notes(self::EG1, 'プロバイダーから合格の連絡がありました%'));
         $this->assertSame(0, DB::table('app_notifications')->where('body', 'like', '%架空のメモ%')->count());
         // 同じ値をもう一度
         $res = CaseResult::set(User::find($this->uid(self::SES1)), $cm->id, 'passed', '架空のメモ');
         $this->assertSame('warn', $res['type']);
-        $this->assertSame(1, $this->notes(self::EG1, '先方から合格の連絡がありました%'));
+        $this->assertSame(1, $this->notes(self::EG1, 'プロバイダーから合格の連絡がありました%'));
         // 結果待ちはお知らせなし
         $cm2 = $this->sendMail(self::SES1, $this->eg2);
         CaseResult::set(User::find($this->uid(self::SES1)), $cm2->id, 'pending', null);
-        $this->assertSame(0, $this->notes(self::EG2, '先方%'));
+        $this->assertSame(0, $this->notes(self::EG2, 'プロバイダー%'));
     }
 
     public function test_result_for_other_company_eg_notifies_their_staff(): void

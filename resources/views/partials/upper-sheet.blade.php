@@ -38,7 +38,7 @@
 @if($closed)<span class="upper-state">{{ lbl('appStatus', $g->app->status) }}</span>@endif
 @if($asAdmin)<span class="upper-state"><x-code :v="$g->ses_code" />　{{ $g->ses_name }}</span>@endif
 @if($g->stage)<span class="upper-state">{{ badge('ivStage', $g->stage) }}</span>@endif
-{{-- 段階の札「決定（本人へ未通達）」と同じ文は、重ねて出さない --}}
+{{-- 段階の札「決定（エンジニアへ未連絡）」と同じ文は、重ねて出さない --}}
 @foreach($g->flags as $flag)@continue($g->stage === 'confirmed' && $flag === \App\Services\UpperFlow::FLAG_NOTIFY)<span class="upper-state bad-text">{{ $flag }}</span>@endforeach
 <span class="upper-state"><a class="apply-link" href="{{ $upperUrl }}">上位調整を開く</a></span></td>
 @endif

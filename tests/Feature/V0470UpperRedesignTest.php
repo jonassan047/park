@@ -11,7 +11,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
-// v0.47.0 先方の画面の見た目／担当者の同席 → 本人に相談／上位調整の画面（PLAN-v0470.md）。名前・アドレスはすべて架空
+// v0.47.0 プロバイダーの画面の見た目／上位調整の画面（PLAN-v0470.md）。v0.55.0 で手順を直した
+// （同席は依頼のときにプロバイダーが選ぶ・エンジニアが先に回答・確定は自動で知らせる）。名前・アドレスはすべて架空
 class V0470UpperRedesignTest extends TestCase
 {
     use RefreshDatabase;
@@ -31,7 +32,7 @@ class V0470UpperRedesignTest extends TestCase
 
     // ---------- 道具 ----------
 
-    // ログインしていない人（先方）になる
+    // ログインしていない人（プロバイダー）になる
     private function pv(): static
     {
         $this->flushSession();
@@ -78,7 +79,7 @@ class V0470UpperRedesignTest extends TestCase
         foreach (DB::table('mail_outbox')->where('to_email', $this->pvMail)->orderByDesc('id')->pluck('body') as $body) {
             if (preg_match('#/p/([0-9a-f]{48})/'.$action.'\b#', $body, $m)) return $m[1];
         }
-        $this->fail("先方あてのメールに {$action} のリンクが無い");
+        $this->fail("プロバイダーあてのメールに {$action} のリンクが無い");
     }
 
     private function pvGet(string $token, string $action): string
@@ -99,12 +100,13 @@ class V0470UpperRedesignTest extends TestCase
         return now()->addDays($n)->format('Y-m-d');
     }
 
-    private function request(): array
+    // $attend：プロバイダーが選ぶ担当者の同席（must／no／either）
+    private function request(string $attend = 'either'): array
     {
         return ['slots' => [['kind' => 'exact', 'date' => $this->day(5), 'from' => '10:00', 'to' => '11:00'],
             ['kind' => 'exact', 'date' => $this->day(6), 'from' => '14:00'],
             ['kind' => 'rough', 'date_r' => $this->day(7), 'part' => 'pm']],
-            'style' => 'online', 'online_info' => 'https://meet.example.test/x', 'agenda' => 'V0470TOPIC'];
+            'style' => 'online', 'online_info' => 'https://meet.example.test/x', 'agenda' => 'V0470TOPIC', 'attend' => $attend];
     }
 
     private function app1(): object
@@ -123,9 +125,20 @@ class V0470UpperRedesignTest extends TestCase
             ->pluck('id')->map(fn ($v) => (int) $v)->all();
     }
 
-    private function ask(array $data)
+    // エンジニアに聞き直す（入力はひとことだけ）
+    private function ask(array $data = [])
     {
         return $this->as(self::SES1)->post('/interviews/'.$this->iv()->id.'/upper/ask', $data);
+    }
+
+    private function sendPv(array $data = [])
+    {
+        return $this->as(self::SES1)->post('/interviews/'.$this->iv()->id.'/upper/send-pv', $data);
+    }
+
+    private function egAnswer(int $eid, array $data)
+    {
+        return $this->as($this->eg($eid))->post('/eg/interviews/'.$this->iv()->id.'/answer', $data);
     }
 
     private function page(string $who, string $url): string
@@ -148,22 +161,28 @@ class V0470UpperRedesignTest extends TestCase
         return (string) DB::table($table)->where('id', $id)->value('code');
     }
 
-    // 担当者の画面：段階の帯・番の札・「いまやること」がちょうど1つ
+    // 担当者の画面：段階の帯・次の対応の札・「いまやること」がちょうど1つ
     private function assertNow(string $title, string $turn): string
     {
         $h = $this->page(self::SES1, '/applications/'.$this->app1()->id.'/upper');
         $this->assertStringContainsString('class="flow-steps upper-steps', $h);
         $this->assertSame(1, substr_count($h, 'aria-current="step"'), $title);
-        $this->assertStringContainsString('いまの番：<b>'.$turn.'</b>', $h, $title);
+        $this->assertStringContainsString('次の対応：<b>'.$turn.'</b>', $h, $title);
         $this->assertSame(1, substr_count($h, 'class="card now-card'), $title);
         $this->assertMatchesRegularExpression('#class="card now-card[^"]*">\s*<header><h2>'.preg_quote($title, '#').'</h2>#u', $h);
         return $h;
     }
 
-    // 「あなたの番」の表（無ければ空）
+    // 「進行中の上位調整」の表（無ければ空）
     private function myTurn(string $who, string $url = '/ses/upper'): string
     {
         return preg_match('#<table class="my-turn">.*?</table>#s', $this->page($who, $url), $m) ? $m[0] : '';
+    }
+
+    // 表の行の数（見出しの行は数えない）
+    private function rows(string $table): int
+    {
+        return preg_match('#<tbody>(.*?)</tbody>#s', $table, $m) ? substr_count($m[1], '<tr') : 0;
     }
 
     // 全員の画面が壊れずに開ける
@@ -178,7 +197,7 @@ class V0470UpperRedesignTest extends TestCase
         foreach ($pages as $who => $urls) foreach ($urls as $url) $this->as($who)->get($url)->assertOk();
     }
 
-    // ---------- 先方の画面（AC01〜AC04） ----------
+    // ---------- プロバイダーの画面（AC01〜AC04） ----------
 
     private function assertPvFrame(string $h, bool $hasTitle = true): void
     {
@@ -203,6 +222,13 @@ class V0470UpperRedesignTest extends TestCase
             foreach (['十七テスト案件', 'A.A'] as $x) $this->assertStringContainsString($x, $h);
         }
         $h = $this->pvGet($t, 'interview');
+        // v0.55.0 担当者の同席（必要・不要・どちらでも良い）を選ぶ。選ばないと送れない
+        $this->assertStringContainsString('担当者の同席', $h);
+        foreach (['must', 'no', 'either'] as $k) $this->assertStringContainsString('name="attend" value="'.$k.'"', $h);
+        $noAttend = $this->request();
+        unset($noAttend['attend']);
+        $this->pv()->post("/p/$t/interview", $noAttend)->assertRedirect()->assertSessionHasErrors();
+        $this->assertSame(0, DB::table('interviews')->count());
         $this->assertSame(2, substr_count($h, 'name="slots[0][kind]"'));
         foreach (['class="slot-exact"', 'class="slot-rough"', 'name="slots[0][date_r]"', 'class="slot-more"'] as $x) $this->assertStringContainsString($x, $h);
         $this->assertLessThan(strpos($h, 'name="slots[3][kind]"'), strpos($h, 'class="slot-more"'));
@@ -217,6 +243,7 @@ class V0470UpperRedesignTest extends TestCase
         $done = $this->pvPost($t, 'interview', $data);
         $this->assertPvFrame($done);
         $this->assertStringContainsString('承りました', $done);
+        $this->assertStringContainsString('担当者の同席', $done);
         $slots = DB::table('interview_slots')->where('interview_id', $this->iv()->id)->orderBy('seq')->get();
         $this->assertSame($this->day(5), substr((string) $slots[0]->slot_date, 0, 10));
         $this->assertSame('rough', $slots[2]->kind);
@@ -225,18 +252,19 @@ class V0470UpperRedesignTest extends TestCase
         $this->assertPvFrame($this->pvGet($t, 'interview')); // 使用済み
 
         $ids = $this->slotIds();
-        $this->ok($this->ask(['attend' => '0']));
-        $this->ok($this->as($this->eg($eid))->post('/eg/interviews/'.$this->iv()->id.'/answer', ['ok' => $ids]));
-        $this->ok($this->as(self::SES1)->post('/interviews/'.$this->iv()->id.'/upper/send-pv', []));
+        $this->assertSame('eg_asked', $this->iv()->stage); // 依頼のあと、すぐエンジニアが回答できる
+        $this->ok($this->egAnswer($eid, ['ok' => $ids]));
+        $this->ok($this->sendPv(['attend' => '0']));
         $tc = $this->token('confirm');
         $c = $this->pvGet($tc, 'confirm');
         $this->assertPvFrame($c);
-        $this->assertStringNotContainsString(UpperFlow::ATTEND_LINE, $c);
+        $this->assertStringNotContainsString('当日は担当者も同席いたします。', $c);
         // 大まかな候補は、日付と開始が要る
         $this->pv()->post("/p/$tc/confirm", ['slot_id' => $ids[2], 'style' => 'online'])->assertRedirect()->assertSessionHasErrors();
         // 日時指定の候補は、選ぶだけで送れる
         $this->pvPost($tc, 'confirm', ['slot_id' => $ids[0], 'style' => 'online']);
         $this->assertSame($this->day(5).' 10:00', substr((string) $this->iv()->scheduled_at, 0, 16));
+        $this->assertSame('notified', $this->iv()->stage); // 確定のあと、通達の手順を通らない
 
         $tr = $this->token('result');
         $this->assertPvFrame($this->pvGet($tr, 'result')); // 面談の日の前の案内
@@ -249,186 +277,237 @@ class V0470UpperRedesignTest extends TestCase
         $this->assertMatchesRegularExpression('#@media \(max-width: 560px\) \{\s*\.pv #', $css);
     }
 
-    // ---------- 流れ（AC05〜AC12・AC14〜AC17・AC22） ----------
+    // ---------- 流れ（v0.55.0：①依頼 → ②エンジニア → ③担当者 → ④確定 → ⑤自動で知らせる → ⑥結果） ----------
 
-    public function test_flow_staff_decides_attendance_then_asks_engineer(): void
+    public function test_flow_new_steps_either(): void
     {
         $eid = $this->propose();
         $eg = $this->eg($eid);
-        $this->pvPost($this->token('interview'), 'interview', $this->request());
+        $this->pvPost($this->token('interview'), 'interview', $this->request('either'));
         $app = $this->app1();
         $iv = $this->iv();
         $ids = $this->slotIds();
         $answerUrl = "/eg/interviews/{$iv->id}/answer";
 
-        // AC06 依頼が来た時点
-        $this->assertSame('pv_offered', $iv->stage);
+        // ①② 依頼が来た時点：エンジニアにすぐ届き、担当者の一覧にも出る
+        $this->assertSame('eg_asked', $iv->stage);
+        $this->assertSame('either', $iv->attend_req);
+        $this->assertNull($iv->staff_attend);
         $this->assertSame(1, $this->noteCount(self::SES1, '面談の依頼が来ました'));
-        $this->assertContains(UpperFlow::FLAG_ASK, UpperFlow::flags([(int) $app->id])[(int) $app->id]);
-        $this->assertStringContainsString(UpperFlow::FLAG_ASK, collect(Todo::ses($this->sesId(self::SES1)))->pluck('text')->implode('|'));
+        $this->assertSame(1, $this->noteCount($eg, '面談の依頼が来ました'));
         $note = $this->lastNote($eg, '面談の依頼が来ました');
-        $this->assertStringContainsString('回答はまだ不要', $note->body);
+        $this->assertStringContainsString('ご都合を回答してください', $note->body);
+        $this->assertStringContainsString('担当者の同席は、担当者が決めます', $note->body);
+        $this->assertStringNotContainsString('回答はまだ不要', $note->body);
         foreach (['meet.example.test', self::PROV_NAME] as $x) $this->assertStringNotContainsString($x, $note->body);
+        $this->assertStringNotContainsString('本人', $note->body);
+        $this->assertStringNotContainsString('先方', $note->body);
         $h = $this->page($eg, $answerUrl);
-        foreach (['V0470TOPIC', '回答はまだ不要です', 'flow-steps', 'いまの番：<b>担当者</b>'] as $x) $this->assertStringContainsString($x, $h);
-        $this->assertStringNotContainsString('name="ok[]"', $h);
-        $this->bad($this->as($eg)->post($answerUrl, ['ok' => [$ids[0]]]));
-        $this->assertSame('pv_offered', $this->iv()->stage);
-        $this->assertStringNotContainsString('面談の日程の回答', collect(Todo::eg($eid))->pluck('text')->implode('|'));
-        // AC12 相談の前は、代理の記録はできない
-        $this->bad($this->as(self::SES1)->post("/interviews/{$iv->id}/upper/eg-answer", ['ok' => [$ids[0]]]));
-
-        // AC14・AC17・AC22
-        $this->assertNow('同席を決めて、本人に相談する', '担当者');
+        foreach (['V0470TOPIC', 'flow-steps', '次の対応：<b>エンジニア</b>', 'name="ok[]"'] as $x) $this->assertStringContainsString($x, $h);
+        $this->assertStringNotContainsString('回答はまだ不要', $h);
+        $this->assertStringContainsString('面談の日程の回答', collect(Todo::eg($eid))->pluck('text')->implode('|'));
+        $this->assertNow('エンジニアの回答待ち', 'エンジニア');
         foreach ([self::SES1, self::AS2] as $who) {
             $list = $this->myTurn($who);
-            $this->assertSame(1, substr_count($list, '<tr><td>'), $who);
+            $this->assertSame(1, $this->rows($list), $who);
             foreach ([$app->code, $this->code('engineers', $eid), $this->code('cases', $this->w['cid'])] as $c) $this->assertStringContainsString('<span class="code">'.$c.'</span>', $list);
-            $all = $this->page($who, '/ses/upper');
-            $this->assertStringNotContainsString('class="subtabs"', $all);
-            $this->assertStringContainsString('href="'.url('/ses/upper').'" class="tab on"', $all);
+            $this->assertStringContainsString('② 確認・日程調整（エンジニア）', $list);
+            $this->assertStringContainsString('進行中の上位調整（1件）', $this->page($who, '/ses/upper'));
         }
-        $this->assertStringNotContainsString($app->code, $this->myTurn(self::SES2));
+        $this->assertSame('', $this->myTurn(self::SES2));
         $admin = $this->page(self::ADMIN, '/admin/upper');
-        $this->assertStringNotContainsString('class="subtabs"', $admin);
-        $this->assertStringContainsString('担当者の番（1件）', $admin);
+        $this->assertStringContainsString('進行中の上位調整（全社・1件）', $admin);
         $this->assertStringContainsString('<span class="code">'.$this->code('ses_companies', $this->sesId(self::SES1)).'</span>', $this->myTurn(self::ADMIN, '/admin/upper'));
         $this->screens($eid);
-
-        // AC07 相談する
-        $this->bad($this->ask([]));
-        $this->bad($this->ask(['attend' => '1']));
-        foreach ([self::SES2, self::SES3, $eg, self::ADMIN] as $who) {
-            $this->as($who)->post("/interviews/{$iv->id}/upper/ask", ['attend' => '0'])->assertForbidden();
-        }
-        $this->ok($this->ask(['attend' => '1', 'staff_ok' => [$ids[0], $ids[2]], 'note' => 'NOTE0470']));
-        $iv = $this->iv();
-        $this->assertSame('eg_asked', $iv->stage);
-        $this->assertSame(1, (int) $iv->staff_attend);
-        $this->assertSame((int) $this->user(self::SES1)->id, (int) $iv->asked_by);
-        $mine = DB::table('interview_slots')->where('interview_id', $iv->id)->orderBy('seq')->pluck('staff_ok')->map(fn ($v) => $v === null ? null : (int) $v)->all();
-        $this->assertSame([1, null, 1], $mine);
-        $this->assertSame(1, $this->noteCount($eg, '担当者から面談の日程の相談が届きました'));
-        $this->assertSame(1, $this->noteCount(self::SES1, '本人に面談の日程を相談しました'));
-        $h = $this->page($eg, $answerUrl);
-        foreach (['担当者も同席します', 'NOTE0470', 'name="ok[]" value="'.$ids[0].'"', 'name="ok[]" value="'.$ids[2].'"', 'いまの番：<b>本人</b>'] as $x) $this->assertStringContainsString($x, $h);
-        $this->assertStringNotContainsString('name="ok[]" value="'.$ids[1].'"', $h);
-        $list = $this->page($eg, '/eg/applications');
-        foreach (['あなたの番（1件）', '日程を回答する', 'flow-steps'] as $x) $this->assertStringContainsString($x, $list);
-        $this->assertStringContainsString('面談の日程の回答', collect(Todo::eg($eid))->pluck('text')->implode('|'));
-        $this->assertSame('', $this->myTurn(self::SES1));
-
-        // AC15 まとめと折りたたみ
-        $h = $this->assertNow('本人の回答待ち', '本人');
-        $this->as(self::SES1)->get("/applications/{$app->id}/upper")->assertSeeInOrder(['class="card now-card', '<h2>面談の内容（1回目）</h2>',
-            '<h2>先方とのやり取り</h2>', '<h2>届いたメール</h2>', '<h2>この応募</h2>'], false);
-        foreach (['先方の返事を代わりに記録する（電話など）', '先方用のリンク', '電話などで日時が決まった', '同席を変えて本人に相談し直す'] as $x) {
-            $this->assertStringContainsString('<summary>'.$x.'</summary>', $h);
-        }
-
-        // AC08 回答（聞いていない候補は受け付けない）。直せる
-        $this->ok($this->as($eg)->post($answerUrl, ['ok' => [$ids[0], $ids[1]], 'comment' => '同席ありがとうございます']));
+        // エンジニアの確認（担当者が聞き直す）の前でも、エンジニアは回答できる。聞いていない候補は受け付けない
+        $this->ok($this->egAnswer($eid, ['ok' => [$ids[0], $ids[1]], 'comment' => 'ありがとうございます']));
         $this->assertSame('eg_answered', $this->iv()->stage);
-        $this->assertNull(DB::table('interview_slots')->where('id', $ids[1])->value('eg_ok'));
         $this->assertSame(1, $this->noteCount(self::SES1, 'エンジニアが面談の日程を回答しました'));
-        $this->ok($this->as($eg)->post($answerUrl, ['ok' => [$ids[2]]]));
-        $this->assertNow('先方へ日程を送る', '担当者');
-        $this->assertSame(1, substr_count($this->myTurn(self::SES1), '<tr><td>'));
 
-        // AC09 同席を変えて相談し直す
-        $this->ok($this->ask(['attend' => '0']));
+        // ③ 担当者：プロバイダーが「どちらでも良い」としたので、同席を自分で決める
+        $h = $this->assertNow('プロバイダーへ日程を送る', '担当者');
+        foreach (['name="attend" value="1"', 'name="staff_ok[]"', 'name="none_ok"'] as $x) $this->assertStringContainsString($x, $h);
+        $this->assertSame(1, $this->rows($this->myTurn(self::SES1)));
+        $this->assertStringContainsString('class="act"', $this->myTurn(self::SES1));
+        $this->bad($this->sendPv([]));                                  // 同席の選びが無い
+        $this->bad($this->sendPv(['attend' => '1']));                   // 同席するのに、印も足した候補も「候補なし」の印も無い
+        // 聞き直す（エンジニアにもう一度）
+        $this->ok($this->ask(['note' => 'NOTE0470']));
         $this->assertSame('eg_asked', $this->iv()->stage);
-        $this->assertSame(0, DB::table('interview_slots')->where('interview_id', $iv->id)->whereNotNull('staff_ok')->count());
-        $this->assertSame(2, $this->noteCount($eg, '担当者から面談の日程の相談が届きました'));
-        $this->assertStringContainsString('相談し直しです', $this->lastNote($eg, '担当者から面談の日程の相談が届きました')->body);
-        $h = $this->page($eg, $answerUrl);
-        foreach ($ids as $id) $this->assertStringContainsString('name="ok[]" value="'.$id.'"', $h);
-
-        // AC12 代理の記録 → もう一度同席ありで相談 → 回答
-        $this->ok($this->as(self::SES1)->post("/interviews/{$iv->id}/upper/eg-answer", ['ok' => [$ids[0]]]));
-        $this->assertSame('eg_answered', $this->iv()->stage);
-        $this->ok($this->ask(['attend' => '1', 'staff_ok' => [$ids[0]]]));
-        $this->ok($this->as($eg)->post($answerUrl, ['ok' => [$ids[0]]]));
-
-        // AC10 先方へ送る
-        $this->ok($this->as(self::SES1)->post("/interviews/{$iv->id}/upper/send-pv", []));
-        $this->assertStringContainsString(UpperFlow::ATTEND_LINE, DB::table('mail_outbox')->where('kind', 'pv-schedule')->orderByDesc('id')->value('body'));
-        $this->bad($this->ask(['attend' => '0']));
-        $this->assertNow('先方の確定待ち', '先方');
-        $this->assertSame('', $this->myTurn(self::SES1));
-        $tc = $this->token('confirm');
-        $this->assertStringContainsString(UpperFlow::ATTEND_LINE, $this->pvGet($tc, 'confirm'));
-
-        // AC11 先方が出し直す
-        $this->pvPost($tc, 'reoffer', $this->request());
+        $this->assertSame(1, $this->noteCount($eg, '担当者から面談の日程の確認が届きました'));
+        $this->assertSame(1, $this->noteCount(self::SES1, 'エンジニアに面談の日程を聞き直しました'));
+        $this->assertSame(1, (int) DB::table('interview_slots')->where('id', $ids[0])->value('eg_ok')); // 前の回答は残る
+        $this->assertStringContainsString('NOTE0470', $this->page($eg, $answerUrl));
+        $this->ok($this->egAnswer($eid, ['ok' => [$ids[0], $ids[1]]]));
+        // 同席する：出られる候補だけを送る
+        $this->ok($this->sendPv(['attend' => '1', 'staff_ok' => [$ids[0]]]));
         $iv = $this->iv();
-        $this->assertSame('pv_offered', $iv->stage);
+        $this->assertSame('sent_pv', $iv->stage);
         $this->assertSame(1, (int) $iv->staff_attend);
-        $this->assertNull($iv->asked_at);
-        $new = $this->slotIds();
-        $this->assertSame(0, DB::table('interview_slots')->whereIn('id', $new)->where(fn ($q) => $q->whereNotNull('staff_ok')->orWhereNotNull('eg_ok'))->count());
-        $h = $this->assertNow('同席を決めて、本人に相談する', '担当者');
-        $this->assertMatchesRegularExpression('#name="attend" value="1"\s+checked#', $h);
+        $this->assertSame([1, null, null], DB::table('interview_slots')->where('interview_id', $iv->id)->orderBy('seq')->pluck('staff_ok')->map(fn ($v) => $v === null ? null : (int) $v)->all());
+        $body = DB::table('mail_outbox')->where('kind', 'pv-schedule')->orderByDesc('id')->value('body');
+        $this->assertStringContainsString('当日は担当者も同席いたします。', $body);
+        $this->assertStringNotContainsString('ご要望のとおり', $body);
+        $this->bad($this->sendPv(['attend' => '0']));                    // 二重押し
+        $this->assertSame(1, DB::table('mail_outbox')->where('kind', 'pv-schedule')->count());
+        $this->assertNow('プロバイダーの確定待ち', 'プロバイダー');
+        $this->assertSame(1, $this->rows($this->myTurn(self::SES1)));
+        $this->assertStringNotContainsString('class="act"', $this->myTurn(self::SES1));
+        $tc = $this->token('confirm');
+        $c = $this->pvGet($tc, 'confirm');
+        $this->assertStringContainsString('当日は担当者も同席いたします。', $c);
+        $this->assertStringContainsString('name="slot_id" value="'.$ids[0].'"', $c);
+        $this->assertStringNotContainsString('name="slot_id" value="'.$ids[1].'"', $c);
 
-        // 相談 → 電話で確定（AC12）→ 通達の前は、本人に出ない（AC16）
-        $this->ok($this->ask(['attend' => '1', 'staff_ok' => [$new[0]]]));
-        $this->ok($this->as(self::SES1)->post("/applications/{$app->id}/upper/record", ['kind' => 'confirm', 'counterpart' => '架空の相手',
-            'date' => $this->day(5), 'from' => '15:00', 'style' => 'onsite', 'place' => '架空ビル0470', 'send_mail' => 1]));
-        $this->assertSame('confirmed', $this->iv()->stage);
-        $this->assertSame('phone', $this->iv()->confirmed_via);
-        $this->assertStringContainsString(UpperFlow::ATTEND_LINE, DB::table('mail_outbox')->where('kind', 'pv-confirmed')->orderByDesc('id')->value('body'));
-        $this->assertNow('本人に通達する', '担当者');
+        // ④⑤ 確定：すぐ「決定」になり、エンジニアと担当者に自動で届く
+        $this->pvPost($tc, 'confirm', ['slot_id' => $ids[0], 'style' => 'online']);
+        $iv = $this->iv();
+        $this->assertSame('notified', $iv->stage);
+        $this->assertNotNull($iv->notified_at);
+        $n = $this->lastNote($eg, '面談が決まりました');
+        foreach (['担当者も同席します', fmt_dt($iv->scheduled_at), 'meet.example.test'] as $x) $this->assertStringContainsString($x, $n->body);
+        $this->assertStringNotContainsString(self::PROV_NAME, $n->body);
+        $this->assertStringNotContainsString('先方', $n->body);
+        $s = $this->lastNote(self::SES1, 'プロバイダーが面談の日時を確定しました');
+        $this->assertStringContainsString('エンジニアにも知らせました', $s->body);
+        $this->assertStringNotContainsString('通達', $s->body);
         $h = $this->page($eg, $answerUrl);
-        $this->assertStringContainsString('いまの番：<b>先方</b>', $h);
-        $this->assertStringNotContainsString('架空ビル0470', $h);
-        $this->screens($eid);
+        $this->assertStringContainsString('meet.example.test', $h);
+        $this->bad($this->as(self::SES1)->post("/interviews/{$iv->id}/upper/notify", [])); // 通達のボタンは無い。押しても何も起きない
 
-        // 通達
-        $this->ok($this->as(self::SES1)->post("/interviews/{$iv->id}/upper/notify", []));
-        $this->assertStringContainsString('担当者も同席します', $this->lastNote($eg, '面談が決まりました')->body);
-        $this->assertNow('面談・先方の結果待ち', '先方');
+        // ⑦ 日程が決まっても、面談の日の前も後も、上の表から消えない
+        $this->assertNow('面談の日を待っています', 'エンジニア・担当者');
+        foreach ([self::SES1, self::AS2] as $who) $this->assertSame(1, $this->rows($this->myTurn($who)), $who);
+        $this->assertSame(1, $this->rows($this->myTurn(self::ADMIN, '/admin/upper')));
         $this->assertStringContainsString('Q&amp;A を見る', $this->page($eg, '/eg/applications'));
         $this->screens($eid);
+        $this->travelTo(now()->addDays(6));
+        $this->assertNow('プロバイダーの結果待ち', 'プロバイダー');
+        $this->assertSame(1, $this->rows($this->myTurn(self::SES1)));
+        $this->screens($eid);
 
-        // AC20 相談を挟んでも、応募の状態は面談の調整のまま（ダッシュボードの数え方は変えない）
+        // 応募の状態は面談の調整のまま（ダッシュボードの数え方は変えない）
         $this->assertSame('interview', $this->app1()->status);
     }
 
-    // ---------- AC05・AC13・AC20・AC21 ----------
+    public function test_attend_must_and_no_are_fixed_by_the_provider(): void
+    {
+        $eid = $this->propose();
+        $eg = $this->eg($eid);
+        $this->pvPost($this->token('interview'), 'interview', $this->request('must'));
+        $ids = $this->slotIds();
+        $iv = $this->iv();
+        $this->assertSame('must', $iv->attend_req);
+        $this->assertSame(1, (int) $iv->staff_attend);
+        $this->assertStringContainsString('担当者も同席します（プロバイダーの希望）', $this->lastNote($eg, '面談の依頼が来ました')->body);
+        $this->ok($this->egAnswer($eid, ['ok' => [$ids[0], $ids[1]]]));
+        $h = $this->assertNow('プロバイダーへ日程を送る', '担当者');
+        $this->assertStringNotContainsString('name="attend"', $h); // 必要＝変えられない
+        $this->assertStringContainsString('name="staff_ok[]"', $h);
+        $this->bad($this->sendPv(['attend' => '1']));              // 印0件・足した候補0件・「候補なし」の印なし
+        $this->ok($this->sendPv(['attend' => '0', 'staff_ok' => [$ids[1]]])); // attend が来ても、必要は同席のまま
+        $this->assertSame(1, (int) $this->iv()->staff_attend);
+        $body = DB::table('mail_outbox')->where('kind', 'pv-schedule')->orderByDesc('id')->value('body');
+        $this->assertStringContainsString('ご要望のとおり、当日は担当者も同席いたします。', $body);
+        $tc = $this->token('confirm');
+        $c = $this->pvGet($tc, 'confirm');
+        $this->assertStringContainsString('name="slot_id" value="'.$ids[1].'"', $c);
+        $this->assertStringNotContainsString('name="slot_id" value="'.$ids[0].'"', $c);
+
+        // 候補なしで送る（出し直しを頼む）
+        $this->pvPost($tc, 'reoffer', $this->request('no'));
+        $iv = $this->iv();
+        $this->assertSame('eg_asked', $iv->stage);
+        $this->assertSame('no', $iv->attend_req);
+        $this->assertSame(0, (int) $iv->staff_attend);
+        $ids = $this->slotIds();
+        $this->assertSame(0, DB::table('interview_slots')->whereIn('id', $ids)->where(fn ($q) => $q->whereNotNull('staff_ok')->orWhereNotNull('eg_ok'))->count());
+        $this->assertStringContainsString('担当者は同席しません', $this->page($eg, "/eg/interviews/{$iv->id}/answer"));
+        $this->ok($this->egAnswer($eid, ['ok' => [$ids[0], $ids[2]]]));
+        $h = $this->assertNow('プロバイダーへ日程を送る', '担当者');
+        $this->assertStringNotContainsString('name="staff_ok[]"', $h);   // 不要＝印の欄は出さない
+        $this->ok($this->sendPv(['attend' => '1', 'staff_ok' => [$ids[1]]])); // 変えられない
+        $this->assertSame(0, (int) $this->iv()->staff_attend);
+        $this->assertSame(2, DB::table('interview_slots')->where('interview_id', $iv->id)->whereNull('superseded_at')->where('eg_ok', 1)->count());
+        $body = DB::table('mail_outbox')->where('kind', 'pv-schedule')->orderByDesc('id')->value('body');
+        $this->assertStringNotContainsString('当日は担当者も同席', $body);
+        $this->assertStringNotContainsString('ご要望のとおり', $body);
+    }
+
+    public function test_phone_confirm_notifies_engineer_and_staff_without_notify_step(): void
+    {
+        $eid = $this->propose();
+        $eg = $this->eg($eid);
+        $this->pvPost($this->token('interview'), 'interview', $this->request('must'));
+        $app = $this->app1();
+        $this->ok($this->as(self::SES1)->post("/applications/{$app->id}/upper/record", ['kind' => 'confirm', 'counterpart' => '架空の相手',
+            'date' => $this->day(5), 'from' => '15:00', 'style' => 'onsite', 'place' => '架空ビル0470', 'send_mail' => 1]));
+        $iv = $this->iv();
+        $this->assertSame('notified', $iv->stage);
+        $this->assertSame('phone', $iv->confirmed_via);
+        $this->assertStringContainsString('ご要望のとおり、当日は担当者も同席いたします。', DB::table('mail_outbox')->where('kind', 'pv-confirmed')->orderByDesc('id')->value('body'));
+        $n = $this->lastNote($eg, '面談が決まりました');
+        $this->assertStringContainsString('架空ビル0470', $n->body);
+        $this->assertStringContainsString('担当者も同席します', $n->body);
+        $this->assertStringContainsString('架空ビル0470', $this->page($eg, "/eg/interviews/{$iv->id}/answer"));
+        $this->assertSame(1, $this->noteCount(self::SES1, 'プロバイダーが面談の日時を確定しました')); // 自分あての控え
+        $this->assertNow('面談の日を待っています', 'エンジニア・担当者');
+        $this->assertSame(1, $this->rows($this->myTurn(self::SES1)));
+        $this->screens($eid);
+    }
+
+    // ---------- 取りやめ・反映前の行 ----------
 
     public function test_ac05_decline_closes_asked_interview(): void
     {
         $this->propose();
-        $this->assertSame('本人の回答待ち', PARK_LABELS['ivStage']['eg_asked']);
+        $this->assertSame('エンジニアの回答待ち', PARK_LABELS['ivStage']['eg_asked']);
         $this->assertSame('warn', PARK_TONE['eg_asked']);
         $this->assertContains('eg_asked', UpperFlow::OPEN_STAGES);
         $this->pvPost($this->token('interview'), 'interview', $this->request());
-        $this->ok($this->ask(['attend' => '0']));
         $this->ok($this->as(self::SES1)->post('/applications/'.$this->app1()->id.'/upper/record', ['kind' => 'decline', 'reason' => array_key_first(PARK_LABELS['pvDeclineReason'])]));
         $this->assertSame('canceled', $this->iv()->stage);
-        $this->assertNow('結果を本人に伝える', '担当者');
+        $this->assertNow('結果をエンジニアに伝える', '担当者');
+        $this->assertSame(1, $this->rows($this->myTurn(self::SES1))); // 結果を伝えるまでは、表に残る
     }
 
     public function test_ac13_rows_made_before_this_version_can_go_on(): void
     {
-        $this->propose();
+        $eid = $this->propose();
+        $eg = $this->eg($eid);
         $this->pvPost($this->token('interview'), 'interview', $this->request());
-        $this->assertNull($this->iv()->staff_attend);
-        $this->assertNow('同席を決めて、本人に相談する', '担当者');
-
-        // 前の版で本人が回答した形（新しい列は空）
+        // 反映前の形：担当者の確認待ち（attend_req は空）
+        DB::table('interviews')->where('id', $this->iv()->id)->update(['stage' => 'pv_offered', 'attend_req' => null, 'staff_attend' => null, 'asked_at' => null]);
+        $this->assertNow('エンジニアに日程を聞く', '担当者');
+        $this->bad($this->egAnswer($eid, ['ok' => [$this->slotIds()[0]]])); // 担当者が聞くまでは、エンジニアは回答できない
+        $this->ok($this->ask(['note' => 'LEGACY']));
+        $this->assertSame('eg_asked', $this->iv()->stage);
         $ids = $this->slotIds();
-        DB::table('interview_slots')->where('id', $ids[0])->update(['eg_ok' => 1]);
-        DB::table('interviews')->where('id', $this->iv()->id)->update(['stage' => 'eg_answered', 'eg_answered_at' => now_str()]);
-        $this->assertNow('先方へ日程を送る', '担当者');
-        $this->ok($this->as(self::SES1)->post('/interviews/'.$this->iv()->id.'/upper/send-pv', []));
-        $this->assertStringNotContainsString(UpperFlow::ATTEND_LINE, DB::table('mail_outbox')->where('kind', 'pv-schedule')->value('body'));
+        $this->ok($this->egAnswer($eid, ['ok' => [$ids[0]]]));
+
+        // 前の版でエンジニアが回答した形（新しい列は空。同席は担当者が選ぶ）
+        $this->assertNow('プロバイダーへ日程を送る', '担当者');
+        $this->bad($this->sendPv([]));
+        $this->ok($this->sendPv(['attend' => '0']));
+        $this->assertStringNotContainsString('当日は担当者も同席', DB::table('mail_outbox')->where('kind', 'pv-schedule')->value('body'));
+
+        // 前の版で決まって、まだエンジニアに知らせていない形 → 担当者が知らせる
+        DB::table('interviews')->where('id', $this->iv()->id)->update(['stage' => 'confirmed', 'scheduled_at' => $this->day(5).' 10:00:00', 'notified_at' => null]);
+        $this->assertNow('エンジニアに日時を知らせる', '担当者');
+        $this->ok($this->as(self::SES1)->post('/interviews/'.$this->iv()->id.'/upper/notify', []));
+        $this->assertSame('notified', $this->iv()->stage);
+        $this->assertSame(1, $this->noteCount($eg, '面談が決まりました'));
+        $this->screens($eid);
     }
 
     public function test_ac20_notice_words(): void
     {
-        foreach (['担当者から面談の日程の相談が届きました', '本人に面談の日程を相談しました'] as $head) {
+        foreach (['担当者から面談の日程の確認が届きました', 'エンジニアに面談の日程を聞き直しました', 'エンジニアに面談の日程を聞きました', '面談の日程をプロバイダーへ送りました', 'プロバイダーが面談の日時を確定しました',
+            '担当者から面談の日程の相談が届きました', '本人に面談の日程を相談しました', '面談の日程を先方へ送りました', '先方が面談の日時を確定しました'] as $head) {
             $this->assertSame('上位', notice_head("{$head}：架空の案件（1次）［CA-000001］")[1], $head);
+        }
+        foreach (['プロバイダーから合格の連絡がありました', '先方から合格の連絡がありました'] as $head) {
+            $this->assertSame('受注', notice_head("{$head}：架空の案件［CA-000001］")[1], $head);
         }
     }
 
@@ -474,12 +553,13 @@ class V0470UpperRedesignTest extends TestCase
 
     public function test_empty_company_and_version_and_manuals(): void
     {
-        $this->assertStringContainsString('いま、あなたの番の応募はありません。', $this->page(self::SES3, '/ses/upper'));
-        $this->assertSame('v0.54.1', config('park.version'));
-        $this->pv()->get('/login')->assertOk()->assertSee('v0.54.1');
-        foreach (['ses.md', 'engineer.md', 'admin.md'] as $f) {
+        $this->assertStringContainsString('進行中の上位調整はありません。', $this->page(self::SES3, '/ses/upper'));
+        $this->assertSame('v0.55.0', config('park.version'));
+        $this->pv()->get('/login')->assertOk()->assertSee('v0.55.0');
+        foreach (['ses.md' => ['どちらでも良い', '進行中の上位調整'], 'engineer.md' => ['回答・確認が必要な面談', 'どちらでも良い'], 'admin.md' => ['どちらでも良い', '進行中の上位調整']] as $f => $words) {
             $text = file_get_contents(resource_path('manuals/'.$f));
-            foreach (['本人に相談する', '回答はまだ不要'] as $x) $this->assertStringContainsString($x, $text, "$f に「{$x}」が無い");
+            foreach ($words as $x) $this->assertStringContainsString($x, $text, "$f に「{$x}」が無い");
+            foreach (['回答はまだ不要', '本人に相談する', 'あなたの番', '担当者の番'] as $x) $this->assertStringNotContainsString($x, $text, "$f に古い「{$x}」が残っている");
             $this->assertStringNotContainsString('「返信メール」タブ', $text, $f);
         }
     }

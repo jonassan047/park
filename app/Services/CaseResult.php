@@ -34,13 +34,13 @@ class CaseResult
         $label = self::RESULTS[$result];
         // 応募があれば、記録に 1 行足す（応募の状態は変えない。メモは入れない）
         $appId = DB::table('applications')->where('case_id', $cm->case_id)->where('engineer_id', $cm->engineer_id)->value('id');
-        if ($appId) Workflow::addEvent((int) $appId, 'note', "先方の結果：{$label}（担当者が登録）", $u);
+        if ($appId) Workflow::addEvent((int) $appId, 'note', "プロバイダーの結果：{$label}（担当者が登録）", $u);
 
         $tail = '：'.($case->title ?? '案件').Ids::tag($case->code ?? null);
         $link = '/cases/'.$cm->case_id;
         if ($e) {
             [$title, $text] = $result === 'passed'
-                ? ['先方から合格の連絡がありました'.$tail, '担当者から、次のご連絡をお待ちください。']
+                ? ['プロバイダーから合格の連絡がありました'.$tail, '担当者から、次のご連絡をお待ちください。']
                 : ['今回は見送りとなりました'.$tail, '次の案件に活かします。'];
             N::toEg((int) $e->id, $title, $text, $link, false, self::KIND);
             if ((int) $e->ses_id !== (int) $u->ses_id) {

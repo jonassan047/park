@@ -1,17 +1,18 @@
-{{-- 先方の返事の代理記録（電話など）。たまに使う操作なので、まとめて折りたたむ。$a・$iv・$status・$seesPv --}}
+{{-- プロバイダーの返事の代理記録（電話など）。たまに使う操作なので、まとめて折りたたむ。$a・$iv・$status・$seesPv --}}
 @php
     use App\Services\UpperFlow;
     $styles = PARK_LABELS['ivStyle'];
     $reasons = PARK_LABELS['pvDeclineReason'];
-    // 本人の回答の欄（note[]）の直しで戻ったときに、同じ名前の欄に配列が入らないようにする
+    // エンジニアの回答の欄（note[]）の直しで戻ったときに、同じ名前の欄に配列が入らないようにする
     $oldNote = is_string(old('note')) ? old('note') : '';
 @endphp
-<details class="fold"><summary>先方の返事を代わりに記録する（電話など）</summary>
+<details class="fold"><summary>プロバイダーの返事を代わりに記録する（電話など）</summary>
 <div class="fold-body">
 @if ($status !== 'won')
 <details><summary>面談を予定したい</summary>
 <form method="post" action="{{ url('/applications/'.$a->id.'/upper/record') }}" class="narrow form-wide">@csrf<input type="hidden" name="kind" value="interview">
 @include('partials.slot-rows', ['name' => 'slots', 'count' => UpperFlow::MAX_SLOTS, 'open' => UpperFlow::FIRST_ROWS])
+@include('pv._attend', ['attend' => $iv->attend_req ?? null, 'proxy' => true])
 <x-field label="所要時間（任意）" name="duration" type="select" blank="—" :options="array_combine(UpperFlow::DURATIONS, UpperFlow::DURATIONS)" />
 <x-field label="面談の形式" name="style" type="select" :options="$styles" />
 <x-field label="場所（対面のときは必須）" name="place" maxlength="255" />

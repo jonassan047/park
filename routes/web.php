@@ -216,7 +216,7 @@ Route::middleware('role:admin,ses')->group(function () {
     Route::post('/applications/{id}/upper/relink', [Upper::class, 'relink'])->middleware('throttle:20,1');
     Route::post('/applications/{id}/upper/contract', [Upper::class, 'contract']);
     Route::post('/applications/{id}/upper/no-contract', [Upper::class, 'noContract']);
-    Route::post('/interviews/{id}/upper/ask', [Upper::class, 'ask'])->middleware('throttle:20,1'); // 同席を決めて本人に相談（v0.47.0）
+    Route::post('/interviews/{id}/upper/ask', [Upper::class, 'ask'])->middleware('throttle:20,1'); // エンジニアに日程を聞き直す／（反映前の行は）はじめて聞く（v0.55.0）
     Route::post('/interviews/{id}/upper/eg-answer', [Upper::class, 'egAnswer']);
     Route::post('/interviews/{id}/upper/send-pv', [Upper::class, 'sendPv'])->middleware('throttle:20,1');
     Route::post('/interviews/{id}/upper/notify', [Upper::class, 'notify']);

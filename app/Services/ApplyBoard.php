@@ -320,7 +320,7 @@ class ApplyBoard
         else $state = ($cm->reply ?? null) === 'question' ? 'question' : 'request';
 
         if ($state !== 'declined') [$reason, $by] = [null, null];
-        elseif (!$cm && !$dropped && $offer) [$reason, $by] = [$offer->decline_reason ?: self::NO_REASON, '本人']; // 配信の見送りは本人
+        elseif (!$cm && !$dropped && $offer) [$reason, $by] = [$offer->decline_reason ?: self::NO_REASON, 'エンジニア']; // 配信の見送りはエンジニア
         else [$reason, $by] = self::declineReason($e, $cm, $dropped ? $app : null, $appEvents);
 
         // 操作できる立場：担当企業（自社の今のエンジニア。案件を振られた企業も同じ。v0.45.1）／それ以外（管理者は見るだけなので、いつも無し）
@@ -364,12 +364,12 @@ class ApplyBoard
         $ev = $events->where('status', 'withdrawn')->last();
         $who = $ev && $ev->user_id ? DB::table('users')->where('id', $ev->user_id)->first(['role', 'engineer_id']) : null;
         $self = $who && ($who->role === 'eg' || (int) $who->engineer_id === (int) $e->id);
-        return [($ev->note ?? '') ?: self::NO_REASON, $self ? '本人' : '担当者'];
+        return [($ev->note ?? '') ?: self::NO_REASON, $self ? 'エンジニア' : '担当者'];
     }
 
     // 返事の記録の仕方から「本人／担当者」
     public static function byVia(?string $via): string
     {
-        return in_array($via, ['app', 'link'], true) ? '本人' : '担当者';
+        return in_array($via, ['app', 'link'], true) ? 'エンジニア' : '担当者';
     }
 }
