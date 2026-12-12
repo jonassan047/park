@@ -103,16 +103,15 @@ class SesController extends Controller
         $sid = (int) $r->user()->ses_id;
         $mine ? $q->where('source_ses_id', $sid) : $q->where('status', 'open')->where(fn ($w) => $w->where('source_ses_id', $sid)
             ->orWhereIn('id', DB::table('case_search_staff')->where('partner_ses_id', $sid)->whereNotNull('sent_at')->select('case_id')));
-        $engs = Registration::usableEngineers(DB::table('engineers')->where('ses_id', $r->user()->ses_id)->whereIn('status', ['available', 'proposing']))->get();
-        $idxs = Matcher::skillIndexMany($engs->pluck('id')->all()); // 案件の数によらず、1回だけまとめて読む
-        $exps = SkillChecks::expMany($engs->pluck('id')->all());
         $cases = $q->get();
         if (!$mine) $cases = $cases->reject(fn ($c) => case_stage($c) === 'end')->values();
-        $texts = \App\Services\CaseMail::priceTextsForSes((int) $r->user()->ses_id, $cases->pluck('id')->map(fn ($x) => (int) $x)->all()); // 案件ごとに問い合わせず、まとめて読む
-        $list = $cases->map(function ($c) use ($engs, $idxs, $exps, $r, $texts) {
-            $best = $engs->map(fn ($e) => ['e' => $e, 's' => Matcher::score($c, $e, $idxs[$e->id] ?? [], $exps[$e->id] ?? [])['score']])->sortByDesc('s')->first();
-            $c->best = $best ? "{$best['e']->name}（{$best['s']}点）" : '—';
-            $c->price_disp = self::priceDisp($r->user(), $c, $texts); // 自社が受注 SES の案件だけ、プロバイダーからの金額
+        // 担当者・プロバイダーの名前は自社の案件だけ（V0170：紹介を受けた企業の一覧には先方の名前を出さない）。ID は出さない（2026-12-12 TEZZO）
+        $pv = DB::table('providers')->whereIn('id', $cases->pluck('provider_id')->filter()->unique()->all())->pluck('name', 'id');
+        $st = DB::table('users')->whereIn('id', $cases->pluck('registered_by')->filter()->unique()->all())->pluck('name', 'id');
+        $list = $cases->map(function ($c) use ($sid, $pv, $st) {
+            $own = (int) $c->source_ses_id === $sid;
+            $c->staff_name = $own ? ($st[$c->registered_by] ?? '') : '';
+            $c->provider_name = $own ? ($pv[$c->provider_id] ?? '') : '';
             return $c;
         });
         return view('ses.cases', compact('list', 'mine'));

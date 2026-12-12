@@ -13,9 +13,7 @@
 <div class="grid2">
 <x-field label="プロバイダー" name="provider_id" type="select" :options="$providers" blank="（選んでください）" :value="$c->provider_id ?? null" required cls="span2" hint="案件を提供してくれた上位者です。見つからないときは、先に「プロバイダー」から登録してください。" />
 <x-field label="案件名" name="title" :value="$c->title ?? null" required cls="span2" />
-<x-field label="元請け（伏せ字でよい）" name="client_label" :value="$c->client_label ?? null" placeholder="例：SH-A 社" hint="元請けの名前は外に出しません。伏せ字で構いません。" />
-<div></div>
-<x-field label="金額（万円／月）" name="price" type="number" step="0.5" :value="num_disp($c->price ?? null)" hint="SES が元請けから受け取る月額。成功報酬の基準になります。" />
+<x-field label="金額（万円／月）" name="price" type="number" step="0.5" :value="num_disp($c->price ?? null)" hint="SES がプロバイダーから受け取る月額。成功報酬の基準になります。" />
 <x-field label="金額のメモ" name="price_note" :value="$c->price_note ?? null" placeholder="例：スキル見合い、精算 140-180h" />
 @include('cases._form_reqs')
 @if(!empty($c->required_lines) || !empty($c->preferred_lines))
@@ -25,28 +23,6 @@
 @if(!empty($c->preferred_lines))<p><b>尚可</b><br>{!! nl2br(e($c->preferred_lines)) !!}</p>@endif
 </details>
 @endif
-@php
-    // 業務経験・業務領域（必須・尚可）。今の選び方：項目の名前 → required／preferred
-    $expReq = \App\Support\CaseExp::split($c->required_exp ?? null);
-    $expPref = \App\Support\CaseExp::split($c->preferred_exp ?? null);
-    $expSecs = [];
-    foreach (\App\Support\SkillForm::caseItems() as $expName => $expIt) $expSecs[$expIt['section']][$expName] = $expIt['id'];
-@endphp
-<details open class="span2"><summary>業務経験・業務領域（必須・尚可）</summary>
-<p class="muted">取り込みでは、必須・尚可の文から拾って選んでおきます。確かめて直してください。</p>
-<input type="hidden" name="_exp" value="1">
-@foreach($expSecs as $secKey => $expItems)
-<p><b>{{ \App\Support\SkillForm::shortTitle($secKey) }}</b></p>
-@foreach($expItems as $expName => $expId)
-@php $expNow = in_array($expName, $expReq, true) ? 'required' : (in_array($expName, $expPref, true) ? 'preferred' : ''); @endphp
-<p><select name="exp[{{ $expId }}]" aria-label="{{ $expName }}">
-<option value="">—</option>
-<option value="required"{{ $expNow === 'required' ? ' selected' : '' }}>必須</option>
-<option value="preferred"{{ $expNow === 'preferred' ? ' selected' : '' }}>尚可</option>
-</select> {{ $expName }}</p>
-@endforeach
-@endforeach
-</details>
 <x-field label="経験年数（以上）" name="min_years" type="number" step="0.5" :value="num_disp($c->min_years ?? null)" />
 <x-field label="働き方" name="work_style" type="select" :options="PARK_LABELS['workStyle']" :value="$c->work_style ?? 'any'" />
 <x-field label="場所" name="location" :value="$c->location ?? null" placeholder="例：東京都港区（最寄り：品川）" />

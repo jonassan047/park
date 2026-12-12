@@ -59,12 +59,8 @@ class V0170HideProviderTest extends TestCase
         $w = $this->world();
         $this->sendReferral($w, '50万円');
         $own = $this->mkCase(['title' => 'Ｂ社の案件十七', 'price' => 70], self::SES2);
-        foreach (['/ses/cases'] as $path) { // ダッシュボードの「新しい案件」は 2026-11-27 に外した
-            $this->as(self::BX)->get($path)->assertOk()->assertSee('70万円')->assertSee('50万円');
-        }
-        $this->as(self::BX)->get('/ses/cases?mine=1')->assertOk()->assertSee('70万円');
-        // 受注 SES の A 社には、今までどおり金額が出る
-        $this->as(self::SES1)->get('/ses/cases')->assertOk()->assertSee('60万円');
+        // 案件一覧の金額の列は、2026-12-12 TEZZO の指示で外した（一覧に金額は出ない）
+        $this->as(self::BX)->get('/ses/cases')->assertOk()->assertDontSee('70万円')->assertDontSee('50万円');
         // 一覧の金額の決め方：自社が受注 SES でなければ、伝えられた単価（無ければ「—」）。プロバイダーからの金額は出さない
         $bx = $this->user(self::BX);
         $caseA = DB::table('cases')->find($w['cid']);
