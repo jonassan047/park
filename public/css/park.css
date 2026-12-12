@@ -946,3 +946,7 @@ table#dash-board { min-width: 0; width: 100%; }
 #dash-board td.title { max-width: 360px; }
 #dash-board td.who { max-width: 120px; }
 #dash-board th, #dash-board td { padding-left: 5px; padding-right: 5px; }
+
+/* EG応募確認の［提案メールを作る］は、赤紫地で大きく（2026-12-12 TEZZO 修正2） */
+.btn.reg.big { font-size: 17px; padding: 14px 36px; }
+.btn.reg.big:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }

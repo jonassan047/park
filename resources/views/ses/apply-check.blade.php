@@ -47,7 +47,7 @@
 </section>
 
 @if($canMake)
-<p><button class="btn small" id="egcheck-go" disabled>提案メールを作る</button> <span class="muted">必須と尚可などの両方に印を付けると押せます。</span></p>
+<p><button class="btn reg big" id="egcheck-go" disabled>提案メールを作る</button> <span class="muted">必須と尚可などの両方に印を付けると押せます。</span></p>
 @else
 <p class="muted">印を付けて提案メールを作れるのは、このエンジニアを扱う企業の担当者です。</p>
 @endif

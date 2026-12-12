@@ -49,7 +49,7 @@ $mailState = ['saved' => '保存のみ（送信の設定が無い）', 'queued' 
 </form>
 </x-card>
 @else
-<x-card :title="$pm->status === 'sent' ? '送った内容' : '内容'">
+<x-card :title="$pm->status === 'sent' ? '送信内容' : '内容'">
 <p><b>{{ $pm->subject }}</b></p>
 <p>{!! nl2br(e($pm->body)) !!}</p>
 @if($pm->status === 'discarded' && $canEdit)<x-post :action="'/provider-mails/'.$pm->id.'/redraft'" label="作り直す（下書きに戻す）" cls="ghost small" />@endif
