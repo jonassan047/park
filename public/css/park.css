@@ -940,3 +940,9 @@ details.textlink > summary { color: var(--blue-dark); text-decoration: underline
 .apply-sheet td.mid, .apply-sheet td.mid:has(> a.btn.small:last-child) { text-align: center; }
 .apply-sheet tr.apply-eg:has(a.btn.reg) td:not(.blank) { background: #fff6d8; }
 .apply-sheet tr.apply-eg + tr.apply-staff td:not(.blank) { border-top: 4px double #6b7f74; }
+
+/* ダッシュボードの案件一覧は、必須項目の列をやめ、横スクロールなしで右端まで出す（2026-12-12 TEZZO） */
+table#dash-board { min-width: 0; width: 100%; }
+#dash-board td.title { max-width: 360px; }
+#dash-board td.who { max-width: 120px; }
+#dash-board th, #dash-board td { padding-left: 5px; padding-right: 5px; }

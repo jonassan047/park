@@ -24,14 +24,12 @@
 <noscript><button class="btn small">表示</button></noscript>
 </form>
 </div>
-<div class="tablewrap"><table class="case-board">
-<thead><tr><th>ID</th><th>案件</th><th>必須項目</th><th>案件受信日</th><th>返信期日</th><th>案件始動日</th><th>受注SES</th><th>応募</th><th>見送</th><th>提案</th><th>上位</th><th>受注</th><th></th></tr></thead>
+<div class="tablewrap"><table class="case-board" id="dash-board">
+<thead><tr><th>ID</th><th>案件</th><th>案件受信日</th><th>返信期日</th><th>案件始動日</th><th>受注SES</th><th>応募</th><th>見送</th><th>提案</th><th>上位</th><th>受注</th><th></th></tr></thead>
 <tbody>
 @forelse($board['rows'] as $c)
-@php $skills = implode('、', skill_items($c->required_skills)); @endphp
 <tr data-case="{{ $c->id }}"><td class="nw"><x-code :v="$c->code" /></td>
 <td class="cut title" title="{{ $c->title }}">{{ $c->title }}</td>
-<td class="cut skills" title="{{ $skills }}">{{ $skills }}</td>
 <td class="date">{{ $c->created_at ? fmt_date($c->created_at) : '' }}</td>
 <td class="date">{{ $c->deadline ? fmt_date($c->deadline) : '' }}</td>
 <td class="date">{{ $c->start_date ? fmt_date($c->start_date) : '' }}</td>
@@ -40,7 +38,7 @@
 <td class="won{{ $c->winners->count() ? ' res-p' : ($c->lost ? ' res-lost' : '') }}">@foreach($c->winners as $s)<div title="{{ id_title($s->code, $s->name) }}"><x-code :v="$s->code" /></div>@endforeach @if($c->lost)失@endif</td>
 <td><a class="btn small" href="{{ url('/cases/'.$c->id) }}">開く</a></td></tr>
 @empty
-<tr><td colspan="13" class="muted">当てはまる案件はありません。</td></tr>
+<tr><td colspan="12" class="muted">当てはまる案件はありません。</td></tr>
 @endforelse
 </tbody></table></div>
 @php $q = ($filtered ? ['f' => 1, 'state' => $state] : []) + ($ses !== null ? ['ses' => $ses] : []); $link = fn ($n) => url('/admin').'?'.http_build_query($q + ['page' => $n]).'#cases'; @endphp
