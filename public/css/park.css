@@ -614,6 +614,7 @@ table.case-board { min-width: 1180px; background: #fff; font-size: 13px; }
 .case-board td.cut { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .case-board td.title { max-width: 260px; }
 .case-board td.skills { max-width: 170px; }
+.case-board td.who { max-width: 150px; line-height: 1.3; }
 .case-board td.mid, .case-board td.num, .case-board td.res { text-align: center; }
 .case-board td.num { width: 34px; font-size: 12px; }
 /* 件数の数字は［開く］と同じ大きさ（2026-12-01 TEZZO） */

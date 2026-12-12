@@ -96,7 +96,7 @@ class V0350AdminLikeSesTest extends TestCase
         foreach (['稼働状況', '案件一覧', '管理の状況', 'いま管理者がやること', '登録の状況', '受注SES', '表の見方'] as $x) $this->assertStringContainsString($x, $h, $x);
 
         $admin = collect($this->as(self::ADMIN)->get('/admin')->viewData('rows'))->firstWhere('code', $this->code('ses_companies', $this->a()));
-        $ses = $this->as(self::SES1)->get('/ses')->viewData('rows')['企業内'];
+        $ses = $this->as(self::SES1)->get('/ses')->viewData('rows')['自社'];
         $this->assertSame($ses, $admin['n']);
     }
 

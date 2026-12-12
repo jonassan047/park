@@ -63,7 +63,7 @@ class CaseBoard
         $sid = (int) $u->ses_id;
         // 下書きは自社のものだけ（Perms::caseView と同じ）
         $cases = DB::table('cases')->where(fn ($q) => $q->where('status', '!=', 'draft')->orWhere('source_ses_id', $sid))
-            ->orderByDesc('id')->get(['id', 'code', 'title', 'required_skills', 'created_at', 'deadline', 'start_date', 'status', 'source_ses_id']);
+            ->orderByDesc('id')->get(['id', 'code', 'title', 'required_skills', 'created_at', 'deadline', 'start_date', 'status', 'source_ses_id', 'provider_id', 'registered_by']);
         $won = self::wonFor($sid);
         // v0.38.10 他社の案件は、自社に紹介の依頼が届いたものだけ出す。届く前は行ごと出さない（01_Rules/ダッシュボードの表示.md の3章 No.3、2026-12-05 TEZZO）
         $asked = DB::table('case_search_staff')->where('partner_ses_id', $sid)->whereNotNull('sent_at')->pluck('case_id')->flip();
@@ -171,8 +171,15 @@ class CaseBoard
         $asks = DB::table('case_search_staff')->whereIn('case_id', $ids)->where('partner_ses_id', '!=', $sid)->whereNotNull('sent_at')
             ->get(['case_id', 'partner_ses_id'])->groupBy('case_id');
         $sent = self::sentProposals($ids, $sid);
+        // 一覧の「担当者／プロバイダー」：名前だけ（ID は出さない。2026-12-12 TEZZO）
+        $pvNames = DB::table('providers')->whereIn('id', $rows->pluck('provider_id')->filter()->unique()->all())->pluck('name', 'id');
+        $stNames = DB::table('users')->whereIn('id', $rows->pluck('registered_by')->filter()->unique()->all())->pluck('name', 'id');
 
         foreach ($rows as $c) {
+            // 自社の案件だけ。紹介を受けた企業の一覧には、先方の名前を出さない（V0170 のルール）
+            $own = (int) $c->source_ses_id === $sid;
+            $c->staff_name = $own ? ($stNames[$c->registered_by] ?? '') : '';
+            $c->provider_name = $own ? ($pvNames[$c->provider_id] ?? '') : '';
             $mine = $apps->where('case_id', $c->id);
             $c->phase = CaseSearch::openPhase($u, $c); // v0.38.8「開く」の画面（'none' は開くを出さない）
             $c->is_new = self::isNew($c); // v0.39.0 新規案件の印

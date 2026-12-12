@@ -49,7 +49,7 @@ class SesController extends Controller
         $owner = $filtered ? array_values(array_intersect(['own', 'group'], (array) $r->query('owner', []))) : ['own', 'group'];
         return view('ses.dashboard', [
             's' => DB::table('ses_companies')->find($sid), 'engs' => $engs,
-            'rows' => ['企業内' => self::workCounts($sid, $sid), 'グループ内' => self::workCounts(null, $sid)],
+            'rows' => ['自社' => self::workCounts($sid, $sid), 'グループ内' => self::workCounts(null, $sid)],
             'state' => $state, 'owner' => $owner, 'filtered' => $filtered,
             'board' => \App\Services\CaseBoard::page($r->user(), $state, $owner, (int) $r->query('page', 1)),
         ]);
