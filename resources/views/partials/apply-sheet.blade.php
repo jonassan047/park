@@ -39,7 +39,7 @@ $span = $c->egs->count() + ($asAdmin || $c->egs->isEmpty() ? 0 : 1) + ($asAdmin 
 <td colspan="2">@if($g->own)<a class="btn ghost small" href="{{ url('/engineers/'.$g->engineer_id) }}">開く</a>@else<span class="muted">—</span>@endif</td>
 <td colspan="2" class="apply-content">@if($g->answers)<a class="btn ghost small" href="{{ $detail }}#apply-answers">応募内容</a>　@endif<a class="apply-link" href="{{ $detail }}">{{ \App\Services\ApplyBoard::LABELS[$g->state] }}</a>@if($g->show_history)　<a class="apply-link" href="{{ $detail }}#history">問合せ履歴</a>@endif
 @if($g->upper_url)　<a class="apply-link" href="{{ url($g->upper_url) }}">上位調整</a>@endif @foreach($g->upper_marks as $mark) <span class="bad-text">{{ $mark }}</span>@endforeach</td>
-<td colspan="{{ $nums + 1 }}">@if(in_array($g->state, ['request', 'drafting'], true) && in_array($g->can_act, ['source', 'partner'], true))<a class="btn reg small" href="{{ $detail }}#reply-check">応募書類作成</a>@elseif($g->state === 'applied')<span class="apply-done">応募済</span>@endif</td>
+<td colspan="{{ $nums + 1 }}">@if(in_array($g->state, ['request', 'drafting'], true) && in_array($g->can_act, ['source', 'partner'], true))<a class="btn reg small" href="{{ url(\App\Services\ApplyBoard::detailUrl((int) $c->id, $g->engineer_id, [], $base).'/check') }}">応募書類作成</a>@elseif($g->state === 'applied')<span class="apply-done">応募済</span>@endif</td>
 @endif
 </tr>
 @endforeach

@@ -150,6 +150,21 @@ class SesController extends Controller
         ]);
     }
 
+    // v0.54.1 EG応募確認：一覧の［応募書類作成］の行き先。必須と尚可などの2つに印を付けると［提案メールを作る］が押せる
+    public function applicationCheck(Request $r, int $case, int $eg)
+    {
+        $pair = \App\Services\ApplyBoard::pair($r->user(), $case, $eg);
+        abort_unless($pair && $pair['eg']->cm, 404);
+        $g = $pair['eg'];
+        $RC = \App\Services\ReplyCheck::class;
+        $mat = $RC::applies($g->cm) ? $RC::material($r->user(), $g->cm) : null;
+        return view('ses.apply-check', [
+            'c' => $pair['case'], 'g' => $g, 'mat' => $mat, 'back' => \App\Services\ApplyBoard::listUrl(\App\Services\ApplyBoard::query($r->query())),
+            'canMake' => $r->user()->role === 'ses' && $g->can_act === 'source' && $RC::needed($g->cm) && $RC::canCheck($r->user(), $g->cm) && in_array($g->state, ['request', 'drafting'], true),
+            'done' => $RC::done($g->cm),
+        ]);
+    }
+
     // v0.46.0 一覧の案件の行の下の［EG を追加］［担当者を追加］：既存の「エンジニアを選択」の追加の欄を開く。送り終えたら一覧へ戻る
     public function applicationAdd(Request $r, int $case)
     {

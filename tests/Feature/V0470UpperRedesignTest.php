@@ -475,8 +475,8 @@ class V0470UpperRedesignTest extends TestCase
     public function test_empty_company_and_version_and_manuals(): void
     {
         $this->assertStringContainsString('いま、あなたの番の応募はありません。', $this->page(self::SES3, '/ses/upper'));
-        $this->assertSame('v0.53.0', config('park.version'));
-        $this->pv()->get('/login')->assertOk()->assertSee('v0.53.0');
+        $this->assertSame('v0.54.1', config('park.version'));
+        $this->pv()->get('/login')->assertOk()->assertSee('v0.54.1');
         foreach (['ses.md', 'engineer.md', 'admin.md'] as $f) {
             $text = file_get_contents(resource_path('manuals/'.$f));
             foreach (['本人に相談する', '回答はまだ不要'] as $x) $this->assertStringContainsString($x, $text, "$f に「{$x}」が無い");

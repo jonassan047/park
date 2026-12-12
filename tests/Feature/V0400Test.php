@@ -575,7 +575,7 @@ class V0400Test extends TestCase
             $this->assertMatchesRegularExpression('#class="btn reg small"[^>]*>応募書類作成#', $h); // 属性の順は href が後
         }
         $h = $this->appHtml(self::SES1);
-        $this->assertMatchesRegularExpression('#href="[^"]*/ses/applications/'.$w['cid'].'/'.$w['e1'].'[^"]*\#reply-check"#', $h);
+        $this->assertMatchesRegularExpression('#href="[^"]*/ses/applications/'.$w['cid'].'/'.$w['e1'].'/check"#', $h); // v0.54.1 EG応募確認の画面へ
         $this->assertStringNotContainsString('btn reg', preg_replace('#<a class="btn reg small"[^>]*>応募書類作成</a>#', '', $h), '赤紫のボタンは1種類だけ');
         // 答えの全文は詳細
         $this->assertStringNotContainsString($w['long'], preg_replace('#title="[^"]*"#', '', $h));
@@ -583,6 +583,28 @@ class V0400Test extends TestCase
         $this->assertStringContainsString('応募内容', $d);
         $this->assertStringContainsString($w['long'], $d);
         $this->assertStringContainsString('経験が浅い（半年ほど）', $d);
+    }
+
+    public function test_v0541_eg_check_page_needs_both_checks_before_the_proposal_mail(): void
+    {
+        $w = $this->dWorld();
+        $url = "/ses/applications/{$w['cid']}/{$w['e1']}/check";
+        $h = $this->as(self::SES1)->get($url)->assertOk()->getContent();
+        $this->assertStringContainsString('必須チェック', $h);
+        $this->assertStringContainsString('尚可など', $h);
+        $this->assertStringContainsString('提案メールを作る', $h);
+        $this->assertStringNotContainsString('問合せチェック', $h);
+        $cm = DB::table('case_mails')->where('case_id', $w['cid'])->where('engineer_id', $w['e1'])->first();
+        // 片方だけでは作れない
+        $this->as(self::SES1)->post("/case-mails/{$cm->id}/provider-draft", ['precheck' => 1, 'check_required' => 1])->assertRedirect();
+        $this->assertSame(0, DB::table('provider_mails')->where('case_mail_id', $cm->id)->count());
+        // 両方に印が付けば、3段が済んで下書きができる
+        $this->as(self::SES1)->post("/case-mails/{$cm->id}/provider-draft", ['precheck' => 1, 'check_required' => 1, 'check_other' => 1])->assertRedirect();
+        $this->assertSame(1, DB::table('provider_mails')->where('case_mail_id', $cm->id)->count());
+        $cm = DB::table('case_mails')->find($cm->id);
+        $this->assertNotNull($cm->check_required_at);
+        $this->assertNotNull($cm->check_question_at);
+        $this->assertNotNull($cm->check_other_at);
     }
 
     public function test_d_answers_only_when_the_current_reply_is_interested(): void

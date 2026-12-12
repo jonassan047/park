@@ -60,6 +60,8 @@
     // 届いたメール・受信メール・プロバイダーへの返信の画面は、「上位調整」を選択中にする（v0.47.0）
     $upperHome = ($u->role ?? '') === 'admin' ? '/admin/upper' : '/ses/upper';
     if (str_starts_with($path, '/inbound') || str_starts_with($path, '/admin/inbound') || str_starts_with($path, '/provider-mails')) $current = $upperHome;
+    // v0.54.1 プロバイダーへの返信（提案メール）の画面は、「選考・応募」から来るので、そのタブを選択中にする（TEZZO 2026-12-12）
+    if (str_starts_with($path, '/provider-mails')) $current = ($u->role ?? '') === 'admin' ? '/admin/applications' : '/ses/applications';
     if (($u->role ?? '') === 'eg' && str_starts_with($path, '/engineers/')) $current = str_ends_with($path, '/sheet') ? '/eg/sheet' : (str_ends_with($path, '/messages') ? '/eg/messages' : '/eg/profile');
     if (str_starts_with($path, '/ses/')) $current = $path;
     // v0.44.0 応募ごとの上位調整と、エンジニアの日程の回答は「上位調整」を選択中にする

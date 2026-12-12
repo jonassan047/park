@@ -105,6 +105,8 @@ class ProviderMailController extends Controller
         $cm = $this->mailOf($pm->case_mail_id, $pm->case_id, $pm->engineer_id);
         if ($why = ReplyCheck::gate($cm, (string) $pm->reply)) return $this->go($this->checkUrl($cm), $why, 'bad');
         $res = PR::send($r->user(), $pm->id, (bool) $r->input('force'));
+        // v0.54.1 送れたら、「選考・応募」の一覧へ戻る（送った内容は、送る前の確認で見せている）
+        if ($res['type'] === 'ok' && $r->user()->role === 'ses') return $this->go('/ses/applications', $res['msg'], $res['type']);
         return $this->go("/provider-mails/$id", $res['msg'], $res['type']);
     }
 
@@ -164,6 +166,12 @@ class ProviderMailController extends Controller
         // v0.39.0 提案メール（question 以外）は、返信内容の精査が済んでから。［PVに問い合わせる］は止めない
         // 作る下書きの意向が interested のとき（案内の返事が none でも）。すでに下書きがあるときは、それを開くだけ
         $intent = $r->input('intent') === 'question' ? 'question' : $this->intentOf($m);
+        // v0.54.1 「EG応募確認」の画面：必須・尚可などの2つの印が付いたら、3段（問合せは自動）をまとめて済ませる
+        if ((string) $r->input('precheck') === '1' && $intent === 'interested' && ReplyCheck::needed($m) && ReplyCheck::applies($m) && ReplyCheck::canCheck($r->user(), $m)) {
+            if ((string) $r->input('check_required') !== '1' || (string) $r->input('check_other') !== '1') return $this->go(ApplyBoard::detailUrl($m->case_id, $m->engineer_id, []).'/check', '必須と尚可などの両方に印を付けてください。', 'bad');
+            foreach (array_keys(ReplyCheck::COLUMNS) as $step) ReplyCheck::record($r->user(), $id, $step, null);
+            $m = DB::table('case_mails')->find($id);
+        }
         if (!DB::table('provider_mails')->where('case_mail_id', $id)->where('status', 'draft')->exists() && ($why = ReplyCheck::gate($m, $intent))) return $this->go($this->checkUrl($m), $why, 'bad');
         // intent は「PV に問い合わせる」の question だけを受け付ける（ほかの値は無視）
         $pid = PR::draftFromCaseMail($id, $r->user(), $r->input('intent') === 'question' ? 'question' : null);

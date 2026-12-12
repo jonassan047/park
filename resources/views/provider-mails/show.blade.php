@@ -4,7 +4,8 @@ $mailState = ['saved' => '保存のみ（送信の設定が無い）', 'queued' 
 @endphp
 @extends('layouts.app', ['title' => 'プロバイダーへの返信'.($c ? '：'.id_title($c->code, $c->title) : ''), 'wide' => true, 'ttlBand' => 'プロバイダーへの返信'.($c ? '　'.id_title($c->code, $c->title) : '')])
 @section('content')
-<x-card title="プロバイダーへの返信">
+{{-- v0.54.1 2026-12-12 TEZZO（修正2）：中項目は付けず、帯（大項目）のまま。元の返信の行・（参考）・作り直す・取りやめるは無し --}}
+<x-card>
 <dl class="dl">
 <dt>状態</dt><dd>{{ \App\Services\ProviderReply::STATUSES[$pm->status] ?? $pm->status }}</dd>
 <dt>案件</dt><dd>@if($c)<a href="{{ url('/cases/'.$c->id) }}">{{ $c->title }}</a> <x-code :v="$c->code" />@else案件の記録はありません。@endif</dd>
@@ -12,7 +13,6 @@ $mailState = ['saved' => '保存のみ（送信の設定が無い）', 'queued' 
   @elseif($pv){{ $pv->name }} {{ $pv->sei }}{{ $pv->mei }} 様（{{ $pv->email }}）
   @else<span class="bad-text">案件にプロバイダーが付いていません。案件の編集でプロバイダーを選んでから送ってください。</span>@endif</dd>
 <dt>エンジニア</dt><dd>{{ $egLabel }}@if($e && $ownEg) <x-code :v="$e->code" />@endif</dd>
-<dt>元の返信</dt><dd>@if($inboundLink)<a href="{{ url('/inbound/'.$pm->inbound_mail_id) }}">エンジニアの返信メール</a>@elseif($pm->inbound_mail_id)元の返信メールは、今は紐付いていません。@else受信メールはありません（案内メールの行から作りました）。@endif</dd>
 @if($pm->status === 'sent')
 <dt>送った日時</dt><dd>{{ fmt_dt($pm->sent_at) }}（{{ $sentBy ?: '—' }}）</dd>
 <dt>メールの状態</dt><dd>{{ $outbox ? ($mailState[$outbox->status] ?? $outbox->status) : '—' }}</dd>
@@ -24,29 +24,29 @@ $mailState = ['saved' => '保存のみ（送信の設定が無い）', 'queued' 
 </x-card>
 
 @if($pm->status === 'draft' && $canEdit && $answers)
-<x-card title="エンジニアの応募内容（参考）">
+<x-card title="エンジニアの応募内容">
 <p class="muted">本文には自動で入れていません。必要なところだけ、イニシャルで書き写してください（氏名・連絡先は書かない）。</p>
 @include('cases._apply_answers_view', ['a' => $answers, 'part' => 'all'])
 </x-card>
 @endif
 
 @if($pm->status === 'draft' && $canEdit)
-<x-card title="下書き（まだ送っていません）">
+<x-card title="プロバイダーへの送信本文">
 @if($u->role === 'ses' && $pm->ses_id && (int) $pm->ses_id !== (int) $u->ses_id)<div class="flash warn"><p>受注企業が作った下書きです。［作り直す］で自社の名乗りにしてください。（このまま送ると、冒頭の名乗りは自動で自社にそろえます。）</p></div>@endif
 @if($leaks)<div class="flash bad"><p>本文に、エンジニアの{{ implode('・', $leaks) }}が残っています。直すか、「このまま送る」に印を付けてください。</p></div>@endif
 <form method="post" action="{{ url('/provider-mails/'.$pm->id) }}">@csrf
-<x-field label="本人の意向" name="reply" type="select" :options="$intents" :value="$pm->reply" hint="意向を変えても、本文は変わりません。意向の文を変えたいときは［作り直す］を使ってください。" />
+<x-field label="本人の意向" name="reply" type="select" :options="$intents" :value="$pm->reply" hint="意向を変えても、本文は変わりません。" />
 <x-field label="件名" name="subject" :value="$pm->subject" required />
 <x-field label="本文" name="body" type="textarea" rows="18" :value="$pm->body" required />
 <p class="muted">送るときに、本文の最後へ企業名・あなたの氏名・お問い合わせ番号を、件名の最後へ番号を、自動で足します。</p>
 @if($leaks)<x-field label="残っていることを分かったうえで、このまま送る" name="force" type="checkbox" />@endif
 <button class="btn">保存</button>
-<button class="btn" formaction="{{ url('/provider-mails/'.$pm->id.'/send') }}" onclick="return confirm(@js(($pv ? $pv->name.' '.$pv->sei.' 様（'.$pv->email.'）' : 'プロバイダー').'へ送ります。よろしいですか？'))">送信</button>
+<button class="btn" formaction="{{ url('/provider-mails/'.$pm->id.'/send') }}" onclick="return confirm(@js(($pv ? $pv->name.' '.$pv->sei.' 様（'.$pv->email.'）' : 'プロバイダー').'へ次の内容を送ります。よろしいですか？')+'
+
+'+this.form.subject.value+'
+
+'+this.form.body.value)">送信</button>
 </form>
-<p>
-<x-post :action="'/provider-mails/'.$pm->id.'/redraft'" label="作り直す" cls="ghost small" confirm="元から作り直します。直した文は消えます。よろしいですか？" />
-<form method="post" action="{{ url('/provider-mails/'.$pm->id.'/discard') }}" class="inline">@csrf
-<x-field label="取りやめる理由（任意）" name="note" /><button class="btn ghost small" onclick="return confirm('送らずに取りやめます。よろしいですか？')">取りやめる</button></form></p>
 </x-card>
 @else
 <x-card :title="$pm->status === 'sent' ? '送った内容' : '内容'">

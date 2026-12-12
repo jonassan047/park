@@ -10,7 +10,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
-// v0.53.0（段階4）：③の AI（case_implied）。本文に無い言い方を捨て、金額・社名の文を外し、外した③を戻さず、重ねず、足すだけ（PLAN.md の T17）。
+// v0.54.1（段階4）：③の AI（case_implied）。本文に無い言い方を捨て、金額・社名の文を外し、外した③を戻さず、重ねず、足すだけ（PLAN.md の T17）。
 // 本文・名前はすべて架空
 class V0530ImpliedAiTest extends TestCase
 {
