@@ -164,7 +164,7 @@ class V0270ApplyBoardTest extends TestCase
         $app = $this->app_($cid, $e, 'doc_passed');
         DB::table('case_mails')->where('id', $m)->update(['result' => 'pending']);
         $r = $this->detail($cid, $e);
-        foreach (['>応募</span>', $this->code('applications', $app), 'href="'.url('/applications/'.$app).'"', '書類通過', '先方の結果：結果待ち', '応募を開く', 'href="'.url('/provider-mails/'.$pm).'"', '送ったメール'] as $s) {
+        foreach (['>応募</span>', $this->code('applications', $app), 'href="'.url('/applications/'.$app).'"', '書類通過', 'プロバイダーの結果：結果待ち', '応募を開く', 'href="'.url('/provider-mails/'.$pm).'"', '送ったメール'] as $s) {
             $this->assertStringContainsString($s, $r);
         }
         $this->assertSame(1, $this->board()['rows'][0]->n_applied);
@@ -485,8 +485,8 @@ class V0270ApplyBoardTest extends TestCase
         $staff = $make(); $this->mail($cid, $staff); $tid = $this->app_($cid, $staff, 'withdrawn');
         DB::table('application_events')->where('application_id', $tid)->update(['user_id' => $this->user(self::SES1)->id, 'note' => '都合により取り下げ']);
 
-        foreach ([[$link, '勤務地が遠い（本人）'], [$app, '理由の記録なし（本人）'], [$ses, '単価が合わない（担当者）'], [$rej, 'スキル不足：経験が浅い（担当者）'],
-            [$self, '別の仕事が決まった（本人）'], [$staff, '都合により取り下げ（担当者）']] as [$e, $text]) {
+        foreach ([[$link, '勤務地が遠い（エンジニア）'], [$app, '理由の記録なし（エンジニア）'], [$ses, '単価が合わない（担当者）'], [$rej, 'スキル不足：経験が浅い（担当者）'],
+            [$self, '別の仕事が決まった（エンジニア）'], [$staff, '都合により取り下げ（担当者）']] as [$e, $text]) {
             $this->assertStringContainsString('理由：'.$text, $this->detail($cid, $e));
         }
         // 応募の見送り・辞退は、返事では戻さない

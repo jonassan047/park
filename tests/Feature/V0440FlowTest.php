@@ -60,6 +60,12 @@ class V0440FlowTest extends TestCase
         return "login{$eid}@example.test";
     }
 
+    private function bad($res): void
+    {
+        $res->assertRedirect();
+        $this->assertSame('bad', session('flash.type'), (string) session('flash.msg'));
+    }
+
     private function ok($res): void
     {
         $res->assertRedirect();

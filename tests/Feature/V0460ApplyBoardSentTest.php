@@ -107,7 +107,7 @@ class V0460ApplyBoardSentTest extends TestCase
 
         $this->assertTrue(EgOffer::decline($cid, $eg, EgOffer::DECLINE_REASONS[0], null, 'app', null)['ok']);
         $this->assertStringContainsString('見送り', $this->egRow($this->html(), $cid, $eg));
-        $this->assertStringContainsString('理由：'.EgOffer::DECLINE_REASONS[0].'（本人）', $this->detail($cid, $eg));
+        $this->assertStringContainsString('理由：'.EgOffer::DECLINE_REASONS[0].'（エンジニア）', $this->detail($cid, $eg));
         $this->assertSame([1, 0, 1, 0], $this->counts($cid));
     }
 
