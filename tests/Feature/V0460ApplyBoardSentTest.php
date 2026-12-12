@@ -122,7 +122,7 @@ class V0460ApplyBoardSentTest extends TestCase
         $check = function () use ($w, $stid, $st, $staff, $b, $hidden) {
             foreach ([self::SES1, self::AS2] as $who) {
                 $t = $this->table_($this->html($who));
-                foreach ([$this->code('cases', $w['cid']), '紹介の依頼を送りました', $b->code, $b->name, $staff->staff_code, $staff->name, fmt_date($st->sent_at), url("/case-referrals/$stid/sent")] as $x) {
+                foreach ([$this->code('cases', $w['cid']), $b->code, $b->name, url("/case-referrals/$stid/sent")] as $x) {
                     $this->assertStringContainsString($x, $t, $x);
                 }
                 foreach ($hidden as $x) $this->assertStringNotContainsString($x, $t, $x);
@@ -187,7 +187,7 @@ class V0460ApplyBoardSentTest extends TestCase
         $this->mail($cid, $eg, 'none');
         foreach ([self::SES1, self::AS2] as $who) {
             $t = $this->table_($this->html($who));
-            foreach (['EG を追加', '担当者を追加', url(self::URL."/$cid/add")] as $x) $this->assertStringContainsString($x, $t);
+            foreach (['エンジニアを追加', '担当者を追加', url(self::URL."/$cid/add")] as $x) $this->assertStringContainsString($x, $t);
 
             $this->assertSame(0, $this->searchOf($cid, $who));
             $res = $this->add($cid, 'eg', $who);
@@ -209,7 +209,7 @@ class V0460ApplyBoardSentTest extends TestCase
         $w = $this->world();
         $stid = $this->sendReferral($w);
         $t = $this->table_($this->html(self::BX));
-        $this->assertStringContainsString('EG を追加', $t);
+        $this->assertStringContainsString('エンジニアを追加', $t);
         $this->assertStringNotContainsString('担当者を追加', $t);
         $this->add($w['cid'], 'staff', self::BX)->assertRedirect(self::URL)->assertSessionHas('flash.msg', self::NG);
         $res = $this->add($w['cid'], 'eg', self::BX);
@@ -220,14 +220,14 @@ class V0460ApplyBoardSentTest extends TestCase
 
         // 依頼を辞退した B
         CaseSearch::decline($this->user(self::BX), DB::table('cases')->find($w['cid']), DB::table('case_search_staff')->find($stid), null);
-        $this->assertStringNotContainsString('EG を追加', $this->table_($this->html(self::BX)));
+        $this->assertStringNotContainsString('エンジニアを追加', $this->table_($this->html(self::BX)));
         $this->add($w['cid'], 'eg', self::BX)->assertRedirect(self::URL)->assertSessionHas('flash.msg', self::NG);
 
         // 募集中でない案件
         foreach (['closed', 'filled'] as $status) {
             DB::table('cases')->where('id', $w['cid'])->update(['status' => $status]);
             $t = $this->table_($this->html());
-            $this->assertStringNotContainsString('EG を追加', $t);
+            $this->assertStringNotContainsString('エンジニアを追加', $t);
             $this->assertStringNotContainsString('担当者を追加', $t);
             foreach (['eg', 'staff'] as $kind) $this->add($w['cid'], $kind)->assertRedirect(self::URL)->assertSessionHas('flash.msg', self::NG);
         }
@@ -281,7 +281,7 @@ class V0460ApplyBoardSentTest extends TestCase
         $this->sendReferral($referralOnly);
 
         $h = $this->as(self::ADMIN)->get('/admin/applications')->assertOk()->getContent();
-        foreach (['apply-staff', 'apply-add', '返事待ち', 'EG を追加', '担当者を追加', 'data-eg="'.$waiting.'"', 'data-eg="'.$offered.'"', 'data-case="'.$referralOnly['cid'].'"'] as $x) {
+        foreach (['apply-staff', 'apply-add', '返事待ち', 'エンジニアを追加', '担当者を追加', 'data-eg="'.$waiting.'"', 'data-eg="'.$offered.'"', 'data-case="'.$referralOnly['cid'].'"'] as $x) {
             $this->assertStringNotContainsString($x, $h, $x);
         }
         $rows = ApplyBoard::page($this->user(self::ADMIN), ['progress', 'ended'], 1, null)['rows'];

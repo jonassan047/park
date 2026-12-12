@@ -86,7 +86,7 @@ class V0270ApplyBoardTest extends TestCase
             $h = $this->html($who);
             foreach ([[$x, $e1, '応募依頼'], [$x, $e2, '問合せ'], [$x, $e3, '応募作成'], [$x, $e4, '返事待ち'], [$y, $e2, '見送り']] as [$c, $e, $label]) {
                 $r = $this->egRow($h, $c, $e);
-                $this->assertStringContainsString('<a class="apply-link" href="'.url(self::URL."/$c/$e").'">'.$label.'</a>', $r);
+                $this->assertStringContainsString('<a class="'.($label === '見送り' ? 'btn ghost small' : 'apply-link').'" href="'.url(self::URL."/$c/$e").'">'.$label.'</a>', $r);
                 $this->assertStringContainsString($this->code('engineers', $e), $r);
                 $this->assertStringContainsString('href="'.url('/engineers/'.$e).'"', $r);
             }

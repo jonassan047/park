@@ -933,3 +933,10 @@ details.textlink > summary { color: var(--blue-dark); text-decoration: underline
 .apply-sheet td.blank { text-align: center; vertical-align: top; padding-top: 10px; }
 .apply-sheet .applied-mark { font-weight: 800; color: #555; }
 .apply-sheet td.mid { text-align: center; }
+
+/* 2026-12-12 TEZZO 選考・応募画面：緑地ボタンは白文字、ボタンは中央、［応募書類作成］の行はクリーム色、自社とグループの境は二重線 */
+.apply-sheet a.btn:not(.ghost):not(.reg), .apply-sheet a.btn:not(.ghost):not(.reg):hover { color: #fff; text-decoration: none; }
+.apply-sheet a.btn.ghost, .apply-sheet a.btn.ghost:hover { color: var(--blue-dark); text-decoration: none; }
+.apply-sheet td.mid, .apply-sheet td.mid:has(> a.btn.small:last-child) { text-align: center; }
+.apply-sheet tr.apply-eg:has(a.btn.reg) td:not(.blank) { background: #fff6d8; }
+.apply-sheet tr.apply-eg + tr.apply-staff td:not(.blank) { border-top: 4px double #6b7f74; }
