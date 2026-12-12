@@ -15,8 +15,9 @@
 @else
 <form method="post" action="{{ url('/case-mails/'.$g->cm->id.'/provider-draft') }}" id="egcheck">@csrf
 <input type="hidden" name="precheck" value="1">
-<section class="check-sec">
-<h3><label><input type="checkbox" name="check_required" value="1" {{ $on }} @disabled(!$canMake) data-egcheck> 必須チェック</label></h3>
+<section class="card check-sec">
+<header><h2><label><input type="checkbox" name="check_required" value="1" {{ $on }} @disabled(!$canMake) data-egcheck> 必須チェック</label></h2></header>
+<div class="body">
 <div class="muted">本人の答えとスキル表で、必須を満たすことを確かめます。</div>
 <ul>
 @php $rg = $mat['required']['groups']; @endphp
@@ -28,10 +29,11 @@
 @unless($mat['required']['answers'])<li>本人のひとこと：{{ $mat['required']['note'] ?: '—' }}</li>@endunless
 </ul>
 @if($mat['required']['answers'])@include('cases._apply_answers_view', ['a' => $mat['required']['answers'], 'part' => 'required'])@endif
-</section>
+</div></section>
 
-<section class="check-sec">
-<h3><label><input type="checkbox" name="check_other" value="1" {{ $on }} @disabled(!$canMake) data-egcheck> 尚可など</label></h3>
+<section class="card check-sec">
+<header><h2><label><input type="checkbox" name="check_other" value="1" {{ $on }} @disabled(!$canMake) data-egcheck> 尚可など</label></h2></header>
+<div class="body">
 <div class="muted">開始・金額・働き方などの条件が合うことを確かめます。</div>
 <ul>
 <li>開始：案件 {{ fmt_date($mat['other']['start']['case']) }}　／　本人が動ける日 {{ fmt_date($mat['other']['start']['eg']) }}</li>
@@ -44,7 +46,7 @@
 @if($rg['prefText'] || $mat['required']['pref'] || $rg['other'])<li>尚可（アピール。足切りには使いません）：{{ implode(' ／ ', array_merge($mat['required']['pref'], $rg['prefText'], array_diff($rg['other'], $rg['prefText']))) }}</li>@endif
 </ul>
 @if($mat['other']['answers'])@include('cases._apply_answers_view', ['a' => $mat['other']['answers'], 'part' => 'other'])@endif
-</section>
+</div></section>
 
 @if($canMake)
 <p><button class="btn reg big" id="egcheck-go" disabled>提案メールを作る</button> <span class="muted">必須と尚可などの両方に印を付けると押せます。</span></p>
