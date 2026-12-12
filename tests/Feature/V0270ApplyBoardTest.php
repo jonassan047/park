@@ -40,7 +40,7 @@ class V0270ApplyBoardTest extends TestCase
             foreach (['選考・応募情報', '貴社の応募', '応募・選考一覧'] as $x) $this->assertStringNotContainsString($x, $h);
             preg_match_all('/<th\b[^>]*>(.*?)<\/th>/s', $this->table_($h), $m);
             $this->assertSame(['ID', '案件', '必須項目', '案件受信日', '返信期日', '案件始動日', 'P提', 'G提', '検討', '見送', '応募'], $m[1]);
-            $this->assertStringContainsString('<th colspan="3">案件</th>', $h);
+            $this->assertStringContainsString('<th colspan="4">案件</th>', $h);
             $this->assertStringNotContainsString('<summary>表の見方</summary>', $h);
             $this->assertStringContainsString('進捗案件', $h);
             $this->assertStringContainsString('終了案件', $h);

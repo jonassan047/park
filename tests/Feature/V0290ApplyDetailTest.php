@@ -55,9 +55,9 @@ class V0290ApplyDetailTest extends TestCase
         foreach ([[$cid, $req, false], [$cid, $dec, false], [$cid, $ask, true], [$cid, $app, false], [$partner, $pe, false], [$cid, $moved, false]] as [$c, $e, $history]) {
             $row = $this->egRow($h, $c, $e);
             // 261201 の見本：ID の列の空き（案件の1人目の行にだけ縦に結合）＋ ID・氏名・状態 ＋「必須項目」から右の 1 欄
-            $cells = preg_replace('/<td class="blank" rowspan="\d+"><\/td>/', '', $row);
+            $cells = preg_replace('/<td class="blank" rowspan="\d+">.*?<\/td>/s', '', $row);
             // v0.40.0：ID・氏名・応募内容（状態と要点）・［開く］・［応募書類作成］の 5 マス（旧：ID・氏名・状態・右の 1 欄の 4 マス）
-            $this->assertSame(5, substr_count($cells, '<td'), $row);
+            $this->assertSame(6, substr_count($cells, '<td'), $row); // 2026-12-12：ID・氏名・［エンジニア情報］・［応募内容］・［応募書類作成］・右の空き
             // 赤紫の［応募書類作成］は、応募依頼・応募作成の行だけ（問合せ・見送り・応募・提案を頼まれる側のパートナー行には出ない）
             $this->assertSame(preg_match('#apply-link"[^>]*>(応募依頼|応募作成)<#u', $row) ? 1 : 0, substr_count($row, 'class="btn reg small"'), $row);
             foreach (['badge', '<form', '<input', '<select', '<button', '<details', 'apply-progress', '理由：', 'AP-', '先方の結果', '最後の結果'] as $x) {
@@ -237,7 +237,7 @@ class V0290ApplyDetailTest extends TestCase
         DB::table('cases')->where('id', $cid)->update(['deadline' => null, 'start_date' => null]);
         $this->mail($cid, $this->mkEng(self::SES1, '空欄 確認', 'K.K'));
         $this->assertSame(1, preg_match('/<tr class="apply-case" data-case="'.$cid.'">.*?<\/tr>/s', $this->html(), $m));
-        foreach (['title="長い題の案件"', 'title="Java、SQL"', '<td colspan="3"'] as $x) $this->assertStringContainsString($x, $m[0]);
+        foreach (['title="長い題の案件"', 'title="Java、SQL"', '<td colspan="4"'] as $x) $this->assertStringContainsString($x, $m[0]);
         $this->assertSame(2, substr_count($m[0], '<td class="date">ー</td>'), $m[0]);
     }
 
