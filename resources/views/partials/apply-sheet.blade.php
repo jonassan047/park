@@ -18,11 +18,14 @@
 @php
 // 左の空き列は、案件の下の行（エンジニア・担当者・追加のボタン）をまとめて1つ。担当者と追加の行は SES の画面だけ（v0.46.0）
 $addRow = !$asAdmin && ($c->can_add_eg || $c->can_add_staff);
-$span = $c->egs->count() + ($asAdmin ? 0 : $c->staff->count() + ($addRow ? 1 : 0));
+$span = $c->egs->count() + ($asAdmin || $c->egs->isEmpty() ? 0 : 1) + ($asAdmin ? 0 : $c->staff->count() + ($addRow ? 1 : 0));
 @endphp
+@if(!$asAdmin && $c->egs->isNotEmpty())
+<tr class="apply-eg-head"><td class="blank" rowspan="{{ $span }}"></td><th>EG-ID</th><th>EG氏名</th><th colspan="2">エンジニア情報</th><th colspan="2">応募内容</th><th colspan="{{ $nums + 1 }}">応募書類作成</th></tr>
+@endif
 @foreach($c->egs as $g)
 @php $detail = url(\App\Services\ApplyBoard::detailUrl((int) $c->id, $g->engineer_id, $q, $base)); @endphp
-<tr class="apply-eg" data-eg="{{ $g->engineer_id }}">@if($loop->first)<td class="blank" rowspan="{{ $span }}"></td>@endif
+<tr class="apply-eg" data-eg="{{ $g->engineer_id }}">@if($loop->first && $asAdmin)<td class="blank" rowspan="{{ $span }}"></td>@endif
 @if($asAdmin)
 {{-- 管理者（2026-12-01 TEZZO）：案件の下に EG（ID・氏名）、必須項目の下に SES企業（ID・名前）、案件受信日から右に内容 --}}
 <td colspan="3" title="{{ id_title($g->eg_code, $g->eg_name) }}"><x-code :v="$g->eg_code" />　<a href="{{ url('/engineers/'.$g->engineer_id) }}">{{ $g->eg_name }}</a></td>
@@ -30,21 +33,13 @@ $span = $c->egs->count() + ($asAdmin ? 0 : $c->staff->count() + ($addRow ? 1 : 0
 <td colspan="7"><a class="apply-link" href="{{ $detail }}">{{ \App\Services\ApplyBoard::LABELS[$g->state] }}</a>@if($g->show_history)　<a class="apply-link" href="{{ $detail }}#history">問合せ履歴</a>@endif
 @if($g->upper_url)　<a class="apply-link" href="{{ url($g->upper_url) }}">上位調整</a>@endif @foreach($g->upper_marks as $mark) <span class="bad-text">{{ $mark }}</span>@endforeach</td>
 @else
-{{-- v0.40.0 ID／氏名／応募内容（4列）／［開く］／［応募書類作成］（4列）。応募内容は、フォームの答え（無ければ返事の言葉と要点） --}}
+{{-- v0.54.0 ID／氏名／［開く］（エンジニア情報）／［応募内容］（応募の画面へ）／［応募書類作成］。状態の文字・問合せ履歴・上位調整は［応募内容］の右に残す --}}
 <td><x-code :v="$g->eg_code" /></td>
 <td title="{{ $g->eg_name }}">{{ $g->eg_name }}</td>
-@php
-$lines = $g->answers ? \App\Services\ApplyAnswers::short($g->answers) : [];
-$fallback = $g->cm && $g->cm->reply !== 'none' ? \App\Services\ApplyBoard::REPLY_LABELS[$g->cm->reply].($g->cm->reply_note ? '：'.$g->cm->reply_note : '') : '';
-@endphp
-<td colspan="4" class="apply-content" title="{{ $lines ? implode("\n", array_column($lines, 'full')) : $fallback }}">
-<a class="apply-link" href="{{ $detail }}">{{ \App\Services\ApplyBoard::LABELS[$g->state] }}</a>@if($g->show_history)　<a class="apply-link" href="{{ $detail }}#history">問合せ履歴</a>@endif
-@if($g->upper_url)　<a class="apply-link" href="{{ url($g->upper_url) }}">上位調整</a>@endif @foreach($g->upper_marks as $mark) <span class="bad-text">{{ $mark }}</span>@endforeach
-@foreach($lines as $ln)<div class="apply-line">{{ $ln['text'] }}</div>@endforeach
-@if(!$lines && $fallback !== '')<div class="apply-line">{{ mb_strimwidth($fallback, 0, \App\Services\ApplyAnswers::SHORT * 2, '…') }}</div>@endif
-</td>
-<td>@if($g->own)<a class="btn ghost small" href="{{ url('/engineers/'.$g->engineer_id) }}">開く</a>@else<span class="muted">—</span>@endif</td>
-<td colspan="{{ $nums }}">@if(in_array($g->state, ['request', 'drafting'], true) && in_array($g->can_act, ['source', 'partner'], true))<a class="btn reg small" href="{{ $detail }}#reply-check">応募書類作成</a>@elseif($g->state === 'applied')<span class="apply-done">応募済</span>@endif</td>
+<td colspan="2">@if($g->own)<a class="btn ghost small" href="{{ url('/engineers/'.$g->engineer_id) }}">開く</a>@else<span class="muted">—</span>@endif</td>
+<td colspan="2" class="apply-content">@if($g->answers)<a class="btn ghost small" href="{{ $detail }}#apply-answers">応募内容</a>　@endif<a class="apply-link" href="{{ $detail }}">{{ \App\Services\ApplyBoard::LABELS[$g->state] }}</a>@if($g->show_history)　<a class="apply-link" href="{{ $detail }}#history">問合せ履歴</a>@endif
+@if($g->upper_url)　<a class="apply-link" href="{{ url($g->upper_url) }}">上位調整</a>@endif @foreach($g->upper_marks as $mark) <span class="bad-text">{{ $mark }}</span>@endforeach</td>
+<td colspan="{{ $nums + 1 }}">@if(in_array($g->state, ['request', 'drafting'], true) && in_array($g->can_act, ['source', 'partner'], true))<a class="btn reg small" href="{{ $detail }}#reply-check">応募書類作成</a>@elseif($g->state === 'applied')<span class="apply-done">応募済</span>@endif</td>
 @endif
 </tr>
 @endforeach

@@ -567,17 +567,17 @@ class V0400Test extends TestCase
                 $this->assertStringContainsString('/engineers/'.$w[$k], $h, "$who $k [開く]"); // D3
                 $this->assertStringContainsString($this->egCode($w[$k]), $h);
             }
-            $this->assertStringContainsString('必須① SQL：経験が浅い（半年ほど）', $h, 'D2 答えの中身');
-            $this->assertStringContainsString('架空の質問ポイント', $h, 'D2 答えの無い組は返事と要点');
-            $this->assertStringContainsString('架空の見送り理由', $h);
+            // v0.54.0 答えの本文は一覧に出さず、［応募内容］のボタンで応募の画面（詳細）へ
+            $this->assertStringContainsString('#apply-answers"', $h, 'D2 応募内容のボタン');
+            $this->assertStringNotContainsString('必須① SQL：経験が浅い（半年ほど）', $h);
             // D4 ［応募書類作成］は応募依頼の行だけ（赤紫 btn reg）
-            $this->assertSame(1, substr_count($h, '応募書類作成'), $who);
+            $this->assertSame(1, substr_count($h, '>応募書類作成</a>'), $who);
             $this->assertMatchesRegularExpression('#class="btn reg small"[^>]*>応募書類作成#', $h); // 属性の順は href が後
         }
         $h = $this->appHtml(self::SES1);
         $this->assertMatchesRegularExpression('#href="[^"]*/ses/applications/'.$w['cid'].'/'.$w['e1'].'[^"]*\#reply-check"#', $h);
         $this->assertStringNotContainsString('btn reg', preg_replace('#<a class="btn reg small"[^>]*>応募書類作成</a>#', '', $h), '赤紫のボタンは1種類だけ');
-        // 長い答えは一覧で切る。全文は詳細
+        // 答えの全文は詳細
         $this->assertStringNotContainsString($w['long'], preg_replace('#title="[^"]*"#', '', $h));
         $d = $this->as(self::SES1)->get("/ses/applications/{$w['cid']}/{$w['e1']}")->assertOk()->getContent();
         $this->assertStringContainsString('応募内容', $d);
@@ -588,13 +588,13 @@ class V0400Test extends TestCase
     public function test_d_answers_only_when_the_current_reply_is_interested(): void
     {
         $w = $this->dWorld();
-        $this->assertStringContainsString('必須① SQL', $this->appHtml(self::SES1));
-        // 答えたあとに「質問あり」に変えた：応募内容は出さず、今の返事の要点を出す
+        $det = "/ses/applications/{$w['cid']}/{$w['e1']}";
+        $this->assertStringContainsString('経験が浅い（半年ほど）', $this->as(self::SES1)->get($det)->getContent());
+        // 答えたあとに「質問あり」に変えた：応募内容は出さない
         CaseMail::reply($w['cid'], $w['e1'], 'question', '架空の追加質問', 'link');
         $h = $this->appHtml(self::SES1);
-        $this->assertStringNotContainsString('必須① SQL：経験が浅い', $h);
-        $this->assertStringContainsString('架空の追加質問', $h);
-        $this->assertStringNotContainsString('応募書類作成', $h);
+        $this->assertStringNotContainsString($det.'#apply-answers', $h);
+        $this->assertStringNotContainsString('>応募書類作成</a>', $h);
     }
 
     public function test_d_answers_of_another_company_are_not_shown_and_moved_engineer_has_no_open(): void
@@ -607,7 +607,7 @@ class V0400Test extends TestCase
         $this->assertStringNotContainsString('UNIQUE別の理由', $this->appHtml(self::SES1));
         $this->as(self::SES1)->get("/ses/applications/{$w['cid']}/{$w['e1']}")->assertOk()->assertDontSee('UNIQUE別の理由');
         DB::table('apply_answers')->update(['ses_id' => $this->sesId(self::SES1)]);
-        $this->assertStringContainsString('UNIQUE別の理由', $this->appHtml(self::SES1));
+        $this->as(self::SES1)->get("/ses/applications/{$w['cid']}/{$w['e1']}")->assertOk()->assertSee('UNIQUE別の理由');
         // e1 が B 社へ移った：一覧は 500 にならず、［開く］（プロフィールのリンク）が出ない
         DB::table('engineers')->where('id', $w['e1'])->update(['ses_id' => $this->sesId(self::SES2)]);
         $h = $this->appHtml(self::SES1);

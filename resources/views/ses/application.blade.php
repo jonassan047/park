@@ -50,7 +50,7 @@
 
 {{-- v0.40.0 「応募したい」のフォームの答えの全文（同じ企業の中だけ。管理者は読むだけ） --}}
 @if($g->answers)
-<x-card title="応募内容">@include('cases._apply_answers_view', ['a' => $g->answers, 'part' => 'all'])</x-card>
+<x-card title="応募内容" id="apply-answers">@include('cases._apply_answers_view', ['a' => $g->answers, 'part' => 'all'])</x-card>
 @endif
 
 <x-card title="状態">
