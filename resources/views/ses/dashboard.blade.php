@@ -19,13 +19,14 @@
 <a class="btn reg" href="{{ url('/cases/new') }}">案件を登録</a>
 </div>
 <div class="tablewrap"><table class="case-board">
-<thead><tr><th>ID</th><th>案件</th><th>担当者／プロバイダー</th><th>必須項目</th><th>案件受信日</th><th>返信期日</th><th>案件始動日</th><th>EG検索</th><th>P提</th><th>G提</th><th>見送</th><th>提案</th><th>上位</th><th>受注</th><th></th></tr></thead>
+<thead><tr><th>ID</th><th>案件</th><th>担当者</th><th>プロバイダー</th><th>必須項目</th><th>案件受信日</th><th>返信期日</th><th>案件始動日</th><th>EG検索</th><th>P提</th><th>G提</th><th>見送</th><th>提案</th><th>上位</th><th>受注</th><th></th></tr></thead>
 <tbody>
 @forelse($board['rows'] as $c)
 @php $skills = implode('、', skill_items($c->required_skills)); @endphp
 <tr data-case="{{ $c->id }}"@if($c->is_new) class="is-new"@endif><td class="nw"><x-code :v="$c->code" /></td>
 <td class="cut title" title="{{ $c->title }}">@if($c->is_new)<span class="new-mark">新規案件</span> @endif{{ $c->title }}</td>
-<td class="cut who" title="{{ $c->staff_name }}／{{ $c->provider_name }}">{{ $c->staff_name }}@if($c->staff_name && $c->provider_name)<br>@endif<span class="muted">{{ $c->provider_name }}</span></td>
+<td class="cut who" title="{{ $c->staff_name }}">{{ $c->staff_name }}</td>
+<td class="cut who" title="{{ $c->provider_name }}">{{ $c->provider_name }}</td>
 <td class="cut skills" title="{{ $skills }}">{{ $skills }}</td>
 <td class="date">{{ $c->created_at ? fmt_date($c->created_at) : '' }}</td>
 <td class="date">{{ $c->deadline ? fmt_date($c->deadline) : '' }}</td>
@@ -36,7 +37,7 @@
 {{-- 他社の案件で紹介の依頼がまだ届いていないものは、v0.38.10 から行ごと出さない（CaseBoard::page）。下の 'none' は念のため --}}
 <td>@if($c->phase !== 'none')<a class="btn small" href="{{ url('/cases/'.$c->id) }}">開く</a>@endif</td></tr>
 @empty
-<tr><td colspan="15" class="muted">当てはまる案件はありません。</td></tr>
+<tr><td colspan="16" class="muted">当てはまる案件はありません。</td></tr>
 @endforelse
 </tbody></table></div>
 @if($board['pages'] > 1)
