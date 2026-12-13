@@ -100,8 +100,8 @@ class V0280UpperBoardTest extends TestCase
             $this->assertStringContainsString(self::EMPTY_TEXT, $h);
             $this->assertStringContainsString('<summary>表の見方</summary>', $h);
             $this->assertStringContainsString('href="'.url(self::URL).'" class="tab on"', $h);
-            $this->assertStringContainsString('href="'.url('/inbound').'"', $h);
-            $this->assertStringContainsString('v0.56.0', $h); // E1
+            $this->assertStringNotContainsString('届いたメールを見る', $h); // v0.56.1 行をやめた
+            $this->assertStringContainsString('v0.56.1', $h); // E1
         }
         $this->as(self::SES1)->get('/inbound')->assertOk()->assertSee('href="'.url(self::URL).'"', false);
     }

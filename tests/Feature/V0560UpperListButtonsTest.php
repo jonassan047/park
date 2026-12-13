@@ -464,7 +464,7 @@ class V0560UpperListButtonsTest extends TestCase
 
     public function test_version_and_flag_removed(): void
     {
-        $this->assertSame('v0.56.0', config('park.version'));
+        $this->assertSame('v0.56.1', config('park.version'));
         $this->assertFalse(defined(UpperFlow::class.'::FLAG_ASK'));
     }
 }

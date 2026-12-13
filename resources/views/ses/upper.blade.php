@@ -1,6 +1,6 @@
 @extends('layouts.app', ['title' => '上位調整一覧', 'wide' => true])
 @section('content')
-{{-- v0.55.0 1画面にまとめた：①進行中の上位調整（結果が出て終わるか、契約を登録するまで出し続ける）→ ②応募に結び付かない届いたメール → ③すべての応募 --}}
+{{-- v0.55.0 1画面にまとめた：①進行中の上位調整（結果が出て終わるか、契約を登録するまで出し続ける）→ ②すべての応募（v0.56.1 「届いたメール」の行は TEZZO の指示でやめた） --}}
 <x-card title="進行中の上位調整（{{ count($active) }}件）" class="turn-card">
 @if(!$active)
 <p class="muted">進行中の上位調整はありません。</p>
@@ -16,11 +16,6 @@
 </tbody></table></div>
 @endif
 </x-card>
-
-<div class="mailbox-line">
-<p><b>届いたメール</b>　応募に結び付かない届いたメール（未読 {{ $otherMails }} 件）@if($otherMails) <span class="badge warn">未読</span>@endif</p>
-<a class="btn ghost small" href="{{ url('/inbound') }}">届いたメールを見る</a>
-</div>
 
 <h2 class="section-head">すべての応募</h2>
 {{-- 構成は TEZZO の 261201_上位調整.xlsx：案件の行（右端は空き）の下に、ID の列を空けて、エンジニアの ID・氏名を縦に結合し、右へ 状態｜日付｜見出し｜中身 を新しい順に積む。

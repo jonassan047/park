@@ -526,7 +526,8 @@ class V0470UpperRedesignTest extends TestCase
         $app = $this->app1()->id;
         $linked = $this->inbound('LINKED-0470', $eid);
 
-        $this->assertStringContainsString('未読 0 件', $this->page(self::SES1, '/ses/upper'));
+        // v0.56.1 一覧に「届いたメール」の行は出さない（TEZZO の指示）。入口はお知らせ・黄色の帯・応募の画面・案件の返信メール
+        $this->assertStringNotContainsString('届いたメールを見る', $this->page(self::SES1, '/ses/upper'));
         $h = $this->page(self::SES1, "/applications/$app/upper");
         $this->assertStringContainsString('LINKED-0470', $h);
         $this->assertStringContainsString('href="'.url("/inbound/$linked").'"', $h);
@@ -537,8 +538,8 @@ class V0470UpperRedesignTest extends TestCase
 
         $other = $this->inbound('OTHER-0470', null);
         $h = $this->page(self::SES1, '/ses/upper');
-        $this->assertStringContainsString('未読 1 件', $h);
-        $this->assertStringContainsString('href="'.url('/inbound').'"', $h);
+        $this->assertStringNotContainsString('届いたメールを見る', $h);
+        $this->assertStringNotContainsString('未読', $h);
         $list = $this->page(self::SES1, '/inbound');
         foreach (['LINKED-0470', 'OTHER-0470', 'href="'.url('/ses/upper').'" class="tab on"'] as $x) $this->assertStringContainsString($x, $list);
 
@@ -546,15 +547,15 @@ class V0470UpperRedesignTest extends TestCase
         $this->assertStringContainsString('href="'.url("/applications/$app/upper").'"', $d);
         $this->assertStringContainsString('この応募の上位調整を開く', $d);
         $this->page(self::SES1, "/inbound/$other");
-        $this->assertStringContainsString('未読 0 件', $this->page(self::SES1, '/ses/upper'));
+        $this->assertStringNotContainsString('届いたメールを見る', $this->page(self::SES1, '/ses/upper'));
         $this->assertStringContainsString('href="'.url('/admin/upper').'" class="tab on"', $this->page(self::ADMIN, '/admin/inbound'));
     }
 
     public function test_empty_company_and_version_and_manuals(): void
     {
         $this->assertStringContainsString('進行中の上位調整はありません。', $this->page(self::SES3, '/ses/upper'));
-        $this->assertSame('v0.56.0', config('park.version'));
-        $this->pv()->get('/login')->assertOk()->assertSee('v0.56.0');
+        $this->assertSame('v0.56.1', config('park.version'));
+        $this->pv()->get('/login')->assertOk()->assertSee('v0.56.1');
         foreach (['ses.md' => ['どちらでも良い', '進行中の上位調整'], 'engineer.md' => ['回答・確認が必要な面談', 'どちらでも良い'], 'admin.md' => ['どちらでも良い', '進行中の上位調整']] as $f => $words) {
             $text = file_get_contents(resource_path('manuals/'.$f));
             foreach ($words as $x) $this->assertStringContainsString($x, $text, "$f に「{$x}」が無い");
