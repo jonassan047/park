@@ -304,7 +304,7 @@ class V0470UpperRedesignTest extends TestCase
         $this->assertStringNotContainsString('本人', $note->body);
         $this->assertStringNotContainsString('先方', $note->body);
         $h = $this->page($eg, $answerUrl);
-        foreach (['V0470TOPIC', 'flow-steps', '次の対応：<b>エンジニア</b>', 'name="ok[]"'] as $x) $this->assertStringContainsString($x, $h);
+        foreach (['V0470TOPIC', 'flow-steps', 'name="ok[]"'] as $x) $this->assertStringContainsString($x, $h);
         $this->assertStringNotContainsString('回答はまだ不要', $h);
         $this->assertStringContainsString('面談の日程の回答', collect(Todo::eg($eid))->pluck('text')->implode('|'));
         $this->assertNow('候補日確認', 'エンジニア');

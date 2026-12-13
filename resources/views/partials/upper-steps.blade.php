@@ -8,7 +8,9 @@
 @endphp
 <div class="flow-steps upper-steps{{ $compact ? ' compact' : '' }}">
     <div class="steps-head">
-        @if ($p['turn'])
+        @if ($forEg && $p['turn'] && str_contains($p['turn'], 'エンジニア'))
+            {{-- v0.57.1 エンジニアの画面では、エンジニアに回ってきた番の「次の対応：…」は出さない（回ってきたのだから分かる。TEZZO） --}}
+        @elseif ($p['turn'])
             <span class="turn turn-{{ $tone }}{{ $mine ? ' mine' : '' }}">次の対応：<b>{{ $p['turn'] }}</b></span>
         @else
             <span class="turn turn-none">終わりました</span>
