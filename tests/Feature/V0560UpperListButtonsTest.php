@@ -451,6 +451,26 @@ class V0560UpperListButtonsTest extends TestCase
         $this->assertSame('', $this->myTurn(self::SES2));
     }
 
+    // ---------- v0.57.0 エンジニアの「進んでいる面談」に案件ごとのボタン ----------
+
+    public function test_v057_eg_running_buttons(): void
+    {
+        $this->toStage('eg_asked');
+        $h = $this->page($this->eg(), '/eg/applications');
+        $this->assertStringNotContainsString('回答・確認が必要な面談', $h);
+        $this->assertStringContainsString('class="running running-eg adjust"', $h); // ②（エンジニアの番）はクリーム色
+        $this->assertStringContainsString('class="btn reg"', $h);
+        $this->assertStringContainsString('>日程を回答する<', $h);
+        $this->assertStringContainsString('/eg/interviews/'.$this->iv()->id.'/answer', $h);
+
+        $ids = $this->slotIds();
+        $this->ok($this->egAnswer(['ok' => [$ids[0]]]));
+        $h = $this->page($this->eg(), '/eg/applications');
+        $this->assertStringContainsString('>回答を見直す<', $h);
+        $this->assertStringContainsString('class="btn ghost"', $h);
+        $this->assertStringNotContainsString('running-eg adjust', $h);
+    }
+
     // ---------- AC13 名前は ID とセット ----------
 
     public function test_ac13_rows_show_ids(): void
@@ -464,7 +484,7 @@ class V0560UpperListButtonsTest extends TestCase
 
     public function test_version_and_flag_removed(): void
     {
-        $this->assertSame('v0.56.1', config('park.version'));
+        $this->assertSame('v0.57.0', config('park.version'));
         $this->assertFalse(defined(UpperFlow::class.'::FLAG_ASK'));
     }
 }

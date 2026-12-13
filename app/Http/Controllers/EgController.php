@@ -125,10 +125,9 @@ class EgController extends Controller
     {
         $all = UpperBoard::forEngineer((int) $r->user()->engineer_id);
         [$list, $pager] = page_slice($all);
-        // v0.55.0 上に出す「回答・確認が必要な面談」と、進んでいる面談の帯は、ページに関係なく全部から
-        $turns = $all->filter(fn ($a) => $a->my_turn !== null);
+        // v0.57.0 進んでいる面談（段階の帯とボタン）は、ページに関係なく全部から。「回答・確認が必要な面談」の表はやめた
         $running = $all->filter(fn ($a) => $a->progress !== null);
-        return view('eg.applications', compact('list', 'pager', 'turns', 'running'));
+        return view('eg.applications', compact('list', 'pager', 'running'));
     }
 
     // ---------- 面談の日程の回答（v0.44.0） ----------

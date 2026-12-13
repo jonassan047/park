@@ -64,12 +64,15 @@ class UpperBoard
             $running = $latest && in_array($latest->stage, UpperFlow::OPEN_STAGES, true) && !in_array($a->status, ['rejected', 'withdrawn'], true) && !$contracts->has($a->id);
             $a->progress = $running ? UpperFlow::progress($a, $latest, collect(), collect(), true) : null;
             $a->turn = $a->progress['turn'] ?? null;
-            // 「回答・確認が必要な面談」：日程の回答と、決まった面談の準備だけ
-            $a->my_turn = null;
+            // v0.57.0 「進んでいる面談」の案件ごとのボタン（担当者の一覧と同じ作り）。エンジニアの番の②だけ赤紫地・白文字（reg）、あとは白地・緑文字（ghost）。
+            // 行き先がある段だけ出す：②日程を回答する／③回答を見直す（担当者が送るまで）／⑤Q&Aを見る
+            $a->run_btn = null;
             if ($running && in_array($latest->stage, ['pv_offered', 'eg_asked'], true)) {
-                $a->my_turn = ['do' => '面談の依頼を見て、日程を回答する', 'btn' => '日程を回答する', 'url' => '/eg/interviews/'.$latest->id.'/answer'];
+                $a->run_btn = ['btn' => '日程を回答する', 'cls' => 'reg', 'url' => '/eg/interviews/'.$latest->id.'/answer'];
+            } elseif ($running && $latest->stage === 'eg_answered') {
+                $a->run_btn = ['btn' => '回答を見直す', 'cls' => 'ghost', 'url' => '/eg/interviews/'.$latest->id.'/answer'];
             } elseif ($running && $latest->stage === 'notified' && $latest->result === 'pending') {
-                $a->my_turn = ['do' => '面談の前に、面談対策の Q&A を見る', 'btn' => 'Q&A を見る', 'url' => '/interviews/'.$latest->id];
+                $a->run_btn = ['btn' => 'Q&A を見る', 'cls' => 'ghost', 'url' => '/interviews/'.$latest->id];
             }
         }
         return $apps;

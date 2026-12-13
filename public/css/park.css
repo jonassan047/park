@@ -887,6 +887,14 @@ table.my-turn tr.adjust td { background: #fff6d8; }
 table.my-turn a.btn:not(.ghost), table.my-turn a.btn:not(.ghost):hover { color: #fff; text-decoration: none; }
 table.my-turn a.btn.ghost, table.my-turn a.btn.ghost:hover { color: var(--blue-dark); text-decoration: none; }
 
+/* 2026-12-13 TEZZO エンジニアの上位調整：進んでいる面談の案件ごとにボタン（②日程を回答する＝赤紫地・白文字＋薄いクリーム色の背景、ほかは白地・緑文字） */
+.running-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 0 0 4px; }
+.running-head .running-name { margin: 0; }
+.running-head a.btn, .running-head a.btn:hover { text-decoration: none; white-space: nowrap; }
+.running-head a.btn.reg, .running-head a.btn.reg:hover { color: #fff; }
+.running-head a.btn.ghost, .running-head a.btn.ghost:hover { color: var(--blue-dark); }
+.running-eg.adjust { background: #fff6d8; border-radius: var(--radius); padding: 8px 12px; }
+
 /* ----- 先方の画面（ログインの無い人。本体と同じ見た目で、メニューは無い） ----- */
 .pv header.top { position: static; }
 .pv header.top .wrap { max-width: 760px; justify-content: space-between; flex-wrap: wrap; min-height: 68px; padding-left: 0; }
