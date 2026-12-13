@@ -13,10 +13,11 @@
     $stage = $iv->stage ?? null;
     $now = $progress['now'];
     $canAct = $source && !$closed;
-    $titles = ['question' => 'プロバイダーの確認事項に答える', 'relay' => '結果をエンジニアに伝える', 'ask' => 'エンジニアに日程を聞く', 'send' => 'プロバイダーへ日程を送る',
-        'notify' => 'エンジニアに日時を知らせる', 'contract' => '契約を登録する', 'relink' => 'プロバイダーへリンクを送り直す', 'wait_eg' => 'エンジニアの回答待ち', 'wait_pv' => 'プロバイダーの確定待ち',
-        'wait_interview' => '面談の日を待っています', 'wait_result' => 'プロバイダーの結果待ち', 'wait_reply' => 'プロバイダーの返事待ち', 'closed' => 'この応募は終わっています'];
-    $acting = in_array($now, ['question', 'relay', 'ask', 'send', 'notify', 'contract', 'relink'], true);
+    // v0.56.0 題は一覧のボタンと同じ言葉（②候補日確認・③日程調整・④提案日確認・⑤面談日確認・⑥結果確認）
+    $titles = ['question' => 'プロバイダーの確認事項に答える', 'relay' => '結果をエンジニアに伝える', 'send' => '日程調整',
+        'notify' => 'エンジニアに日時を知らせる', 'contract' => '契約を登録する', 'relink' => 'プロバイダーへリンクを送り直す', 'wait_eg' => '候補日確認', 'wait_pv' => '提案日確認',
+        'wait_interview' => '面談日確認', 'wait_result' => '結果確認', 'wait_next' => '結果確認', 'wait_reply' => 'プロバイダーの返事待ち', 'closed' => 'この応募は終わっています'];
+    $acting = in_array($now, ['question', 'relay', 'send', 'notify', 'contract', 'relink'], true);
     $tone = $acting ? 'is-act' : ($now === 'closed' ? 'is-closed' : 'is-wait');
     [$reqText, $attendText] = UpperFlow::attendTexts($iv);
     $askedIds = $askedSlots->pluck('id')->map(fn ($v) => (int) $v)->all();
@@ -54,6 +55,7 @@
 
 @elseif ($now === 'relay')
     @php $p = $relayList->first(); @endphp
+    @include('upper._result')
     @if ($p)
         <p><b>{{ $kindName[$p->kind] ?? $p->kind }}</b> <small>{{ fmt_dt($p->created_at) }}</small>　プロバイダーの返事を、エンジニアはまだ知りません。</p>
         @if ($source)
@@ -64,18 +66,6 @@
         </form>
         @endif
         @if ($relayList->count() > 1)<p class="muted">ほかに {{ $relayList->count() - 1 }} 件あります（伝えると、次が出ます）。</p>@endif
-    @endif
-
-@elseif ($now === 'ask' && $iv)
-    <p>プロバイダーから面談の依頼が来ています（反映前の依頼です）。エンジニアに都合を聞いてください。エンジニアには「担当者が確認しています」と知らせてあります。</p>
-    <dl class="dl">
-    <dt>形式</dt><dd>{{ $iv->style ? lbl('ivStyle', $iv->style) : '未定' }}@if ($iv->duration)　（{{ $iv->duration }}）@endif</dd>
-    <dt>中心的な議題</dt><dd>{!! nl2br(e($iv->request_note)) ?: '—' !!}</dd>
-    @if ($iv->pv_note)<dt>プロバイダーの連絡事項</dt><dd>{!! nl2br(e($iv->pv_note)) !!}</dd>@endif
-    </dl>
-    <ul>@foreach ($slots->where('source', 'pv') as $s)<li>{{ UpperFlow::slotText($s) }}</li>@endforeach</ul>
-    @if ($canAct)
-        @include('upper._ask')
     @endif
 
 @elseif ($now === 'send' && $iv)
@@ -90,6 +80,9 @@
     @if ($canAct)
     <p class="muted">エンジニアが「参加できる」とした候補と別案を、プロバイダーへ送ります。同席するときは、出られる候補に絞って送ります。</p>
     @include('upper._send', ['big' => true])
+    <h3>プロバイダーと日時を合意済みのとき（④を省略して⑤へ）</h3>
+    <p class="muted">プロバイダーと電話などで日時が決まっているときは、プロバイダーの確定（④）を待たずに、面談の日時を決定します。エンジニアと担当者には、自動でお知らせが届きます。</p>
+    @include('upper._agreed')
     @endif
 
 @elseif ($now === 'notify' && $iv)
@@ -109,6 +102,7 @@
     @endif
 
 @elseif ($now === 'contract')
+    @include('upper._result')
     <p>プロバイダーから合格の連絡がありました。契約の内容を登録してください。</p>
     @if ($canContract)
         @include('upper._contract')
@@ -123,20 +117,30 @@
     @endif
 
 @elseif ($now === 'wait_eg' && $iv)
-    <p>エンジニアに面談の依頼を知らせました。回答が届くと、お知らせします。</p>
+    {{-- v0.56.0 ② 閲覧だけ。プロバイダーの日程は、担当者とエンジニアに同時に届いている（担当者が聞く操作は無い） --}}
+    <p>プロバイダーから面談の日程が届きました（エンジニアにも同時に届いています）。エンジニアの回答を待っています。回答が届くと、お知らせします。</p>
     <dl class="dl">
-    <dt>依頼の日時</dt><dd>{{ fmt_dt($iv->asked_at) }}@if ($askedBy)　<x-code :v="$askedBy->staff_code ?: $askedBy->admin_code" />　{{ $askedBy->name }}@endif</dd>
-    <dt>プロバイダーの希望</dt><dd>{{ $reqText }}</dd>
-    <dt>エンジニアへのひとこと</dt><dd>{!! nl2br(e($iv->staff_note)) ?: '—' !!}</dd>
-    <dt>聞いた候補</dt><dd>@foreach ($askedSlots as $s)<div>{{ UpperFlow::slotText($s) }}</div>@endforeach</dd>
+    <dt>プロバイダーの候補</dt><dd>@foreach ($askedSlots as $s)<div>{{ $egText(UpperFlow::slotText($s)) }}</div>@endforeach</dd>
+    <dt>所要時間</dt><dd>{{ $iv->duration ?: '—' }}</dd>
+    <dt>形式</dt><dd>{{ $iv->style ? lbl('ivStyle', $iv->style) : '未定' }}</dd>
+    <dt>中心的な議題</dt><dd>{!! nl2br(e($egText($iv->request_note))) ?: '—' !!}</dd>
+    @if ($iv->pv_note)<dt>プロバイダーの連絡事項</dt><dd>{!! nl2br(e($egText($iv->pv_note))) !!}</dd>@endif
+    <dt>担当者の同席（プロバイダーの希望）</dt><dd>{{ $reqText }}</dd>
+    <dt>届いた日時</dt><dd>{{ fmt_dt($iv->asked_at) }}</dd>
+    @if ($iv->staff_note)<dt>担当者のひとこと</dt><dd>{!! nl2br(e($iv->staff_note)) !!}</dd>@endif
     </dl>
 
 @elseif ($now === 'wait_pv' && $iv)
-    <p>プロバイダーが日時を確定するのを待っています。</p>
+    @php
+        $sentList = UpperFlow::selectable((int) $iv->id);
+        $sentNote = $replies->first(fn ($p) => $p->kind === 'staff_to_pv' && (int) $p->interview_id === (int) $iv->id)->body ?? null;
+    @endphp
+    <p>③でプロバイダーへ送った提案日です。プロバイダーの確定を待っています。</p>
     <dl class="dl">
     <dt>送った日時</dt><dd>{{ fmt_dt($iv->sent_pv_at) }}</dd>
     <dt>担当者の同席</dt><dd>{{ $attendText }}</dd>
-    <dt>送った候補</dt><dd>@forelse ($sendList as $s)<div>{{ $egText(UpperFlow::slotText($s)) }}</div>@empty<div>候補なし（都合が合わないと伝えました）</div>@endforelse</dd>
+    <dt>送った候補</dt><dd>@forelse ($sentList as $s)<div>{{ $egText(UpperFlow::slotText($s)) }}@if ($s->source === 'staff')（担当者が追加）@elseif ($s->source === 'eg')（別案）@endif</div>@empty<div>候補なし（都合が合わないと伝えました）</div>@endforelse</dd>
+    @if ($sentNote)<dt>送ったひとこと</dt><dd>{!! nl2br(e($egText($sentNote))) !!}</dd>@endif
     </dl>
 
 @elseif ($now === 'wait_interview' && $iv)
@@ -146,6 +150,7 @@
     <dt>場所</dt><dd>{{ $iv->place ?: '—' }}</dd>
     <dt>オンラインの方法・URL</dt><dd>{{ $iv->online_info ?: '—' }}</dd>
     <dt>担当者の同席</dt><dd>{{ $attendText }}</dd>
+    <dt>確定の方法</dt><dd>@if ($iv->confirmed_via === 'link')プロバイダーがリンクから確定（{{ fmt_dt($iv->confirmed_at) }}）@elseif ($iv->confirmed_via === 'phone')電話などで合意し、担当者が記録（④を省略。{{ fmt_dt($iv->confirmed_at) }}）@else—@endif</dd>
     </dl>
     <p>エンジニアにも知らせました（{{ fmt_dt($iv->notified_at) }}）。面談のあと、プロバイダーが結果を入力します。電話で聞いたときは、下の［プロバイダーの返事を代わりに記録する］から記録できます。</p>
 
@@ -153,11 +158,16 @@
     <dl class="dl">
     <dt>面談の日時</dt><dd><b>{{ fmt_dt($iv->scheduled_at) }}</b></dd>
     </dl>
+    <p>結果はまだ届いていません。</p>
     @if ($iv->scheduled_at && substr((string) $iv->scheduled_at, 0, 10) < now()->format('Y-m-d'))
         <p class="bad-text">プロバイダーの結果がまだです。電話で聞いたら、下の［プロバイダーの返事を代わりに記録する］から記録してください。</p>
     @else
         <p>面談のあと、プロバイダーが結果を入力します。電話で聞いたときは、下の［プロバイダーの返事を代わりに記録する］から記録できます。</p>
     @endif
+
+@elseif ($now === 'wait_next')
+    <p>面談を通過しました。プロバイダーから次の面談の日程が届くと、②から始まります。</p>
+    @include('upper._result')
 
 @elseif ($now === 'wait_reply')
     <p>プロバイダーの返事を待っています。</p>
@@ -173,9 +183,6 @@
 @if ($canAct)
 <div class="sub-ops">
     {{-- 確認事項などが先に出ているときも、今の段階の操作はここから進められる --}}
-    @if ($iv && $stage === 'pv_offered' && $now !== 'ask')
-    <details class="fold"><summary>エンジニアに日程を聞く</summary><div class="fold-body">@include('upper._ask')</div></details>
-    @endif
     @if ($iv && $stage === 'eg_answered' && $now !== 'send')
     <details class="fold"><summary>プロバイダーへ日程を送る</summary><div class="fold-body">@include('upper._send')</div></details>
     @endif
@@ -209,7 +216,8 @@
     </div></details>
     @endif
 
-    @if ($iv && in_array($stage, ['pv_offered', 'eg_asked', 'eg_answered', 'sent_pv'], true))
+    {{-- ③のときは、いまやることのカードに同じ操作を出しているので、重ねない --}}
+    @if ($iv && $now !== 'send' && in_array($stage, ['pv_offered', 'eg_asked', 'eg_answered', 'sent_pv'], true))
     <details class="fold"><summary>電話などで日時が決まった</summary><div class="fold-body">
     <form method="post" action="{{ url('/applications/'.$a->id.'/upper/record') }}" class="narrow form-wide">@csrf<input type="hidden" name="kind" value="confirm">
     <div class="grid3"><x-field label="日付" name="date" type="date" required /><x-field label="開始" name="from" type="time" required /><x-field label="終了（任意）" name="to" type="time" /></div>

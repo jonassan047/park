@@ -882,6 +882,11 @@ table.my-turn td.go { text-align: right; white-space: nowrap; }
   .card.now-card > .body { padding: 14px 12px; }
 }
 
+/* 2026-12-13 TEZZO 上位調整一覧：ボタンは段階ごと（①開く ②候補日確認 ④提案日確認 ⑤面談日確認＝白地・緑文字、③日程調整＝赤紫地・白文字、⑥結果確認＝緑地・白文字）。③の行は選考・応募と同じクリーム色 */
+table.my-turn tr.adjust td { background: #fff6d8; }
+table.my-turn a.btn:not(.ghost), table.my-turn a.btn:not(.ghost):hover { color: #fff; text-decoration: none; }
+table.my-turn a.btn.ghost, table.my-turn a.btn.ghost:hover { color: var(--blue-dark); text-decoration: none; }
+
 /* ----- 先方の画面（ログインの無い人。本体と同じ見た目で、メニューは無い） ----- */
 .pv header.top { position: static; }
 .pv header.top .wrap { max-width: 760px; justify-content: space-between; flex-wrap: wrap; min-height: 68px; padding-left: 0; }

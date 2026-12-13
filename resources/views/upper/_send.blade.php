@@ -29,10 +29,10 @@
         </ul>
     @endif
 </fieldset>
-<details><summary>担当者から候補を足す（{{ UpperFlow::MAX_EXTRA }}つまで）</summary>
-<p class="muted">足した候補は、エンジニアにも確かめた前提で、プロバイダーへ送ります。</p>
+{{-- v0.56.0 候補の追加は、折りたたまず常に出す --}}
+<h3>候補を追加する（{{ UpperFlow::MAX_EXTRA }}つまで）</h3>
+<p class="muted">電話などでプロバイダー・エンジニアとまとめた日程を足せます。足した候補は、エンジニアにも確かめた前提で送ります。</p>
 @include('partials.slot-rows', ['name' => 'extra', 'count' => UpperFlow::MAX_EXTRA, 'label' => '追加の候補'])
-</details>
 @if ($marking)
 <x-field label="出られる候補が1つも無いので、候補なしで送る（プロバイダーに出し直しを頼みます）" name="none_ok" type="checkbox" />
 @endif

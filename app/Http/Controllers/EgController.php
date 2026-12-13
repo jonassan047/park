@@ -155,11 +155,10 @@ class EgController extends Controller
             'a' => $a, 'iv' => $view,
             // 段階の帯と、エンジニアに聞いた候補
             'progress' => UpperFlow::progress($mine, $view, collect(), collect(), true),
-            // 見るだけの一覧（反映前の、担当者の確認の前）。担当者が足した候補は、プロバイダーとのやり取り用なので出さない
-            'offered' => UpperFlow::slots((int) $iv->id)->where('source', 'pv'),
             'asked' => UpperFlow::askedSlots($iv),
             'textFn' => fn (?string $t) => UpperFlow::scrubForHome($t, $case),
-            'open' => in_array($view->stage, ['eg_asked', 'eg_answered'], true) && !in_array($a->status, ['rejected', 'withdrawn'], true),
+            // v0.56.0 反映前の pv_offered も、すぐ回答できる
+            'open' => in_array($view->stage, ['pv_offered', 'eg_asked', 'eg_answered'], true) && !in_array($a->status, ['rejected', 'withdrawn'], true),
         ]);
     }
 

@@ -58,7 +58,7 @@ class UpperBoard
             $a->records = self::records($mine, collect(), collect(), $contracts->get($a->id));
             $latest = $mine->sortByDesc('round')->first();
             $a->stage = $latest->stage ?? null;
-            // 依頼の内容を見る（反映前の、担当者の確認待ち）・回答する（依頼が届いた）・回答を直す
+            // 回答する（依頼が届いた。v0.56.0 反映前の pv_offered も同じ）・回答を直す
             $a->answer_id = $latest && in_array($latest->stage, ['pv_offered', 'eg_asked', 'eg_answered'], true) ? (int) $latest->id : null;
             // 進んでいる面談だけ、段階の帯と「次の対応」を出す（伝える前のことは、上で隠した行から決める）
             $running = $latest && in_array($latest->stage, UpperFlow::OPEN_STAGES, true) && !in_array($a->status, ['rejected', 'withdrawn'], true) && !$contracts->has($a->id);
@@ -66,7 +66,7 @@ class UpperBoard
             $a->turn = $a->progress['turn'] ?? null;
             // 「回答・確認が必要な面談」：日程の回答と、決まった面談の準備だけ
             $a->my_turn = null;
-            if ($running && $latest->stage === 'eg_asked') {
+            if ($running && in_array($latest->stage, ['pv_offered', 'eg_asked'], true)) {
                 $a->my_turn = ['do' => '面談の依頼を見て、日程を回答する', 'btn' => '日程を回答する', 'url' => '/eg/interviews/'.$latest->id.'/answer'];
             } elseif ($running && $latest->stage === 'notified' && $latest->result === 'pending') {
                 $a->my_turn = ['do' => '面談の前に、面談対策の Q&A を見る', 'btn' => 'Q&A を見る', 'url' => '/interviews/'.$latest->id];
