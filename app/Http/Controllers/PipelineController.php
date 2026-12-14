@@ -195,7 +195,7 @@ class PipelineController extends Controller
         $fus = DB::table('follow_ups as f')->leftJoin('users as u', 'u.id', '=', 'f.by_user')->where('contract_id', $id)->select('f.*', 'u.name')->orderByDesc('f.id')->get();
         $source = $r->user()->role === 'ses'; // 契約の企業の担当者（上で Perms::app を通っている）
         // v0.45.1 契約書は、添付した企業の担当者と管理者だけ
-        $files = $r->user()->role === 'admin' ? ContractFiles::listFor($id) : ($source ? ContractFiles::listFor($id, (int) $r->user()->ses_id) : collect());
+        $files = $r->user()->role === 'admin' ? ContractFiles::listFor($id) : ($source ? ContractFiles::listFor($id, (int) $r->user()->ses_id) : ($r->user()->role === 'eg' ? ContractFiles::listFor($id, (int) $k->ses_id) : collect()));
         return view('pipeline.contract', compact('k', 'fus', 'source', 'files'));
     }
 

@@ -258,7 +258,11 @@ class V0440FlowTest extends TestCase
         $fid = DB::table('contract_files')->where('contract_id', $k->id)->value('id');
         $this->as(self::SES1)->get("/contracts/{$k->id}/files/$fid")->assertOk();
         $this->as(self::ADMIN)->get("/contracts/{$k->id}/files/$fid")->assertOk();
-        $this->as($this->eg($eid))->get("/contracts/{$k->id}/files/$fid")->assertForbidden();
+        // 2026-12-14 契約ご本人のエンジニアには、契約書が見える（一覧のタブ「契約」と詳細）
+        $this->as($this->eg($eid))->get("/contracts/{$k->id}/files/$fid")->assertOk();
+        $this->as($this->eg($eid))->get('/eg/contracts')->assertOk()->assertSee("/contracts/{$k->id}");
+        $this->as($this->eg($eid))->get("/contracts/{$k->id}")->assertOk()->assertSee('a.pdf');
+        $this->as(self::SES1)->get('/ses/contracts')->assertOk()->assertSee("/contracts/{$k->id}");
         $this->as(self::SES2)->get("/contracts/{$k->id}/files/$fid")->assertForbidden();
     }
 
@@ -580,7 +584,7 @@ class V0440FlowTest extends TestCase
         $leak('契約');
         $k = DB::table('contracts')->where('application_id', $app->id)->first();
         $fid = DB::table('contract_files')->where('contract_id', $k->id)->value('id');
-        foreach ([self::BX, $eg, self::SES3] as $who) {
+        foreach ([self::BX, self::SES3] as $who) {
             $s = $this->as($who)->get("/contracts/{$k->id}/files/$fid")->getStatusCode();
             $this->check($s === 403, "{$who} が契約書を取れる {$s}");
         }

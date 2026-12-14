@@ -33,6 +33,12 @@ class ContractFiles
     {
         if (!$u) return false;
         if ($u->role === 'admin') return true;
+        // 契約ご本人のエンジニアには、契約の企業の担当者が添付した契約書を見せる（2026-12-14 TEZZO）
+        if ($u->role === 'eg') {
+            $k = DB::table('contracts')->find($row->contract_id);
+            return $k && !empty($u->engineer_id) && (int) $k->engineer_id === (int) $u->engineer_id
+                && (int) DB::table('users')->where('id', $row->uploaded_by)->value('ses_id') === (int) $k->ses_id;
+        }
         if ($u->role !== 'ses' || empty($u->ses_id)) return false;
         return (int) DB::table('users')->where('id', $row->uploaded_by)->value('ses_id') === (int) $u->ses_id;
     }

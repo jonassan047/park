@@ -18,13 +18,13 @@
 @if($k->end_reason)<dt>終了の理由</dt><dd>{{ $k->end_reason }}</dd>@endif
 @if($u->role !== 'eg' && !$sourceOnly)<dt>成功報酬（税別）</dt><dd>初期費用 {{ yen($base * (float) setting('fee_initial_rate') / 100) }}／月額 {{ yen($base * (float) setting('fee_monthly_rate') / 100) }}</dd>@endif
 </dl></x-card>
-@if($full)
-<x-card title="契約内容・契約書">
-<dl class="dl">
+@if($full || $u->role === 'eg')
+<x-card :title="$full ? '契約内容・契約書' : '契約書'">
+@if($full)<dl class="dl">
 <dt>契約内容</dt><dd>{!! nl2br(e($k->terms)) ?: '—' !!}</dd>
 <dt>精算幅</dt><dd>{{ $k->settle_low !== null || $k->settle_high !== null ? num_disp($k->settle_low).'〜'.num_disp($k->settle_high).' h' : '—' }}</dd>
 @if($seesPv)<dt>プロバイダーの単価</dt><dd>{{ man($k->pv_price) }}</dd>@endif
-</dl>
+</dl>@endif
 <x-table :head="['ラベル', 'ファイル', '添付した人', '']" :count="$files->count()" empty="契約書はまだ添付されていません。">
 @foreach($files as $f)<tr><td>{{ $f->label }}</td><td><a href="{{ url('/contracts/'.$k->id.'/files/'.$f->id) }}">{{ $f->filename }}</a></td><td><x-code :v="$f->by_code ?: $f->by_admin_code" />　{{ $f->by_name }}<br><small>{{ fmt_dt($f->created_at) }}</small></td>
 <td>@if($source)<x-post :action="'/contracts/'.$k->id.'/files/'.$f->id.'/remove'" label="取り消す" cls="ghost small" confirm="この契約書を一覧から取り消します。よろしいですか？" />@endif</td></tr>@endforeach

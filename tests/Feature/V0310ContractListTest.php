@@ -60,7 +60,7 @@ class V0310ContractListTest extends TestCase
         }
         $t = $this->table_();
         preg_match_all('/<th\b[^>]*>(.*?)<\/th>/s', $t, $m);
-        $this->assertSame(['ID', '案件', '必須項目', 'EG-ID', '氏名', '契約締結日', '業務開始日', '今契約（始）', '今契約（至）', '契約条件', '契約満了日', ''], $m[1]);
+        $this->assertSame(['ID', '案件', '必須項目', 'EG-ID', '氏名', '契約締結日', '業務開始日', '今契約（始）', '今契約（至）', '契約条件', '契約満了日', '詳細', ''], $m[1]);
         foreach ([DB::table('cases')->where('id', $c)->value('code'), DB::table('engineers')->where('id', $e)->value('code'), '契約一覧の架空案件', 'Java、SQL', '一覧 一郎',
             url("/cases/$c"), url("/engineers/$e"), url("/contracts/$k"), '自動更新', '2026-12-15', '2027-01-04', '2027-01-01', '2027-03-31', '>ー<'] as $x) $this->assertStringContainsString($x, $t);
         foreach (['class="btn', 'class="badge', '7333', '7,333'] as $x) $this->assertStringNotContainsString($x, $t);

@@ -26,11 +26,12 @@
             ['連絡・問合せ', [['/threads', '案件のやり取り'], ['/mails', '連絡メール']], 'contact'],
         ],
         'eg' => [
-            ['ホーム', [['/eg', 'ホーム']]],
-            ['案件', [['/eg/offers', '案件']]],
-            ['上位調整', [['/eg/applications', '上位調整']]],
+            ['ダッシュボード', [['/eg', 'ダッシュボード']]],
             ['プロフィール', [['/eg/profile', 'プロフィール']]],
             ['スキルシート', [['/eg/sheet', 'スキルシート']]],
+            ['案件', [['/eg/offers', '案件']]],
+            ['上位調整', [['/eg/applications', '上位調整']]],
+            ['契約', [['/eg/contracts', '契約']]],
             ['連絡・問合せ', [['/eg/messages', '管理者とのやり取り'], ['/mails', '連絡メール']], 'contact'],
         ],
     ][$u->role ?? ''] ?? [];
@@ -51,7 +52,7 @@
     $alias = [
         'admin' => ['/cases' => '/admin/cases', '/engineers' => '/admin/engineers', '/applications' => '/admin/applications', '/interviews' => '/admin/applications', '/contracts' => '/admin/contracts', '/invoices' => '/admin/invoices'],
         'ses' => ['/cases' => '/ses/cases', '/engineers' => '/ses/engineers', '/applications' => '/ses/applications', '/interviews' => '/ses/applications', '/contracts' => '/ses/contracts', '/invoices' => '/ses/invoices'],
-        'eg' => ['/cases' => '/eg/offers', '/applications' => '/eg/applications', '/interviews' => '/eg/applications', '/contracts' => '/eg/applications'],
+        'eg' => ['/cases' => '/eg/offers', '/applications' => '/eg/applications', '/interviews' => '/eg/applications', '/contracts' => '/eg/contracts'],
     ][$u->role ?? ''] ?? [];
     $current = $path;
     foreach ($alias as $from => $to) if (str_starts_with($path, $from.'/')) { $current = $to; break; }

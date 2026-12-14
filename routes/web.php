@@ -222,7 +222,6 @@ Route::middleware('role:admin,ses')->group(function () {
     Route::post('/interviews/{id}/upper/notify', [Upper::class, 'notify']);
     // 契約書・契約内容（読むのは管理者と受注担当者、足す・直すのは受注担当者）
     Route::post('/contracts/{id}/files', [Upper::class, 'addFiles']);
-    Route::get('/contracts/{id}/files/{fid}', [Upper::class, 'file'])->whereNumber('fid');
     Route::post('/contracts/{id}/files/{fid}/remove', [Upper::class, 'removeFile'])->whereNumber('fid');
     Route::post('/contracts/{id}/terms', [Upper::class, 'terms']);
     Route::post('/case-mails/{id}/submitted', [CMail::class, 'submitted']);
@@ -242,6 +241,8 @@ Route::middleware('role:ses,eg')->post('/applications/{id}/withdraw', [Pip::clas
 
 // 連絡メール（v0.8.0）：管理者・SES（担当者）・エンジニアが、送れる範囲の人にメールを送る。範囲は DirectMail が決める
 Route::middleware('role:admin,ses,eg')->group(function () {
+    // 契約書のダウンロード（管理者・契約の企業の担当者・契約ご本人のエンジニア。可否は ContractFiles::canView）
+    Route::get('/contracts/{id}/files/{fid}', [Upper::class, 'file'])->whereNumber('fid');
     Route::get('/mails', [DMail::class, 'index']);
     Route::get('/mails/new', [DMail::class, 'create']);
     Route::post('/mails', [DMail::class, 'store'])->middleware('throttle:10,1');
@@ -367,6 +368,7 @@ Route::middleware('role:eg')->group(function () {
     Route::get('/eg/offers/{case}/question', [Eg::class, 'questionForm'])->whereNumber('case');
     Route::get('/eg/offers/{case}/decline', [Eg::class, 'declineForm'])->whereNumber('case');
     Route::get('/eg/applications', [Eg::class, 'applications']);
+    Route::get('/eg/contracts', [Eg::class, 'contracts']); // 自分の契約の一覧（契約書も、ここから開く）
     // v0.44.0 面談の日程の回答（本人の分だけ）
     Route::get('/eg/interviews/{id}/answer', [Eg::class, 'answerForm']);
     Route::post('/eg/interviews/{id}/answer', [Eg::class, 'answer']);

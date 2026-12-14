@@ -168,7 +168,8 @@ class UpperFlowController extends Controller
         $k = DB::table('contracts')->find($id);
         abort_unless($k, 404);
         $u = $r->user();
-        abort_unless((($u->role ?? null) === 'ses' && !empty($u->ses_id) && (int) $k->ses_id === (int) $u->ses_id) || (!$write && $u->role === 'admin'), 403);
+        abort_unless((($u->role ?? null) === 'ses' && !empty($u->ses_id) && (int) $k->ses_id === (int) $u->ses_id) || (!$write && $u->role === 'admin')
+            || (!$write && ($u->role ?? null) === 'eg' && !empty($u->engineer_id) && (int) $k->engineer_id === (int) $u->engineer_id), 403);
         return $k;
     }
 

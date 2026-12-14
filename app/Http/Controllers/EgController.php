@@ -130,6 +130,14 @@ class EgController extends Controller
         return view('eg.applications', compact('list', 'pager', 'running'));
     }
 
+    // 自分の契約の一覧（2026-12-14 TEZZO）。金額は出さない。詳細（契約書）へのリンクつき
+    public function contracts(Request $r)
+    {
+        $list = DB::table('contracts as k')->join('cases as c', 'c.id', '=', 'k.case_id')->where('k.engineer_id', $r->user()->engineer_id)
+            ->select('k.*', 'c.code as case_code', 'c.title')->orderBy('k.status')->orderByDesc('k.id')->get();
+        return view('eg.contracts', compact('list'));
+    }
+
     // ---------- 面談の日程の回答（v0.44.0） ----------
 
     // 自分の面談だけ
