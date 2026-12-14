@@ -67,7 +67,7 @@
   @else
   <p><x-code :v="$search['case']->code" />　<a href="{{ url('/cases/'.$search['case']->id) }}">{{ $search['case']->title }}</a> の案内メール</p>
   <x-table :head="['エンジニア', '所属の企業', '送った日', '']" :count="$search['mails']->count()" empty="この案件の案内メールはまだありません。">
-  @foreach($search['mails'] as $row)<tr><td>{{ $row->eg_name }} <x-code :v="$row->eg_code" /></td><td>{{ $row->eg_ses_name ?: '—' }}</td><td>{{ fmt_dt($row->sent_at) }}</td>
+  @foreach($search['mails'] as $row)<tr><td><x-code :v="$row->eg_code" />　{{ $row->eg_name }}</td><td>{{ $row->eg_ses_name ?: '—' }}</td><td>{{ fmt_dt($row->sent_at) }}</td>
   <td><a class="btn small" href="{{ url('/inbound/'.$m->id.'?code='.urlencode($search['code']).'&pick='.$row->id) }}">これを選ぶ</a></td></tr>@endforeach
   </x-table>
   @if($search['pick'])

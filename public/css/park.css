@@ -62,7 +62,7 @@ td:has(> a.btn.small:last-child) { text-align: right; white-space: nowrap; }
 .field small { color: var(--sub); font-size: 11px; }
 input, select, textarea { width: 100%; font: inherit; padding: 7px 9px; border: 1px solid #c2e2d1; border-radius: 7px; background: #fff; color: var(--ink); }
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--blue3); border-color: var(--blue); }
-input[type=checkbox] { width: auto; }
+input[type=checkbox], input[type=radio] { width: auto; }
 label.check { display: block; margin: 8px 0; }
 .checks { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 /* 幅を抑える入力欄は、必ずカードの中央に置く（左に寄せない。2026-12-07 TEZZO） */
@@ -978,3 +978,9 @@ body.role-eg header nav.tabs { grid-template-columns: repeat(3, minmax(0, 1fr));
 .report-body > div > label.field { flex: 1; display: flex; flex-direction: column; }
 .report-body > label.field textarea, .report-body > div > label.field textarea { flex: 1; width: 100%; min-height: 4.5em; resize: none; box-sizing: border-box; }
 .report-body > label.field textarea { min-height: 11em; }
+
+/* v0.62.2 添付書類の表：扱いの列は、ラジオと文を横に並べ、列を細くする */
+.docs-pick table td:last-child label.check { margin: 4px 0; white-space: nowrap; }
+.docs-pick table td:last-child input[type=radio] { margin-right: 4px; vertical-align: -2px; }
+.docs-pick table td:first-child { white-space: nowrap; }
+.docs-pick table td:last-child { width: 1%; }

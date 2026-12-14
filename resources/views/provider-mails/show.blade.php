@@ -3,7 +3,7 @@ $u = auth()->user();
 $mailState = ['saved' => '保存のみ（送信の設定が無い）', 'queued' => '送信待ち', 'sent' => '送信済み', 'failed' => '失敗（管理者の「メール」画面で再送できます）'];
 $PR = \App\Services\ProviderReply::class;
 $isDocs = $pm->reply === $PR::REPLY_DOCS; // v0.60.0 書類の追加送付
-$head = $isDocs ? '書類の追加送付' : 'プロバイダーへの返信';
+$head = $isDocs ? '書類の追加送付' : ($pm->reply === 'interested' ? '応募' : 'プロバイダーへの返信'); // v0.62.2 応募の下書きの帯は「応募」（TEZZO 2026-12-14）
 $fixTone = ['requested' => 'warn', 'reported' => 'warn', 'sent' => 'ok', 'cancelled' => 'mute'];
 @endphp
 @extends('layouts.app', ['title' => $head.($c ? '：'.id_title($c->code, $c->title) : ''), 'wide' => true, 'ttlBand' => $head.($c ? '　'.id_title($c->code, $c->title) : '')])
@@ -16,7 +16,7 @@ $fixTone = ['requested' => 'warn', 'reported' => 'warn', 'sent' => 'ok', 'cancel
 <dt>宛先</dt><dd>@if($pm->status === 'sent'){{ $pm->to_name }}（{{ $pm->to_email }}）
   @elseif($pv){{ $pv->name }} {{ $pv->sei }}{{ $pv->mei }} 様（{{ $pv->email }}）
   @else<span class="bad-text">案件にプロバイダーが付いていません。案件の編集でプロバイダーを選んでから送ってください。</span>@endif</dd>
-<dt>エンジニア</dt><dd>{{ $egLabel }}@if($e && $ownEg) <x-code :v="$e->code" />@endif</dd>
+<dt>エンジニア</dt><dd>@if($e && $ownEg)<x-code :v="$e->code" />　@endif{{ $egLabel }}</dd>
 @if($isDocs && $parentPm)<dt>元の応募メール</dt><dd><a href="{{ url('/provider-mails/'.$parentPm->id) }}">{{ fmt_dt($parentPm->sent_at) }} に送ったメール</a></dd>@endif
 @if($pm->status === 'sent')
 <dt>送った日時</dt><dd>{{ fmt_dt($pm->sent_at) }}（{{ $sentBy ?: '—' }}）</dd>
@@ -36,22 +36,24 @@ $fixTone = ['requested' => 'warn', 'reported' => 'warn', 'sent' => 'ok', 'cancel
 @endif
 
 @if($pm->status === 'draft' && $canEdit)
-<x-card title="プロバイダーへの送信本文">
+<form method="post" id="pm-form" action="{{ url('/provider-mails/'.$pm->id) }}">@csrf
+<x-card :title="$pm->reply === 'interested' ? '応募メールの本文' : 'プロバイダーへの送信本文'">
 @if($u->role === 'ses' && $pm->ses_id && (int) $pm->ses_id !== (int) $u->ses_id)<div class="flash warn"><p>受注企業が作った下書きです。［作り直す］で自社の名乗りにしてください。（このまま送ると、冒頭の名乗りは自動で自社にそろえます。）</p></div>@endif
 @if($caseEnded)<div class="flash warn"><p>この案件は終了しています。送るかどうかは、担当者が判断してください。</p></div>@endif
 @if($leaks)<div class="flash bad"><p>本文に、エンジニアの{{ implode('・', $leaks) }}が残っています。直すか、「このまま送る」に印を付けてください。</p></div>@endif
-<form method="post" id="pm-form" action="{{ url('/provider-mails/'.$pm->id) }}">@csrf
 @if($isDocs)<input type="hidden" name="reply" value="{{ $PR::REPLY_DOCS }}">
 @else<x-field label="本人の意向" name="reply" type="select" :options="$intents" :value="$pm->reply" hint="意向を変えても、本文は変わりません。" />@endif
 <x-field label="件名" name="subject" :value="$pm->subject" required />
 <x-field label="本文" name="body" type="textarea" rows="18" :value="$pm->body" required />
+@unless($withDocs)@include('provider-mails._send_foot')@endunless
+</x-card>
 
 @if($withDocs)
+<x-card title="添付書類" id="docs-pick">
 {{-- v0.60.1 添付書類：本人（または担当者）がアップロードした正式な書類を、［ダウンロードして確認］で確かめ、書類ごとに「添付する／不備あり／添付しない」を選ぶ --}}
 <input type="hidden" name="docs_form" value="1">
 @php $choices = $isDocs ? array_diff_key($PR::DOC_CHOICES, ['defect' => 1]) : $PR::DOC_CHOICES; @endphp
-<div id="docs-pick" class="docs-pick">
-<h3>添付書類</h3>
+<div class="docs-pick">
 <p class="muted">{{ $isDocs ? '本人がアップロードし直した書類を、［ダウンロードして確認］で確かめてから、添付するものを選んでください。' : '履歴書・業務経歴書を、［ダウンロードして確認］で確かめてから、書類ごとに扱いを選んでください。落ちるのは、アップロードされたファイルそのものです。不備があれば、本人にアップロードをお願いして、あとで追加のメールで送れます。' }}</p>
 <div class="tablewrap"><table>
 <thead><tr><th>書類</th><th>アップロードされた書類</th><th>扱い（必須）</th></tr></thead>
@@ -64,7 +66,7 @@ $fixTone = ['requested' => 'warn', 'reported' => 'warn', 'sent' => 'ok', 'cancel
 @forelse($row['files'] as $f)
 @php $up = $docUsers->get($f->uploaded_by); @endphp
 <div>
-<b>{{ $f->title }}</b>　<small class="muted">{{ $f->filename }}（{{ max(1, round($f->size / 1024)) }}KB）　{{ fmt_dt($f->created_at) }}　上げた人：@if($up && $up->role === 'eg')本人@elseif($up)<x-code :v="$up->staff_code" /> {{ $up->name }}（代理）@endif</small>
+<b>{{ $f->title }}</b>　<small class="muted">@if($f->filename !== $f->title){{ $f->filename }}　@endif（{{ max(1, round($f->size / 1024)) }}KB）　{{ fmt_dt($f->created_at) }}　上げた人：@if($up && $up->role === 'eg')本人@elseif($up)<x-code :v="$up->staff_code" /> {{ $up->name }}（代理）@endif</small>
 @if($isDocs && (int) $row['afterId'] === (int) $f->id) <span class="badge ok">依頼のあとに上がった最新の版</span>@endif
 <br><a class="btn ghost small" href="{{ url('/provider-mails/'.$pm->id.'/doc/'.$k.'/'.$f->id) }}">ダウンロードして確認</a>
 @if((int) $row['checked'] === (int) $f->id) <span class="badge ok">確認済み（この版を添付します）</span>@endif
@@ -87,17 +89,9 @@ $fixTone = ['requested' => 'warn', 'reported' => 'warn', 'sent' => 'ok', 'cancel
 </div>
 @endif
 </div>
+@include('provider-mails._send_foot')
+</x-card>
 @endif
-
-<p class="muted">送るときに、本文の最後へ{{ $withDocs ? '「■添付書類」の段・' : '' }}企業名・あなたの氏名・お問い合わせ番号を、件名の最後へ番号を、自動で足します。</p>
-@if($withDocs)<div id="docs-preview-box" hidden><p class="muted">本文の最後（署名の前）に、次の段を足します。</p><pre class="mailbody" id="docs-preview"></pre></div>@endif
-@if($leaks)<x-field label="残っていることを分かったうえで、このまま送る" name="force" type="checkbox" />@endif
-<button class="btn">保存</button>
-<button class="btn" formaction="{{ url('/provider-mails/'.$pm->id.'/send') }}" onclick="return confirm(@js(($pv ? $pv->name.' '.$pv->sei.' 様（'.$pv->email.'）' : 'プロバイダー').'へ次の内容を送ります。よろしいですか？')+'
-
-'+this.form.subject.value+'
-
-'+this.form.body.value+parkDocsConfirm())">送信</button>
 </form>
 @if($withDocs)
 <script>
@@ -132,7 +126,6 @@ parkDocsRefresh();
 @else
 <script>function parkDocsConfirm() { return ''; } /* 問い合わせ・見送りの下書きには、添付書類の欄は出ない */</script>
 @endif
-</x-card>
 @else
 <x-card :title="$pm->status === 'sent' ? '送信内容' : '内容'">
 <p><b>{{ $pm->subject }}</b></p>

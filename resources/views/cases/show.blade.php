@@ -93,7 +93,7 @@ $partnerSearch = $newLayout && !$canMail;
   @else<p class="muted">受注 SES がまだ決まっていません。この案件は、SES の担当者が登録し直すまで案内できません。</p>@endif
   </x-card>
   <x-card title="配信済み"><x-table :head="['エンジニア', '点数', '状態', '配信日', '']" :count="$offers->count()">
-  @foreach($offers as $o)<tr><td>{{ $o->name }} <x-code :v="$o->eg_code" /></td><td>{{ $o->score }}</td><td>{{ badge('offerStatus', $o->status) }}@if($o->decline_reason)<div class="muted">{{ $o->decline_reason }}</div>@endif</td><td>{{ fmt_dt($o->sent_at) }}</td>
+  @foreach($offers as $o)<tr><td><x-code :v="$o->eg_code" />　{{ $o->name }}</td><td>{{ $o->score }}</td><td>{{ badge('offerStatus', $o->status) }}@if($o->decline_reason)<div class="muted">{{ $o->decline_reason }}</div>@endif</td><td>{{ fmt_dt($o->sent_at) }}</td>
   <td><a class="btn ghost small" href="{{ url('/cases/'.$c->id.'/threads/'.$o->engineer_id) }}">やり取り</a></td></tr>@endforeach
   </x-table></x-card>
 

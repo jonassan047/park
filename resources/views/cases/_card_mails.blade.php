@@ -5,7 +5,7 @@
 <x-table :head="$canHandle ? ['エンジニア', '送った日', '返事', 'プロバイダーからの結果報告', '記録する', '案件をくれた先へ返す書類'] : ['エンジニア', '送った日', '返事', 'プロバイダーからの結果報告']" :count="$mails->count()" :empty="$canHandle ? 'まだ送っていません。右の「エンジニアを検索」から、候補を絞ってメールを送れます。' : 'まだ送っていません。案内は、受注 SES の担当者が行います。'">
 @php $replyLabels = array_merge(\App\Services\CaseMail::REPLIES, ['interested' => '応募する']); @endphp
 @foreach($mails as $m)@php $sent = isset($providerMails) && $providerMails->where('case_mail_id', $m->id)->where('status', 'sent')->count(); @endphp<tr>
-<td>@if($m->route === 'own' || $u->role === 'admin'){{ $m->name }} <x-code :v="$m->eg_code" />@else{{ $m->initials ?: '—' }} <span class="muted">（{{ $m->ses_name }}・PARK から）</span>@endif<div class="muted">{{ $m->score }}点・{{ \App\Services\CaseMail::MODES[$m->mode] ?? '同じ内容' }}</div>
+<td>@if($m->route === 'own' || $u->role === 'admin')<x-code :v="$m->eg_code" />　{{ $m->name }}@else{{ $m->initials ?: '—' }} <span class="muted">（{{ $m->ses_name }}・PARK から）</span>@endif<div class="muted">{{ $m->score }}点・{{ \App\Services\CaseMail::MODES[$m->mode] ?? '同じ内容' }}</div>
 @if(!empty($inboundN[$m->engineer_id]))<div><a href="{{ url('/inbound?case='.$c->id.'&eg='.$m->engineer_id) }}">返信メール {{ $inboundN[$m->engineer_id] }} 件</a></div>@endif</td>
 <td>{{ fmt_dt($m->sent_at) }}</td>
 {{-- v0.45.0 ほかの企業のエンジニアの返事は、SES・担当者には出さない（管理者には出す） --}}<td>@if($u->role === 'ses' && (int) $m->eg_ses_id !== (int) $u->ses_id)<span class="muted">—</span>@else{{ $replyLabels[$m->reply] ?? $m->reply }}@if($m->reply_note)<div class="muted">{{ $m->reply_note }}</div>@endif @if($m->reply_via === 'app')<div class="muted">（本人が画面で）</div>@endif @endif

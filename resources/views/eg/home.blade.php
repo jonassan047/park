@@ -22,10 +22,10 @@
 @foreach($results as $k)<tr><td><x-code :v="$k->code" /></td><td><a href="{{ url('/cases/'.$k->case_id) }}"><x-code :v="$k->case_code" />　{{ $k->title }}</a></td><td>{{ fmt_date($k->start_date) }}</td><td>{{ fmt_date(\App\Services\Workflow::termStart($k)) }}</td><td>{{ fmt_date($k->end_date) }}</td><td>{{ badge('contractStatus', $k->status) }}</td><td><a class="btn small" href="{{ url('/contracts/'.$k->id) }}">開く</a></td></tr>@endforeach
 </x-table></x-card>
 <x-card title="あなたに届いた案件"><x-table :head="['案件', '相性', '金額', '開始', '']" :count="$offers->count()" empty="いまは届いていません。経験票を充実させると、合う案件が届きやすくなります。">
-@foreach($offers as $o)<tr><td>{{ $o->title }} <x-code :v="$o->case_code" /></td><td><x-score :n="$o->score" /></td><td>{{ $o->price_text ?: \App\Services\CaseMail::NO_PRICE }}</td><td>{{ fmt_date($o->start_date) }}</td><td><a href="{{ url('/cases/'.$o->case_id) }}">@if($o->status === 'sent')<b>新着</b>@else開く@endif</a></td></tr>@endforeach
+@foreach($offers as $o)<tr><td><x-code :v="$o->case_code" />　{{ $o->title }}</td><td><x-score :n="$o->score" /></td><td>{{ $o->price_text ?: \App\Services\CaseMail::NO_PRICE }}</td><td>{{ fmt_date($o->start_date) }}</td><td><a href="{{ url('/cases/'.$o->case_id) }}">@if($o->status === 'sent')<b>新着</b>@else開く@endif</a></td></tr>@endforeach
 </x-table></x-card>
 <x-card title="上位調整"><x-table :head="['案件', '状態', '']" :count="$apps->count()" empty="ありません。">
-@foreach($apps as $a)<tr><td>{{ $a->title }} <x-code :v="$a->case_code" /></td><td>{{ badge('appStatus', $a->status) }}</td><td><a class="btn small" href="{{ url('/applications/'.$a->id) }}">開く</a></td></tr>@endforeach
+@foreach($apps as $a)<tr><td><x-code :v="$a->case_code" />　{{ $a->title }}</td><td>{{ badge('appStatus', $a->status) }}</td><td><a class="btn small" href="{{ url('/applications/'.$a->id) }}">開く</a></td></tr>@endforeach
 </x-table><p><a class="btn ghost small" href="{{ url('/eg/applications') }}">上位調整を見る</a></p></x-card>
 </div><div>
 <x-card title="スキルシートを良くするには"><div class="meter"><i style="width:{{ $check['score'] }}%"></i><b>{{ $check['score'] }}%</b></div>
