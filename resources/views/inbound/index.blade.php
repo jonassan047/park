@@ -8,7 +8,7 @@
 <tr><td>{{ fmt_dt($row->received_at) }}</td>
 <td>{{ $m->sender }}@if($row->auto) <span class="badge mute">自動</span>@endif</td>
 <td>@if($unread)<b>{{ $m->subject ?: '（件名なし）' }}</b> <span class="badge warn">未読</span>@else{{ $m->subject ?: '（件名なし）' }}@endif</td>
-<td>@if($row->case_title)<a href="{{ url('/cases/'.$row->case_id) }}">{{ $row->case_title }}</a> <x-code :v="$row->case_code" />@else—@endif</td>
+<td>@if($row->case_title)<x-code :v="$row->case_code" />　<a href="{{ url('/cases/'.$row->case_id) }}">{{ $row->case_title }}</a>@else—@endif</td>
 <td><a class="btn small" href="{{ url('/inbound/'.$row->id) }}">開く</a></td></tr>@endforeach
 </x-table>
 @include('partials.pager', ['pager' => $pager])

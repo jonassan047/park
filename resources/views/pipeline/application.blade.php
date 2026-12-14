@@ -5,7 +5,7 @@
 <div class="cols"><div>
 <x-card title="応募の内容"><dl class="dl">
 <dt>ID</dt><dd><x-code :v="$a->code" /></dd>
-<dt>案件</dt><dd><a href="{{ url('/cases/'.$a->case_id) }}">{{ $a->title }}</a> <x-code :v="$a->case_code" /></dd>
+<dt>案件</dt><dd><x-code :v="$a->case_code" />　<a href="{{ url('/cases/'.$a->case_id) }}">{{ $a->title }}</a></dd>
 <dt>エンジニア</dt><dd><a href="{{ url('/engineers/'.$a->engineer_id) }}">{{ $a->eg_name }}</a> <x-code :v="($u->role !== 'ses' || (int) $a->eg_ses_id === (int) $u->ses_id) ? $a->eg_code : null" />@if($u->role === 'admin' && base_role() === 'admin' && (int) $u->engineer_id === (int) $a->engineer_id) <span class="badge warn">管理者ご本人の応募</span>@endif</dd>
 <dt>SES</dt><dd><x-code :v="$a->ses_code ?? null" />　{{ $a->ses_name }}</dd><dt>状態</dt><dd>{{ badge('appStatus', $a->status) }}@if($upperLink)　<a href="{{ url('/applications/'.$a->id.'/upper') }}">上位調整を開く（プロバイダーの返事・日程調整）</a>@endif</dd>
 @php $caseRow = (object) ['id' => $a->case_id, 'price' => $a->case_price, 'source_ses_id' => $a->case_source_ses_id]; $showPrice = \App\Services\CaseHandler::canSeeMoney($u, $caseRow); /* 案件の金額は、受注企業と管理者だけ（振られた企業には、伝えられた単価） */ @endphp

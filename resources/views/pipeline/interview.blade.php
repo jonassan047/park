@@ -3,7 +3,7 @@
 @section('content')
 <div class="cols"><div>
 <x-card title="面談"><dl class="dl">
-<dt>応募 ID</dt><dd><x-code :v="$a->code" /></dd><dt>案件</dt><dd><a href="{{ url('/cases/'.$a->case_id) }}">{{ $a->title }}</a> <x-code :v="$a->case_code" /></dd><dt>エンジニア</dt><dd>{{ $a->eg_name }} <x-code :v="($u->role !== 'ses' || (int) $a->eg_ses_id === (int) $u->ses_id) ? $a->eg_code : null" /></dd>
+<dt>応募 ID</dt><dd><x-code :v="$a->code" /></dd><dt>案件</dt><dd><x-code :v="$a->case_code" />　<a href="{{ url('/cases/'.$a->case_id) }}">{{ $a->title }}</a></dd><dt>エンジニア</dt><dd>{{ $a->eg_name }} <x-code :v="($u->role !== 'ses' || (int) $a->eg_ses_id === (int) $u->ses_id) ? $a->eg_code : null" /></dd>
 <dt>タイトル</dt><dd>{{ $iv->title ?: '—' }}</dd>
 <dt>候補</dt><dd>{{ $iv->cand1 || $iv->cand2 || $iv->cand3 || $iv->style ? \App\Services\UpperBoard::candText($iv) : '—' }}</dd>
 <dt>形式</dt><dd>{{ $iv->style ? lbl('ivStyle', $iv->style) : '未定' }}</dd>

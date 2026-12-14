@@ -17,7 +17,7 @@
 @foreach($list as $m)<tr><td>{{ fmt_dt($m->received_at) }}</td>
 <td>{{ \App\Services\Inbound::senderLabel($u, $m) }}@if($m->auto) <span class="badge mute">自動</span>@endif</td>
 <td>{{ $m->subject ?: '（件名なし）' }}</td>
-<td>@if($m->case_title)<a href="{{ url('/cases/'.$m->case_id) }}">{{ $m->case_title }}</a> <x-code :v="$m->case_code" />@else—@endif</td>
+<td>@if($m->case_title)<x-code :v="$m->case_code" />　<a href="{{ url('/cases/'.$m->case_id) }}">{{ $m->case_title }}</a>@else—@endif</td>
 <td>{{ $m->ses_name ?: '—' }}</td>
 <td>{{ \App\Services\Inbound::MATCH_BY[$m->match_by] ?? '—' }}</td>
 <td>{{ \App\Services\Inbound::STATUSES[$m->status] ?? $m->status }}</td>

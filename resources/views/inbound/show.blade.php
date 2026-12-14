@@ -12,7 +12,7 @@
 <dt>受け取った日時</dt><dd>{{ fmt_dt($m->received_at) }}@if($m->auto) <span class="badge mute">自動（{{ $m->auto === 'bounce' ? '不達の通知' : '自動返信' }}）</span>@endif</dd>
 <dt>差出人</dt><dd>{{ $m->sender }}@if($isAdmin)<div class="muted">{{ trim($m->from_name.' <'.$m->from_email.'>') }}</div>@endif @if($m->from_mismatch)<div class="bad-text">登録と違うアドレスから届いています。</div>@endif</dd>
 <dt>件名</dt><dd>{{ $m->subject ?: '（件名なし）' }}</dd>
-<dt>案件</dt><dd>@if($c)<a href="{{ url('/cases/'.$c->id) }}">{{ $c->title }}</a> <x-code :v="$c->code" />@elseif($m->case_id)案件の記録はありません。@else—@endif</dd>
+<dt>案件</dt><dd>@if($c)<x-code :v="$c->code" />　<a href="{{ url('/cases/'.$c->id) }}">{{ $c->title }}</a>@elseif($m->case_id)案件の記録はありません。@else—@endif</dd>
 @if($m->case_mail_id)<dt>案内メール</dt><dd>@if($cm)<a href="{{ url('/cases/'.$m->case_id.'#mails') }}">案内メールの記録</a>（{{ fmt_dt($cm->sent_at) }}）@else案内メールの記録はありません。@endif</dd>@endif
 @if($isAdmin)
 <dt>状態</dt><dd>{{ \App\Services\Inbound::STATUSES[$m->status] ?? $m->status }}@if($m->match_by)（{{ \App\Services\Inbound::MATCH_BY[$m->match_by] ?? $m->match_by }}）@endif</dd>
@@ -65,7 +65,7 @@
 @if($search)
   @if(!$search['case'])<p class="empty">その案件 ID の案件は見つかりません。</p>
   @else
-  <p><a href="{{ url('/cases/'.$search['case']->id) }}">{{ $search['case']->title }}</a> <x-code :v="$search['case']->code" /> の案内メール</p>
+  <p><x-code :v="$search['case']->code" />　<a href="{{ url('/cases/'.$search['case']->id) }}">{{ $search['case']->title }}</a> の案内メール</p>
   <x-table :head="['エンジニア', '所属の企業', '送った日', '']" :count="$search['mails']->count()" empty="この案件の案内メールはまだありません。">
   @foreach($search['mails'] as $row)<tr><td>{{ $row->eg_name }} <x-code :v="$row->eg_code" /></td><td>{{ $row->eg_ses_name ?: '—' }}</td><td>{{ fmt_dt($row->sent_at) }}</td>
   <td><a class="btn small" href="{{ url('/inbound/'.$m->id.'?code='.urlencode($search['code']).'&pick='.$row->id) }}">これを選ぶ</a></td></tr>@endforeach

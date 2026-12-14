@@ -12,7 +12,7 @@ $fixTone = ['requested' => 'warn', 'reported' => 'warn', 'sent' => 'ok', 'cancel
 <x-card>
 <dl class="dl">
 <dt>状態</dt><dd>{{ \App\Services\ProviderReply::STATUSES[$pm->status] ?? $pm->status }}</dd>
-<dt>案件</dt><dd>@if($c)<a href="{{ url('/cases/'.$c->id) }}">{{ $c->title }}</a> <x-code :v="$c->code" />@if($caseEnded) <span class="muted">（この案件は終了しています）</span>@endif @else案件の記録はありません。@endif</dd>
+<dt>案件</dt><dd>@if($c)<x-code :v="$c->code" />　<a href="{{ url('/cases/'.$c->id) }}">{{ $c->title }}</a>@if($caseEnded) <span class="muted">（この案件は終了しています）</span>@endif @else案件の記録はありません。@endif</dd>
 <dt>宛先</dt><dd>@if($pm->status === 'sent'){{ $pm->to_name }}（{{ $pm->to_email }}）
   @elseif($pv){{ $pv->name }} {{ $pv->sei }}{{ $pv->mei }} 様（{{ $pv->email }}）
   @else<span class="bad-text">案件にプロバイダーが付いていません。案件の編集でプロバイダーを選んでから送ってください。</span>@endif</dd>
