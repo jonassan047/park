@@ -8,6 +8,7 @@
 <p><a class="btn ghost small" href="{{ url('/engineers/'.$e->id) }}">内容を見る・直す</a></p>
 <x-post :action="'/engineers/'.$e->id.'/confirm'" label="内容を確認しました（責任を持って登録します）" cls="small" :confirm="'登録の内容が正しいことを確認しましたか？'" /></x-card>@endif
 @if(!$projectCount)<x-card title="経験票を入れましょう"><p>経験票（これまでの案件）を入れると、合う案件が届きやすくなります。</p><a class="btn small" href="{{ url('/engineers/'.$e->id.'/projects/new') }}">経験票に追加する</a></x-card>@endif
+@if(count($docNotes))<x-card title="書類の更新"><ul>@foreach($docNotes as $n)<li>{{ $n['text'] }}　<a class="btn small" href="{{ url($n['url']) }}">開く</a></li>@endforeach</ul></x-card>@endif
 @if($historyTodo->count())<x-card title="経歴の更新"><p>案件ごとに、経験票（経歴）を書いてください。次の案件のスキルシートに使います。</p><x-table :head="['案件', '期間', '']">
 @foreach($historyTodo as $k)<tr><td><x-code :v="$k->case_code" />　{{ $k->title }}</td><td>{{ fmt_date($k->start_date) }}〜{{ $k->status === 'ended' ? fmt_date($k->end_date).'（終了）' : '' }}</td><td><a class="btn small" href="{{ url('/engineers/'.$e->id.'/projects/new?contract='.$k->id) }}">{{ $k->status === 'ended' ? '終わった案件を書く' : '経験票に追加' }}</a></td></tr>@endforeach
 </x-table><p class="muted">すでに経験票にある案件は、その案件の「編集」で直してから、ここの「経験票に追加」で新しく書いても構いません（古いほうは消せます）。</p></x-card>@endif

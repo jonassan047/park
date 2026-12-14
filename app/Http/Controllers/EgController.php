@@ -54,6 +54,7 @@ class EgController extends Controller
             'ivs' => $ivs,
             'needFollow' => $contract && !DB::table('follow_ups')->where('contract_id', $contract->id)->exists(),
             'historyTodo' => W::historyTodo($eid),
+            'docNotes' => \App\Services\EngineerDocs::refreshNotes((int) $eid), // v0.62.6
             'projectCount' => DB::table('engineer_projects')->where('engineer_id', $eid)->count(),
             'unread' => DB::table('messages')->where('engineer_id', $eid)->where('read_by_eg', false)->count(),
         ]);

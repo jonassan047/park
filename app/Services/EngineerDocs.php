@@ -246,6 +246,23 @@ class EngineerDocs
 
     // v0.60.1 正式な書類：本人（エンジニア）か、今の所属企業の担当者（代理）がアップロードした、履歴書・業務経歴書。新しい順。
     // PARK が書き出したもの・管理者が上げたもの・上げた人が分からないものは含めない
+    // v0.62.6 書類の更新を促す（本人のホーム用）。直しのお願い・未アップロード・半年以上前のまま。戻り：[['text' => 文, 'url' => 開く先, 'tone' => 'bad'|'warn'], …]
+    const STALE_DAYS = 180;
+    public static function refreshNotes(int $engineerId): array
+    {
+        $out = [];
+        $fixes = DB::table('doc_fix_requests as f')->join('cases as c', 'c.id', '=', 'f.case_id')->where('f.engineer_id', $engineerId)->where('f.status', 'requested')
+            ->orderBy('f.id')->select('f.id', 'c.title', 'c.code')->get();
+        foreach ($fixes as $f) $out[] = ['text' => '案件「'.id_title($f->code, $f->title).'」の書類の直しのお願いが届いています。直して、アップロードしてください。', 'url' => "/eg/doc-fixes/{$f->id}", 'tone' => 'bad'];
+        foreach (self::OFFICIAL_KINDS as $k) {
+            $latest = self::official($engineerId, $k)->first();
+            $label = self::KINDS[$k];
+            if (!$latest) $out[] = ['text' => "{$label}が、まだアップロードされていません。アップロードしてください。", 'url' => "/engineers/{$engineerId}#docs", 'tone' => 'bad'];
+            elseif (\Illuminate\Support\Carbon::parse($latest->created_at)->lt(now()->subDays(self::STALE_DAYS))) $out[] = ['text' => "{$label}が、".fmt_date($latest->created_at).'のままです。最新の内容に直して、アップロードし直してください。', 'url' => "/engineers/{$engineerId}#docs", 'tone' => 'warn'];
+        }
+        return $out;
+    }
+
     public static function official(int $engineerId, string $kind): \Illuminate\Support\Collection
     {
         if (!in_array($kind, self::OFFICIAL_KINDS, true)) return collect();
