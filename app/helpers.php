@@ -615,6 +615,7 @@ function back_target(string $path)
     }
     if (preg_match('#^/contracts/\d+$#', $path)) return list_url('contracts');
     if (preg_match('#^/contracts/\d+/reports$#', $path)) return list_url('contracts');
+    if (preg_match('#^/contracts/(\d+)/reports/\d+$#', $path, $m)) return '/contracts/'.$m[1].'/reports';
     // 受信メール・連絡メール・プロバイダーへの返信・アカウント・使い方
     if (preg_match('#^/inbound/\d+$#', $path)) return $role === 'admin' ? '/admin/inbound' : '/inbound';
     if (preg_match('#^/mails/\d+$#', $path)) return '/mails';

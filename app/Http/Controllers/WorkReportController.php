@@ -30,6 +30,14 @@ class WorkReportController extends Controller
         return view('pipeline.reports', ['k' => $k, 'list' => $list, 'kinds' => self::KINDS, 'canWrite' => $r->user()->role === 'eg']);
     }
 
+    public function show(Request $r, int $id, int $rid)
+    {
+        $k = $this->contract($r, $id);
+        $w = DB::table('work_reports')->where('contract_id', $id)->where('id', $rid)->first();
+        abort_unless($w, 404);
+        return view('pipeline.report', ['k' => $k, 'w' => $w, 'kinds' => self::KINDS]);
+    }
+
     public function store(Request $r, int $id)
     {
         $k = $this->contract($r, $id);

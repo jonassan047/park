@@ -120,7 +120,8 @@ Route::middleware('role')->group(function () {
     Route::get('/applications/{id}', [Pip::class, 'show']);
     Route::get('/interviews/{id}', [Pip::class, 'interviewShow']);
     Route::get('/contracts/{id}', [Pip::class, 'contractShow']);
-    Route::get('/contracts/{id}/reports', [WRep::class, 'index']); // 業務報告（エンジニアは書く、担当者・管理者は読む）
+    Route::get('/contracts/{id}/reports', [WRep::class, 'index']);
+    Route::get('/contracts/{id}/reports/{rid}', [WRep::class, 'show'])->whereNumber('rid'); // 業務報告（エンジニアは書く、担当者・管理者は読む）
 });
 
 Route::middleware('role:admin,ses')->group(function () {
