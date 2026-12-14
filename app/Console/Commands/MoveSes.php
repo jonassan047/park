@@ -36,7 +36,6 @@ class MoveSes extends Command
         if ($t->status !== 'active') return $this->stopWith('付け替え先が参加中ではありません。');
         if ($f->status !== 'active') return $this->stopWith('付け替え元が参加中ではありません。');
         if (DB::table('contracts')->where('ses_id', $from)->where('status', 'active')->exists()) return $this->stopWith('付け替え元に稼働中の契約があります。止めました。');
-        if (Schema::hasTable('invoices') && DB::table('invoices')->where('ses_id', $from)->exists()) return $this->stopWith('付け替え元あての請求書があります。止めました。');
         if (DB::table('users')->where('role', 'admin')->where('ses_id', $from)->exists()) return $this->stopWith('付け替え元を兼ねている管理者がいます。止めました。');
         if (DB::table('users')->where('ses_id', $from)->whereNotIn('role', ['eg', 'ses'])->exists()) return $this->stopWith('付け替え元に、エンジニア・担当者以外のアカウントがあります。止めました。');
         if (Schema::hasTable('case_threads') && DB::table('case_threads as a')->where('a.ses_id', $from)

@@ -34,7 +34,7 @@ class DirectMerge
     ];
 
     // 付け替えの対象にしないが、直属を指していたら止める列（請求書は、直属には請求していないはず）
-    const GUARDED = ['invoices.ses_id'];
+    const GUARDED = [];
 
     // 会社名のゆれ（全角・半角・空白）をそろえる
     private static function norm(string $s): string
@@ -125,7 +125,6 @@ class DirectMerge
     private static function guard(array $d, int $m): ?string
     {
         if (DB::table('users')->whereIn('ses_id', $d)->where('role', '!=', 'eg')->exists()) return '直属に、エンジニア以外のアカウントが入っているため、止めました。';
-        if (Schema::hasTable('invoices') && DB::table('invoices')->whereIn('ses_id', $d)->exists()) return '直属あての請求書があるため、止めました。';
         // 付け替えると、案件×エンジニアの1本が重なる
         if (Schema::hasTable('case_threads') && DB::table('case_threads as a')->whereIn('a.ses_id', $d)
             ->whereExists(fn ($q) => $q->select(DB::raw(1))->from('case_threads as b')->whereColumn('b.case_id', 'a.case_id')->whereColumn('b.engineer_id', 'a.engineer_id')->where('b.ses_id', $m))->exists()) {

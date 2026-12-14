@@ -32,5 +32,4 @@
 <x-card><h3><span class="num">2</span>適材を判断して配信</h3><p>案件が届くと、条件に合うエンジニアを選んでメールで配信。SES にもお知らせします。二重応募はグループで一本化します。</p></x-card>
 <x-card><h3><span class="num">3</span>面談サポート</h3><p>面談が決まると、案件に合わせた想定質問と答え方（Q&A）を用意。結果と理由をためて、次に活かします。</p></x-card>
 </div>
-<x-card title="💰 費用（案）"><p>先払いはありません。<b>成約したときだけ</b>、案件の金額に対して初期費用 {{ setting('fee_initial_rate') }}%、契約が続く間は月額 {{ setting('fee_monthly_rate') }}% をいただきます。率・条件はご相談のうえ決めます。</p></x-card>
 @endsection

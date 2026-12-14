@@ -18,7 +18,6 @@ return new class extends Migration
         'cases' => ['code'],
         'applications' => ['code'],
         'contracts' => ['code'],
-        'invoices' => ['code'],
         'users' => ['admin_code', 'staff_code'],
     ];
 

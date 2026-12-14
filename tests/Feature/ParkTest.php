@@ -73,8 +73,8 @@ class ParkTest extends TestCase
         $this->post('/admin/mail/broadcast', ['target' => 'ses', 'subject' => 'お知らせ', 'body' => 'テスト'])->assertRedirect();
         $this->post('/contracts/1/extend', ['months' => 3])->assertRedirect();
         $this->assertSame(1, (int) DB::table('contracts')->where('id', 1)->value('extensions'));
-        $this->post('/admin/settings', ['fee_initial_rate' => '8'])->assertRedirect();
-        $this->assertSame('8', setting('fee_initial_rate'));
+        $this->post('/admin/settings', ['match_threshold' => '8'])->assertRedirect();
+        $this->assertSame('8', setting('match_threshold'));
     }
 
     public function test_full_selection_flow(): void

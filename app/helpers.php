@@ -42,10 +42,6 @@ const PARK_TONE = [
 // 設定（管理者の「設定」画面で変えられる。率は仮）
 const PARK_DEFAULT_SETTINGS = [
     'app_name' => 'PARK',
-    'fee_initial_rate' => '7',
-    'fee_monthly_rate' => '3',
-    'monthly_from' => '2',
-    'tax_rate' => '10',
     'match_threshold' => '40',
     'operator_name' => 'PARK 管理者',
 ];

@@ -18,13 +18,12 @@ class Ids
         'C' => ['cases', 'code'],                // 案件
         'AP' => ['applications', 'code'],        // 応募
         'CT' => ['contracts', 'code'],           // 契約
-        'IV' => ['invoices', 'code'],            // 請求書（発行のときに付ける）
         'PV' => ['providers', 'code'],           // プロバイダー
     ];
 
     // 種類 => 画面に出す接頭辞（アルファベット2文字。v0.9.1）。数え表 id_counters の kind は、種類の文字のまま。
     // 担当者は v0.38.0 で ST- から CH-（CHARGE）に変えた（2026-12-03 TEZZO）
-    const PREFIX = ['A' => 'AD', 'T' => 'CH', 'S' => 'SE', 'E' => 'EG', 'C' => 'CA', 'AP' => 'AP', 'CT' => 'CT', 'IV' => 'IV', 'PV' => 'PV'];
+    const PREFIX = ['A' => 'AD', 'T' => 'CH', 'S' => 'SE', 'E' => 'EG', 'C' => 'CA', 'AP' => 'AP', 'CT' => 'CT', 'PV' => 'PV'];
 
     // 前に使っていた接頭辞 => 種類（送信済みのメール・記録に残っているので、探すときに受ける）
     const OLD_PREFIX = ['ST' => 'T'];
@@ -106,7 +105,6 @@ class Ids
         $q = DB::table($table)->whereNull($col);
         if ($kind === 'A') $q->where('role', 'admin');
         if ($kind === 'T') $q->where(fn ($w) => $w->where('role', 'ses')->orWhere(fn ($x) => $x->where('role', 'admin')->whereNotNull('ses_id'))); // 担当者を兼ねる管理者にも CH- を振る
-        if ($kind === 'IV') return $q->whereIn('status', ['issued', 'paid'])->orderBy('issued_at')->orderBy('id');
         return $q->orderBy('id');
     }
 

@@ -28,7 +28,7 @@ class V0360EgScreensTest extends TestCase
         parent::setUp();
         $this->setUpWorld();
         // 見本の案件・応募・契約は数えない
-        foreach (['follow_ups', 'invoices', 'contracts', 'interviews', 'application_events', 'applications', 'case_mails', 'case_mail_replies', 'provider_mails', 'inbound_mails',
+        foreach (['follow_ups', 'contracts', 'interviews', 'application_events', 'applications', 'case_mails', 'case_mail_replies', 'provider_mails', 'inbound_mails',
             'case_offers', 'case_search_members', 'case_search_staff', 'case_search_extras', 'case_searches', 'case_thread_posts', 'case_threads', 'ai_jobs', 'cases'] as $t) DB::table($t)->delete();
 
         $e1 = $this->mkEng(self::SES1, '架空 一郎', 'K.I');

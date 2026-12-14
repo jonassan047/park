@@ -17,7 +17,7 @@ class SamplePurge
 
     // 消す順番（外部キーのため、子の表から先に）。表 => 行を決める列
     const ORDER = [
-        'ai_jobs' => 'id', 'follow_ups' => 'id', 'contract_files' => 'id', 'contracts' => 'id', 'invoices' => 'id', 'application_events' => 'id',
+        'ai_jobs' => 'id', 'follow_ups' => 'id', 'contract_files' => 'id', 'contracts' => 'id', 'application_events' => 'id',
         'pv_links' => 'id', 'pv_replies' => 'id', 'interview_slots' => 'id', 'interviews' => 'id',
         'applications' => 'id', 'case_offers' => 'id', 'case_mail_replies' => 'id', 'case_mails' => 'id', 'messages' => 'id',
         'case_thread_posts' => 'id', 'case_threads' => 'id',
@@ -53,7 +53,6 @@ class SamplePurge
         $a = DB::table('applications')->where(fn ($q) => $q->whereIn('engineer_id', $e)->orWhereIn('case_id', $c)->orWhere($bySes))->pluck('id')->all();
         $iv = DB::table('interviews')->whereIn('application_id', $a)->pluck('id')->all();
         $k = DB::table('contracts')->where(fn ($q) => $q->whereIn('engineer_id', $e)->orWhereIn('case_id', $c)->orWhereIn('application_id', $a)->orWhere($bySes))->pluck('id')->all();
-        $inv = DB::table('invoices')->whereIn('ses_id', $s)->pluck('id')->all();
         $files = DB::table('engineer_files')->whereIn('engineer_id', $e)->get(['id', 'path']);
         $cs = fn ($t) => DB::table($t)->where(fn ($q) => $q->whereIn('engineer_id', $e)->orWhereIn('case_id', $c))->pluck('id')->all();
         $byEng = fn ($t) => DB::table($t)->whereIn('engineer_id', $e)->pluck('id')->all();
@@ -73,7 +72,7 @@ class SamplePurge
                 ->orWhere(fn ($q) => $q->where('ref_type', 'case')->whereIn('ref_id', $c))
                 ->orWhere(fn ($q) => $q->where('ref_type', 'engineer_file')->whereIn('ref_id', $files->pluck('id')->all())))->pluck('id')->all(),
             'follow_ups' => DB::table('follow_ups')->whereIn('contract_id', $k)->pluck('id')->all(),
-            'contract_files' => $contractFiles->pluck('id')->all(), 'contracts' => $k, 'invoices' => $inv,
+            'contract_files' => $contractFiles->pluck('id')->all(), 'contracts' => $k,
             'pv_links' => $upper('pv_links'), 'pv_replies' => $upper('pv_replies'),
             'interview_slots' => DB::table('interview_slots')->whereIn('interview_id', $iv)->pluck('id')->all(),
             'application_events' => DB::table('application_events')->whereIn('application_id', $a)->pluck('id')->all(),
@@ -97,10 +96,10 @@ class SamplePurge
             'audit_log' => DB::table('audit_log')->whereIn('user_id', $u)->pluck('id')->all(),
         ];
         // 通知：消す人の分と、残る人の通知のうちリンクが消すものを指しているもの
-        $targets = ['engineers' => $e, 'cases' => $c, 'applications' => $a, 'interviews' => $iv, 'eg/interviews' => $iv, 'contracts' => $k, 'invoices' => $inv, 'admin/ses' => $s, 'admin/admins' => $u, 'mails' => $dm];
+        $targets = ['engineers' => $e, 'cases' => $c, 'applications' => $a, 'interviews' => $iv, 'eg/interviews' => $iv, 'contracts' => $k, 'admin/ses' => $s, 'admin/admins' => $u, 'mails' => $dm];
         $notif = DB::table('app_notifications')->whereIn('user_id', $u)->pluck('id')->all();
         foreach (DB::table('app_notifications')->whereNotIn('user_id', $u)->whereNotNull('link')->get(['id', 'link']) as $n) {
-            if (preg_match('#^/(engineers|cases|applications|interviews|eg/interviews|contracts|invoices|admin/ses|admin/admins|mails)/(\d+)(?:[/?\#]|$)#', $n->link, $m) && in_array((int) $m[2], $targets[$m[1]], true)) $notif[] = $n->id;
+            if (preg_match('#^/(engineers|cases|applications|interviews|eg/interviews|contracts|admin/ses|admin/admins|mails)/(\d+)(?:[/?\#]|$)#', $n->link, $m) && in_array((int) $m[2], $targets[$m[1]], true)) $notif[] = $n->id;
             // 案件のやり取りの知らせ（/cases/案件/threads/エンジニア）は、消すエンジニアのものも消す
             elseif (preg_match('#^/cases/\d+/threads/(\d+)(?:[/?\#]|$)#', $n->link, $m) && in_array((int) $m[1], $e, true)) $notif[] = $n->id;
         }

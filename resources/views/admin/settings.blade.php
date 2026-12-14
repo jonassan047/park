@@ -3,10 +3,6 @@
 <div class="cols"><div>
 <x-card title="基本と報酬の率（仮）"><form method="post" action="{{ url('/admin/settings') }}">@csrf<div class="grid2">
 <x-field label="サービス名" name="app_name" :value="setting('app_name')" /><x-field label="運営の名前（企業名が無いとき・自動のメールの署名）" name="operator_name" :value="setting('operator_name')" />
-<x-field label="初期費用（%）" name="fee_initial_rate" type="number" step="0.1" :value="setting('fee_initial_rate')" />
-<x-field label="月額費用（%）" name="fee_monthly_rate" type="number" step="0.1" :value="setting('fee_monthly_rate')" />
-<x-field label="月額は稼働の何か月目から" name="monthly_from" type="select" :options="['1' => '1か月目から', '2' => '2か月目から']" :value="setting('monthly_from')" />
-<x-field label="消費税（%）" name="tax_rate" type="number" :value="setting('tax_rate')" />
 <x-field label="配信候補に出す最低点" name="match_threshold" type="number" min="0" :value="setting('match_threshold')" /></div>
 <button class="btn">保存する</button></form></x-card>
 <x-card title="メールの送信"><p>{{ $canSend ? '設定済み：'.config('mail.default').'（'.config('mail.mailers.smtp.host').'）' : '未設定（メールは保存だけ）' }}</p>

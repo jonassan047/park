@@ -89,11 +89,6 @@ class V090DisplayIdTest extends TestCase
         return DB::table($table)->where('id', $id)->value($col);
     }
 
-    private function draftInvoice(int $sesId, string $period): int
-    {
-        return (int) DB::table('invoices')->insertGetId(['ses_id' => $sesId, 'period' => $period, 'items_json' => '[]', 'subtotal' => 0, 'tax' => 0, 'total' => 0, 'status' => 'draft', 'created_at' => now_str()]);
-    }
-
     private function notFound(string $as, string $code, ?string $acting = null): void
     {
         $this->as($as, $acting)->get('/find?code='.urlencode($code))->assertRedirect()->assertSessionHas('flash.msg', FindController::NOT_FOUND);
@@ -113,7 +108,7 @@ class V090DisplayIdTest extends TestCase
         $this->assertSame('CA-1234567', Ids::format('C', 1234567));
         $this->assertSame('AP-000005', Ids::format('AP', 5));
         // 接頭辞は、アルファベット2文字（v0.9.1）
-        $this->assertSame(['AD', 'CH', 'SE', 'EG', 'CA', 'AP', 'CT', 'IV', 'PV'], array_values(Ids::PREFIX));
+        $this->assertSame(['AD', 'CH', 'SE', 'EG', 'CA', 'AP', 'CT', 'PV'], array_values(Ids::PREFIX));
     }
 
     // T3：入力のゆれ（全角・小文字・前後の空白・ゼロ埋めやハイフンの省略）
@@ -122,7 +117,6 @@ class V090DisplayIdTest extends TestCase
         foreach (['ca12', 'ＣＡ－１２', ' CA-000012 ', 'CA12', 'ca-12'] as $in) $this->assertSame('CA-000012', Ids::normalize($in), $in);
         $this->assertSame('AP-000005', Ids::normalize('ap5'));
         $this->assertSame('CT-000007', Ids::normalize('ct-7'));
-        $this->assertSame('IV-000001', Ids::normalize('iv1'));
         $this->assertSame('AD-000002', Ids::normalize('ad2'));
         $this->assertSame('CH-000003', Ids::normalize('st3'));
         $this->assertSame('SE-000004', Ids::normalize('se-4'));
@@ -194,13 +188,8 @@ class V090DisplayIdTest extends TestCase
         W::createUser('v090-t4-ses@example.test', '追加 担当', 'ses', 'park1234', ['ses_id' => $a]);
         W::createUser('v090-t4-adm@example.test', '追加 管理', 'admin', 'park1234');
         $this->wipe();
-        $late = (int) DB::table('invoices')->insertGetId(['ses_id' => $a, 'period' => '2026-01', 'items_json' => '[]', 'subtotal' => 0, 'tax' => 0, 'total' => 0, 'status' => 'issued', 'issued_at' => '2026-02-05 10:00:00', 'created_at' => now_str()]);
-        $early = (int) DB::table('invoices')->insertGetId(['ses_id' => $b, 'period' => '2026-01', 'items_json' => '[]', 'subtotal' => 0, 'tax' => 0, 'total' => 0, 'status' => 'paid', 'issued_at' => '2026-02-02 10:00:00', 'created_at' => now_str()]);
-        $draft = $this->draftInvoice($a, '2026-02');
 
         $counts = Ids::fillMissing(false); // 数えるだけ。何も変わらない
-        $this->assertSame(2, $counts['IV']);
-        $this->assertNull($this->code('invoices', $early));
 
         $counts = Ids::fillMissing(true);
         foreach (['S', 'E', 'C', 'AP', 'CT'] as $k) {
@@ -210,9 +199,6 @@ class V090DisplayIdTest extends TestCase
         $this->assertSame($this->seq('A', DB::table('users')->where('role', 'admin')->count()), DB::table('users')->where('role', 'admin')->orderBy('id')->pluck('admin_code')->all());
         $this->assertSame($this->seq('T', DB::table('users')->where('role', 'ses')->count()), DB::table('users')->where('role', 'ses')->orderBy('id')->pluck('staff_code')->all());
         $this->assertSame(0, DB::table('users')->where('role', 'eg')->where(fn ($q) => $q->whereNotNull('admin_code')->orWhereNotNull('staff_code'))->count());
-        $this->assertSame('IV-000001', $this->code('invoices', $early)); // 発行が早いほうが先
-        $this->assertSame('IV-000002', $this->code('invoices', $late));
-        $this->assertNull($this->code('invoices', $draft));
         $this->assertSame($this->seq('E', DB::table('engineers')->count() + 1)[DB::table('engineers')->count()], Ids::next('E'));
     }
 
@@ -226,7 +212,7 @@ class V090DisplayIdTest extends TestCase
         $m->up();
         $m->up();
         $this->assertSame($before, DB::table('engineers')->orderBy('id')->pluck('code')->all());
-        $this->assertSame(9, DB::table('id_counters')->count()); // 種類は9つ（PV を足した）
+        $this->assertSame(8, DB::table('id_counters')->count()); // 種類は8つ（請求書の IV をやめた）
         // 数え表が付いている最大の番号より小さいときは、大きいほうにそろえる
         DB::table('id_counters')->where('kind', 'E')->update(['last_no' => 0]);
         Ids::fillMissing(true);
@@ -494,12 +480,8 @@ class V090DisplayIdTest extends TestCase
         $e2 = $this->code('engineers', $this->engId(self::EG2));
         $e1id = $this->engId(self::EG1);
         $b = $this->sesId(self::SES2);
-        $inv = $this->draftInvoice($b, '2026-03');
-        DB::table('invoices')->where('id', $inv)->update(['status' => 'issued', 'issued_at' => now_str()]);
-        $ivCode = Ids::assign('IV', $inv);
         $adm = $this->code('users', (int) $this->user(self::ADMIN)->id, 'admin_code');
         $this->notFound(self::SES1, $e2);
-        $this->notFound(self::SES1, $ivCode);
         $this->notFound(self::SES1, $adm);
         $this->as(self::SES1)->get('/find?code='.urlencode($this->code('engineers', $e1id)))->assertRedirect(url("/engineers/$e1id"));
         // 自社の会社 ID は自社の画面へ。他社の会社 ID は開けない
