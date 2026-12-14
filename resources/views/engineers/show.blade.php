@@ -92,10 +92,7 @@ $egState = engineer_state($e, $eu);
 </x-card>
 @endforeach
 <x-card title="📁 データ領域（履歴書・業務経歴書）">
-<p class="muted">登録した内容から、最新の履歴書・業務経歴書を Excel で書き出して保存します。書き出すたびに版が残り、いつでもダウンロードできます。手持ちの書類（PDF など）も置けます。見られるのは、本人・所属の SES・管理者だけです。</p>
-<p><x-post :action="'/engineers/'.$e->id.'/docs/generate'" label="履歴書を書き出す" :fields="['kind' => 'resume']" cls="small" />
-<x-post :action="'/engineers/'.$e->id.'/docs/generate'" label="業務経歴書を書き出す" :fields="['kind' => 'careersheet']" cls="small" />
-<x-post :action="'/engineers/'.$e->id.'/docs/generate'" label="業務経歴書（名前を伏せた版）" :fields="['kind' => 'careersheet', 'anon' => 1]" cls="ghost small" /></p>
+<p class="muted">履歴書・業務経歴書は、本人が作った正式なファイルをアップロードしてください（応募メールに添付されるのは、アップロードされたものだけです）。見られるのは、本人・所属の SES・管理者だけです。</p>
 <x-table :head="['書類', '日時', '']" :count="$files->count()" empty="まだ書類はありません。">
 @foreach($files as $f)<tr><td><a href="{{ url('/engineers/'.$e->id.'/docs/'.$f->id) }}">{{ $f->title }}</a><div class="muted small">{{ $f->filename }}（{{ max(1, round($f->size / 1024)) }}KB）</div></td>
 <td>{{ fmt_dt($f->created_at) }}</td><td>@if(!$f->generated && in_array(strtolower(pathinfo($f->filename, PATHINFO_EXTENSION)), ['xlsx', 'xls', 'docx', 'txt', 'csv']))<x-post :action="'/engineers/'.$e->id.'/docs/'.$f->id.'/ai'" label="AI で経験票の下書き" cls="ghost small" /> @endif<x-post :action="'/engineers/'.$e->id.'/docs/'.$f->id.'/delete'" label="削除" cls="ghost small" confirm="この書類を削除しますか？" /></td></tr>@endforeach
