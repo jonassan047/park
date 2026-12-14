@@ -985,5 +985,5 @@ body.role-eg header nav.tabs { grid-template-columns: repeat(3, minmax(0, 1fr));
 .docs-pick table td:first-child { white-space: nowrap; }
 .docs-pick table td:last-child { width: 1%; }
 
-/* v0.62.4 ［ダウンロードして確認］は緑地に白文字 */
-.docs-pick a.dl-must { background: var(--blue-dark); border-color: var(--blue-dark); color: #fff; }
+/* v0.62.5 ボタンの外に赤字の「必須」（フォームの項目の「必須」と同じ見た目） */
+.req { font-style: normal; color: var(--bad); margin-left: 6px; font-size: 11px; }

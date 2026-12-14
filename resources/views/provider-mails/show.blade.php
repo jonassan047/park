@@ -68,7 +68,7 @@ $fixTone = ['requested' => 'warn', 'reported' => 'warn', 'sent' => 'ok', 'cancel
 <div>
 <b>{{ $f->title }}</b>　<small class="muted">@if($f->filename !== $f->title){{ $f->filename }}　@endif（{{ max(1, round($f->size / 1024)) }}KB）　{{ fmt_dt($f->created_at) }}　上げた人：@if($up && $up->role === 'eg')本人@elseif($up)<x-code :v="$up->staff_code" /> {{ $up->name }}（代理）@endif</small>
 @if($isDocs && (int) $row['afterId'] === (int) $f->id) <span class="badge ok">依頼のあとに上がった最新の版</span>@endif
-<br><a class="btn small dl-must" data-k="{{ $k }}" href="{{ url('/provider-mails/'.$pm->id.'/doc/'.$k.'/'.$f->id) }}">ダウンロードして確認（必須）</a>
+<br><a class="btn small dl-must" data-k="{{ $k }}" href="{{ url('/provider-mails/'.$pm->id.'/doc/'.$k.'/'.$f->id) }}">ダウンロードして確認</a><i class="req">必須</i>
 @if((int) $row['checked'] === (int) $f->id) <span class="badge ok">確認済み（この版を添付します）</span>@endif
 </div>
 @empty
