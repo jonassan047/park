@@ -814,6 +814,30 @@ class CaseSearch
         return $v === '' ? null : $v;
     }
 
+    // v0.59.0 作成画面の本文の「■単価：」の行は、はじめは目印の文にしておく。送る（下書きに保存する）ときに、本文の上の「単価」欄の金額に書き換える
+    const PRICE_SLOT = '<<上記金額がここに記載されます>>';
+
+    // 本文の「■単価：」の行を $price にする。行が無ければ、案件 ID の行（無ければ案件名の行、それも無ければ先頭）の次に足す
+    public static function withPrice(string $body, string $price): string
+    {
+        $body = str_replace("\r\n", "\n", $body);
+        $line = '■単価：'.$price;
+        if (preg_match('/^■単価：.*$/mu', $body)) return preg_replace_callback('/^■単価：.*$/mu', fn () => $line, $body, 1) ?? $body;
+        foreach (['/^■案件 ID：.*$/mu', '/^■案件：.*$/mu'] as $re) {
+            if (preg_match($re, $body)) return preg_replace_callback($re, fn ($m) => $m[0]."\n".$line, $body, 1) ?? $body;
+        }
+        return $line."\n".$body;
+    }
+
+    // 作成画面に出す本文と単価欄の初期値：本文の単価の行が、目印でも、はじめの金額（プロバイダーからの金額など $initial）でもなければ、書かれた金額を欄に移し、行は目印に戻す
+    public static function splitPrice(string $body, string $initial): array
+    {
+        $now = self::priceTextOf($body);
+        if ($now === self::PRICE_SLOT) return [$body, ''];
+        if ($now === null) return [$body, ''];
+        return [self::withPrice($body, self::PRICE_SLOT), $now === $initial ? '' : $now];
+    }
+
     // 案件の項目（案件名・ID・開始・場所・必須・尚可）を、はじめから文字にして本文に入れるための材料
     private static function caseLines($u, object $c, object $s, bool $byLink = false): array
     {
@@ -840,7 +864,7 @@ class CaseSearch
         $l = self::caseLines($u, $c, $s);
         $text = "{呼び名} さん\n\nお疲れさまです。".self::fromName($u)."です。\nあなたに合いそうな案件が届いたので、ご案内します。\n\n"
             .self::messageBlock($s)
-            ."■案件：{$l['title']}\n■案件 ID：{$l['code']}\n■単価：".self::properPrice($u, $c, $s)."\n■開始：{$l['start']}\n■場所・働き方：{$l['place']}\n■必須：{$l['req']}\n"
+            ."■案件：{$l['title']}\n■案件 ID：{$l['code']}\n■単価：".self::PRICE_SLOT."\n■開始：{$l['start']}\n■場所・働き方：{$l['place']}\n■必須：{$l['req']}\n"
             ."\n{必須の確認}\n\n".($l['confirm'] !== '' ? $l['confirm']."\n\n" : '') // v0.40.0：必須 → 必須の確認 → ご確認ください → 尚可 → あなたに合う点
             .($l['pref'] !== '' ? "■尚可：{$l['pref']}\n".self::PREF_NOTE."\n\n" : '')
             ."■あなたに合う点：{合う点}\n\n{個別メッセージ}\n\n"
@@ -854,7 +878,7 @@ class CaseSearch
         $l = self::caseLines($u, $c, $s);
         return "{宛名} 様\n\nお疲れさまです。".self::fromName($u)."です。\nPARK のグループの案件について、貴社のエンジニアのご紹介をお願いします。\n\n"
             .self::messageBlock($s)
-            ."■案件：{$l['title']}\n■案件 ID：{$l['code']}\n■単価：".($c->price ? man($c->price) : '相談')."\n■開始：{$l['start']}\n■場所・働き方：{$l['place']}\n■必須：{$l['req']}\n"
+            ."■案件：{$l['title']}\n■案件 ID：{$l['code']}\n■単価：".self::PRICE_SLOT."\n■開始：{$l['start']}\n■場所・働き方：{$l['place']}\n■必須：{$l['req']}\n"
             .($l['pref'] !== '' ? "■尚可：{$l['pref']}\n" : '')
             .($l['confirmNames'] ? "\n■ご確認ください\n".implode("\n", CaseConfirm::textLines($l['confirmNames'], $c->code ?? null))."\n" : '') // M1：エンジニアに確認の節（紹介を受けた会社には、返事の必須の一文は付けない）
             ."\n■ご紹介をお願いしたい方（貴社のエンジニア）\n{依頼するエンジニア}\n\n{必須の確認}\n\n"

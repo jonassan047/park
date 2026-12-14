@@ -168,7 +168,7 @@ class V0110AdminStaffDualTest extends TestCase
         $this->post("/searches/$sid/compose", ['pick' => $pick])->assertRedirect();
         $html = $this->get("/searches/$sid/compose")->assertOk()->getContent();
         preg_match('/<textarea name="body"[^>]*>(.*?)<\/textarea>/s', $html, $m);
-        return $this->post("/searches/$sid/compose/proper", ['subject' => '件名', 'body' => html_entity_decode($m[1] ?? '', ENT_QUOTES)]);
+        return $this->post("/searches/$sid/compose/proper", ['price_text' => '60万円', 'subject' => '件名', 'body' => html_entity_decode($m[1] ?? '', ENT_QUOTES)]);
     }
 
     // ---------- X6〜X8：発信は担当者の立場だけ ----------

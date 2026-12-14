@@ -36,7 +36,7 @@ class V0460ApplyBoardSentTest extends TestCase
     private function sendEg(int $sid, int $eg, string $as = self::SES1)
     {
         $this->as($as)->post("/searches/$sid/compose", ['pick' => [$eg]])->assertRedirect("/searches/$sid/compose");
-        return $this->as($as)->post("/searches/$sid/compose/proper", ['subject' => '件名', 'body' => $this->bodyOf($as, $sid)])->assertRedirect();
+        return $this->as($as)->post("/searches/$sid/compose/proper", ['price_text' => '60万円', 'subject' => '件名', 'body' => $this->bodyOf($as, $sid)])->assertRedirect();
     }
 
     // B 社の担当者が、紹介の依頼から検索を作る。検索の id
@@ -65,6 +65,17 @@ class V0460ApplyBoardSentTest extends TestCase
     private function company(string $email): object
     {
         return DB::table('ses_companies')->find($this->sesId($email));
+    }
+
+    // v0.59.0 ［エンジニア情報］の右に、白地緑文字の［募集内容］（送った募集メールを読む）
+    public function test_v059_recruit_content_button(): void
+    {
+        $w = $this->world();
+        $this->sendEg($w['sid'], $w['a1']);
+        $mid = (int) DB::table('case_mails')->where('engineer_id', $w['a1'])->value('id');
+        $row = $this->egRow($this->html(self::SES1), $w['cid'], $w['a1']);
+        $this->assertMatchesRegularExpression('#エンジニア情報</a></td>\s*<td class="mid"><a class="btn ghost small" href="[^"]*/case-mails/'.$mid.'/sent">募集内容</a></td>#u', $row);
+        $this->as(self::SES1)->get("/case-mails/$mid/sent")->assertOk();
     }
 
     public function test_u1_u3_sent_mail_shows_waiting_row_and_reply_can_be_recorded(): void

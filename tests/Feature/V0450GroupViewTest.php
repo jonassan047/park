@@ -51,7 +51,7 @@ class V0450GroupViewTest extends TestCase
         $this->as(self::BX)->post("/cases/{$this->cid}/referral/$stid/search")->assertRedirect();
         $sid = (int) DB::table('case_searches')->where('case_id', $this->cid)->where('created_by', $this->user(self::BX)->id)->value('id');
         $this->as(self::BX)->post("/searches/$sid/compose", ['pick' => [$this->b2]])->assertRedirect();
-        $this->as(self::BX)->post("/searches/$sid/compose/proper", ['subject' => '件名', 'body' => $this->bodyOf(self::BX, $sid)])->assertRedirect();
+        $this->as(self::BX)->post("/searches/$sid/compose/proper", ['price_text' => '60万円', 'subject' => '件名', 'body' => $this->bodyOf(self::BX, $sid)])->assertRedirect();
         return DB::table('case_mails')->where('case_id', $this->cid)->where('engineer_id', $this->b2)->first();
     }
 

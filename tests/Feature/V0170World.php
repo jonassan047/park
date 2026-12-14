@@ -107,8 +107,8 @@ trait V0170World
     {
         $this->as(self::SES1)->post("/searches/{$w['sid']}/compose", ['pick' => [$w['b1']]])->assertRedirect("/searches/{$w['sid']}/compose");
         $stid = (int) DB::table('case_search_staff')->where('search_id', $w['sid'])->value('id');
-        $body = str_replace('■単価：60万円', '■単価：'.$price, $this->bodyOf(self::SES1, $w['sid']));
-        $this->as(self::SES1)->post("/searches/{$w['sid']}/compose/staff/$stid", ['subject' => '【紹介のお願い】十七テスト案件', 'body' => $body])->assertRedirect();
+        $body = $this->bodyOf(self::SES1, $w['sid']);
+        $this->as(self::SES1)->post("/searches/{$w['sid']}/compose/staff/$stid", ['price_text' => $price, 'subject' => '【紹介のお願い】十七テスト案件', 'body' => $body])->assertRedirect();
         return $stid;
     }
 
@@ -119,7 +119,7 @@ trait V0170World
         $this->as($as)->post("/cases/{$w['cid']}/referral/$stid/search")->assertRedirect();
         $sid = (int) DB::table('case_searches')->where('case_id', $w['cid'])->where('created_by', $this->user($as)->id)->value('id');
         $this->as($as)->post("/searches/$sid/compose", ['pick' => [$w['b1']]])->assertRedirect();
-        $this->as($as)->post("/searches/$sid/compose/proper", ['subject' => '件名', 'body' => $this->bodyOf($as, $sid)])->assertRedirect();
+        $this->as($as)->post("/searches/$sid/compose/proper", ['price_text' => '60万円', 'subject' => '件名', 'body' => $this->bodyOf($as, $sid)])->assertRedirect();
         return DB::table('case_mails')->where('engineer_id', $w['b1'])->first();
     }
 }

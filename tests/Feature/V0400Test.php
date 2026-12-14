@@ -48,7 +48,7 @@ class V0400Test extends TestCase
     {
         $sid = $this->search($cid, $as);
         $this->as($as)->post("/searches/$sid/compose", ['pick' => $eids])->assertRedirect();
-        return $this->as($as)->post("/searches/$sid/compose/proper", ['subject' => '件名', 'body' => $this->bodyOf($as, $sid)]);
+        return $this->as($as)->post("/searches/$sid/compose/proper", ['price_text' => '60万円', 'subject' => '件名', 'body' => $this->bodyOf($as, $sid)]);
     }
 
     // 自社のエンジニアに案内を直接送る（項目つき）。[cid, eid, cm（行）, token, eg（ログインのメール）]
@@ -294,7 +294,7 @@ class V0400Test extends TestCase
         $this->as(self::SES1)->post("/searches/$sid/compose", ['pick' => [$a1]])->assertRedirect();
         $tpl = $this->bodyOf(self::SES1, $sid);
         $this->lineOrder($tpl, ['■必須', '{必須の確認}', '■ご確認ください', '■尚可', '※今後のために', '■あなたに合う点']); // B1
-        $this->as(self::SES1)->post("/searches/$sid/compose/proper", ['subject' => '件名', 'body' => $tpl])->assertRedirect();
+        $this->as(self::SES1)->post("/searches/$sid/compose/proper", ['price_text' => '60万円', 'subject' => '件名', 'body' => $tpl])->assertRedirect();
         $cm = DB::table('case_mails')->where('case_id', $cid)->where('engineer_id', $a1)->first();
         $this->lineOrder((string) $cm->body, ['■必須', '以下の項目も必須', '■ご確認ください', '■尚可', '※今後のために', '■あなたに合う点']); // B2
         $this->assertStringContainsString('Java（経歴 5 年以上）', (string) $cm->body); // B3

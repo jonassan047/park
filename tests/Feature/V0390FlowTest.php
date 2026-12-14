@@ -45,7 +45,7 @@ class V0390FlowTest extends TestCase
     {
         $sid = $this->search($cid, $as);
         $this->as($as)->post("/searches/$sid/compose", ['pick' => $eids])->assertRedirect();
-        return $this->as($as)->post("/searches/$sid/compose/proper", ['subject' => '件名', 'body' => $this->bodyOf($as, $sid)]);
+        return $this->as($as)->post("/searches/$sid/compose/proper", ['price_text' => '60万円', 'subject' => '件名', 'body' => $this->bodyOf($as, $sid)]);
     }
 
     // ---------- A 新規案件の表示 ----------
@@ -105,7 +105,7 @@ class V0390FlowTest extends TestCase
         $this->as(self::BX)->post("/cases/{$w['cid']}/referral/$stid/search")->assertRedirect();
         $sid = (int) DB::table('case_searches')->where('case_id', $w['cid'])->where('created_by', $this->user(self::BX)->id)->value('id');
         $this->as(self::BX)->post("/searches/$sid/compose", ['pick' => [$w['b1']]])->assertRedirect();
-        $this->as(self::BX)->post("/searches/$sid/compose/proper", ['subject' => '件名', 'body' => $this->bodyOf(self::BX, $sid)])->assertRedirect();
+        $this->as(self::BX)->post("/searches/$sid/compose/proper", ['price_text' => '60万円', 'subject' => '件名', 'body' => $this->bodyOf(self::BX, $sid)])->assertRedirect();
         foreach ([self::BX, self::BY] as $who) $this->assertStringNotContainsString('is-new', (string) $this->row($who, $w['cid']));
     }
 
@@ -136,10 +136,10 @@ class V0390FlowTest extends TestCase
         $sid = $w['sid'];
         $this->as(self::SES1)->post("/searches/$sid/compose", ['pick' => [$w['a1'], $w['b1']]])->assertRedirect("/searches/$sid/compose");
         // B1：担当者の束が残っていれば、次の担当者の作成画面（今までどおり）
-        $this->as(self::SES1)->post("/searches/$sid/compose/proper", ['subject' => '件名', 'body' => $this->bodyOf(self::SES1, $sid)])->assertRedirect("/searches/$sid/compose");
+        $this->as(self::SES1)->post("/searches/$sid/compose/proper", ['price_text' => '60万円', 'subject' => '件名', 'body' => $this->bodyOf(self::SES1, $sid)])->assertRedirect("/searches/$sid/compose");
         $stid = (int) DB::table('case_search_staff')->where('search_id', $sid)->value('id');
         // B2：最後を送ると、次の新規案件（Y）の「エンジニア情報絞込み」へ。メッセージに Y の ID
-        $this->as(self::SES1)->post("/searches/$sid/compose/staff/$stid", ['subject' => '【紹介のお願い】X', 'body' => $this->bodyOf(self::SES1, $sid)])
+        $this->as(self::SES1)->post("/searches/$sid/compose/staff/$stid", ['price_text' => '60万円', 'subject' => '【紹介のお願い】X', 'body' => $this->bodyOf(self::SES1, $sid)])
             ->assertRedirect("/cases/$y")
             ->assertSessionHas('flash', fn ($f) => str_contains($f['msg'], '次の新規案件') && str_contains($f['msg'], $this->code($y)));
         $this->as(self::SES1)->get("/cases/$y")->assertOk()->assertSee('エンジニア情報絞込み');
@@ -170,12 +170,12 @@ class V0390FlowTest extends TestCase
         $this->as(self::BX)->post("/cases/{$w1['cid']}/referral/$st1/search")->assertRedirect();
         $s1 = (int) DB::table('case_searches')->where('case_id', $w1['cid'])->where('created_by', $this->user(self::BX)->id)->value('id');
         $this->as(self::BX)->post("/searches/$s1/compose", ['pick' => [$w1['b1']]])->assertRedirect();
-        $this->as(self::BX)->post("/searches/$s1/compose/proper", ['subject' => '件名', 'body' => $this->bodyOf(self::BX, $s1)])->assertRedirect("/cases/$c2");
+        $this->as(self::BX)->post("/searches/$s1/compose/proper", ['price_text' => '60万円', 'subject' => '件名', 'body' => $this->bodyOf(self::BX, $s1)])->assertRedirect("/cases/$c2");
         // 2件目も送ると、案件一覧
         $this->as(self::BX)->post("/cases/$c2/referral/$st2/search")->assertRedirect();
         $s2 = (int) DB::table('case_searches')->where('case_id', $c2)->where('created_by', $this->user(self::BX)->id)->value('id');
         $this->as(self::BX)->post("/searches/$s2/compose", ['pick' => [$w1['b1']]])->assertRedirect();
-        $this->as(self::BX)->post("/searches/$s2/compose/proper", ['subject' => '件名', 'body' => $this->bodyOf(self::BX, $s2)])->assertRedirect('/ses#cases');
+        $this->as(self::BX)->post("/searches/$s2/compose/proper", ['price_text' => '60万円', 'subject' => '件名', 'body' => $this->bodyOf(self::BX, $s2)])->assertRedirect('/ses#cases');
     }
 
     // ---------- C 見送りの理由 ----------

@@ -122,7 +122,7 @@ class V0150CaseDetailSelectTest extends TestCase
         $this->as($as)->post("/searches/$sid/compose", $post)->assertRedirect();
         $s = DB::table('case_searches')->find($sid);
         $tpl = CS::properTemplate($this->user($as), DB::table('cases')->find($s->case_id), $s);
-        return $this->as($as)->post("/searches/$sid/compose/proper", ['subject' => '【案件のご案内】テスト', 'body' => $tpl]);
+        return $this->as($as)->post("/searches/$sid/compose/proper", ['price_text' => '60万円', 'subject' => '【案件のご案内】テスト', 'body' => $tpl]);
     }
 
     // 追加の宛先を1件足して送り、行を返す

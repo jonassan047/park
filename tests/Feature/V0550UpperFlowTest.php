@@ -523,7 +523,7 @@ class V0550UpperFlowTest extends TestCase
         $this->as(self::BX)->post("/cases/$cid/referral/$stid/search")->assertRedirect();
         $sid = (int) DB::table('case_searches')->where('case_id', $cid)->where('created_by', $this->user(self::BX)->id)->value('id');
         $this->as(self::BX)->post("/searches/$sid/compose", ['pick' => [$b1]])->assertRedirect();
-        $this->as(self::BX)->post("/searches/$sid/compose/proper", ['subject' => '件名', 'body' => $this->bodyOf(self::BX, $sid)])->assertRedirect();
+        $this->as(self::BX)->post("/searches/$sid/compose/proper", ['price_text' => '60万円', 'subject' => '件名', 'body' => $this->bodyOf(self::BX, $sid)])->assertRedirect();
         $cm = DB::table('case_mails')->where('case_id', $cid)->where('engineer_id', $b1)->first();
         $bx = User::find($this->user(self::BX)->id);
         $pid = ProviderReply::draftFromCaseMail($cm->id, $bx, 'interested');

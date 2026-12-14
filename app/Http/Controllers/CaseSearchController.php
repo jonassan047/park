@@ -253,7 +253,8 @@ class CaseSearchController extends Controller
         if ($base['hasProper']) {
             $tpl = CS::properTemplate($u, $c, $s);
             $partnerSide = CS::isPartnerSide($u, $c);
-            return view('cases.search-compose', $base + ['mode' => 'proper', 'rows' => $t['rows'], 'extras' => $t['extras'], 'subject' => $s->proper_subject ?: CaseMail::defaultSubject($c), 'body' => $s->proper_body ?: $tpl, 'hasDraft' => $this->oldOrderDraft((string) $s->proper_body),
+            [$shownBody, $priceIn] = CS::splitPrice((string) ($s->proper_body ?: $tpl), CS::properPrice($u, $c, $s));
+            return view('cases.search-compose', $base + ['mode' => 'proper', 'rows' => $t['rows'], 'extras' => $t['extras'], 'subject' => $s->proper_subject ?: CaseMail::defaultSubject($c), 'body' => $shownBody, 'priceIn' => $priceIn, 'hasDraft' => $this->oldOrderDraft((string) $s->proper_body),
                 'price' => CS::properPrice($u, $c, $s), 'priceLabel' => $partnerSide ? '伝えられた単価' : 'プロバイダーからの金額', 'who' => 'エンジニア',
                 'help' => '{呼び名}（その人の呼び名）・{合う点}（その人に合う点）・{個別メッセージ}（その人あての一言。無ければ行ごと消えます）は、1人ずつ入れ替わります。{必須の確認}（その人がマッチしなかった必須の項目。全部マッチした人には出ません）も1人ずつ入れ替わります。']);
         }
@@ -268,7 +269,8 @@ class CaseSearchController extends Controller
             });
             $top->label = $user ? CS::staffLabel($user) : '—';
             $top->initials = $this->initialsOf($top);
-            return view('cases.search-compose', $base + ['mode' => 'staff', 'top' => $top, 'rest' => $rest, 'subject' => $top->subject ?: '【紹介のお願い】'.$c->title, 'body' => $top->body ?: CS::staffTemplate($u, $c, $s),
+            [$shownBody, $priceIn] = CS::splitPrice((string) ($top->body ?: CS::staffTemplate($u, $c, $s)), $c->price ? man($c->price) : '相談');
+            return view('cases.search-compose', $base + ['mode' => 'staff', 'top' => $top, 'rest' => $rest, 'subject' => $top->subject ?: '【紹介のお願い】'.$c->title, 'body' => $shownBody, 'priceIn' => $priceIn,
                 'price' => $c->price ? man($c->price) : '相談', 'priceLabel' => 'プロバイダーからの金額', 'who' => '担当者',
                 'help' => '{宛名}（企業名 氏名）と {依頼するエンジニア}（依頼するエンジニアのイニシャル）は、担当者ごとに入れ替わります。{必須の確認}（マッチしなかった必須の項目。エンジニアごと）も入れ替わります。']);
         }
@@ -294,6 +296,13 @@ class CaseSearchController extends Controller
     {
         $subject = mb_substr(trim((string) $r->input('subject')), 0, CS::MAX_SUBJECT_LEN) ?: $defaultSubject;
         return [$subject, trim(str_replace("\r\n", "\n", (string) $r->input('body')))];
+    }
+
+    // v0.59.0 本文の上の「単価」欄の金額（前後の空白を取る。100字まで。空なら null）
+    private function priceInput(Request $r): ?string
+    {
+        $v = trim(mb_substr(trim((string) $r->input('price_text')), 0, CS::MAX_PRICE_LEN));
+        return $v === '' ? null : $v;
     }
 
     // 次の行き先：未送信の担当者がいれば作成画面、いなければ案件の画面（応募状況一覧から来たときは一覧）
@@ -331,6 +340,8 @@ class CaseSearchController extends Controller
         $u = $r->user();
         [$subject, $body] = $this->subjectBody($r, CaseMail::defaultSubject($c));
         if ($body === '') return $this->go("/searches/{$s->id}/compose", '本文を入れてください。', 'bad');
+        if (!($price = $this->priceInput($r))) return $this->saveAndBack($r, $s, $subject, $body, '単価を入れてください（必須です）。');
+        $body = CS::withPrice($body, $price);
         $s = DB::table('case_searches')->find($s->id);
         $hasExtra = !CS::isPartnerSide($u, $c) && DB::table('case_search_extras')->where('search_id', $s->id)->where('checked', true)->whereNull('sent_at')->exists();
         $n = CS::sendProper($u, $c, $s, $subject, $body);
@@ -355,7 +366,9 @@ class CaseSearchController extends Controller
         abort_unless($batch->contains('id', $stid), 404);
         [$subject, $body] = $this->subjectBody($r, '【紹介のお願い】'.$c->title);
         if ($body === '') return $this->go("/searches/{$s->id}/compose", '本文を入れてください。', 'bad');
-        $others = array_map('intval', (array) $r->input('others', []));
+        if (!($price = $this->priceInput($r))) return $this->saveAndBack($r, $s, $subject, $body, '単価を入れてください（必須です）。');
+        $body = CS::withPrice($body, $price);
+        $others =array_map('intval', (array) $r->input('others', []));
         $ids = array_merge([$stid], array_values(array_intersect($others, $batch->pluck('id')->map(fn ($x) => (int) $x)->all())));
         $res = CS::sendStaff($r->user(), $c, $s, $ids, $subject, $body);
         $note = $res['skipped'] ? "{$res['skipped']}名は、送れなかったので飛ばしました（もう送っている・使えない担当者です）。" : '';
@@ -402,6 +415,18 @@ class CaseSearchController extends Controller
         }
         $subject = mb_substr(trim((string) $r->input('subject')), 0, CS::MAX_SUBJECT_LEN) ?: null;
         $body = trim(str_replace("\r\n", "\n", (string) $r->input('body'))) ?: null;
+        if ($body !== null && ($price = $this->priceInput($r))) $body = CS::withPrice($body, $price); // 単価欄の金額は、下書きの本文にも入れる（開き直すと欄に戻る）
+        return $this->storeDraft($r, $s, $subject, $body, '下書きを保存しました。', 'ok');
+    }
+
+    // 単価が空のまま送ろうとしたとき：直した文は下書きに残して、作成画面に戻す
+    private function saveAndBack(Request $r, object $s, string $subject, string $body, string $msg)
+    {
+        return $this->storeDraft($r, $s, $subject, $body, $msg, 'bad');
+    }
+
+    private function storeDraft(Request $r, object $s, ?string $subject, ?string $body, string $msg, string $kind)
+    {
         if ($r->input('kind') === 'staff') {
             $stid = (int) $r->input('stid');
             abort_unless(CS::batch($s)->contains('id', $stid), 404);
@@ -409,7 +434,7 @@ class CaseSearchController extends Controller
         } else {
             DB::table('case_searches')->where('id', $s->id)->update(['proper_subject' => $subject, 'proper_body' => $body, 'updated_at' => now_str()]);
         }
-        return $this->go("/searches/{$s->id}/compose", '下書きを保存しました。');
+        return $this->go("/searches/{$s->id}/compose", $msg, $kind);
     }
 
     // ---------- 紹介の依頼を受けた担当者（パートナー）の側 ----------

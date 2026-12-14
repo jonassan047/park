@@ -97,7 +97,7 @@ class V070SearchTest extends TestCase
         $this->as($as)->post("/searches/$sid/compose", ['pick' => $pick])->assertRedirect(url("/searches/$sid/compose"));
         $s = DB::table('case_searches')->find($sid);
         $tpl = $body ?? CS::properTemplate($this->user($as), $this->c((int) $s->case_id), $s);
-        $this->as($as)->post("/searches/$sid/compose/proper", ['subject' => '【案件のご案内】検索テスト', 'body' => $tpl])->assertRedirect();
+        $this->as($as)->post("/searches/$sid/compose/proper", ['price_text' => '60万円', 'subject' => '【案件のご案内】検索テスト', 'body' => $tpl])->assertRedirect();
         return $tpl;
     }
 
@@ -431,7 +431,7 @@ class V070SearchTest extends TestCase
         [$cid, $sid, $full, $gap] = $this->worldForMail();
         $tpl = $this->composeSend(self::SES1, $sid, [$full]);
         // 続けてもう一度送っても、同じ人に2通出ない
-        $this->as(self::SES1)->post("/searches/$sid/compose/proper", ['subject' => '件名', 'body' => $tpl])->assertRedirect()
+        $this->as(self::SES1)->post("/searches/$sid/compose/proper", ['price_text' => '60万円', 'subject' => '件名', 'body' => $tpl])->assertRedirect()
             ->assertSessionHas('flash', fn ($f) => str_contains($f['msg'], '送る相手がいません'));
         $staffId = W::createUser('staff70@example.com', '担当 零郎', 'ses', 'park1234', ['ses_id' => $this->sesId(self::SES1)]);
         $this->completeProfile($staffId);
@@ -439,7 +439,7 @@ class V070SearchTest extends TestCase
         $this->assertNotSame($sid, $sid2);
         $this->as('staff70@example.com')->post("/searches/$sid2/compose", ['pick' => [$full]])->assertRedirect()
             ->assertSessionHas('flash', fn ($f) => str_contains($f['msg'], '送る相手を選んでください'));
-        $this->as('staff70@example.com')->post("/searches/$sid2/compose/proper", ['subject' => '件名', 'body' => $tpl])->assertRedirect()
+        $this->as('staff70@example.com')->post("/searches/$sid2/compose/proper", ['price_text' => '60万円', 'subject' => '件名', 'body' => $tpl])->assertRedirect()
             ->assertSessionHas('flash', fn ($f) => str_contains($f['msg'], '送る相手がいません'));
         $this->as('staff70@example.com')->post("/searches/$sid2/send", [])->assertSessionHas('flash', fn ($f) => str_contains($f['msg'], '送る相手を選んでください'));
         $this->assertSame(1, DB::table('case_mails')->where('case_id', $cid)->count());

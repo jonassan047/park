@@ -36,9 +36,11 @@ $span = $c->egs->count() + ($asAdmin ? 0 : $c->staff->count() + ($addRow ? 1 : 0
 <td><x-code :v="$g->eg_code" /></td>
 <td title="{{ $g->eg_name }}">{{ $g->eg_name }}</td>
 <td class="mid">@if($g->own)<a class="btn small" href="{{ url('/engineers/'.$g->engineer_id) }}">エンジニア情報</a>@else<span class="muted">—</span>@endif</td>
+{{-- 2026-12-14 TEZZO：［エンジニア情報］の右に［募集内容］（白地緑文字）。送った募集メールの中身を読む --}}
+<td class="mid">@if($g->own && !empty($g->cm->id))<a class="btn ghost small" href="{{ url('/case-mails/'.$g->cm->id.'/sent') }}">募集内容</a>@else<span class="muted">—</span>@endif</td>
 <td class="mid">@if($g->answers)<a class="btn small" href="{{ $detail }}#apply-answers">応募内容</a>@elseif($g->state === 'declined')<a class="btn ghost small" href="{{ $detail }}">{{ \App\Services\ApplyBoard::LABELS[$g->state] }}</a>@else<a class="apply-link" href="{{ $detail }}">{{ \App\Services\ApplyBoard::LABELS[$g->state] }}</a>@endif @if($g->show_history)<br><a class="apply-link" href="{{ $detail }}#history">問合せ履歴</a>@endif</td>
 <td class="mid">@if($todo)<a class="btn reg small" href="{{ url(\App\Services\ApplyBoard::detailUrl((int) $c->id, $g->engineer_id, [], $base).'/check') }}">応募書類作成</a>@elseif($g->state === 'applied')<span class="apply-done">応募済</span>@endif</td>
-<td colspan="{{ 4 + $nums }}"></td>
+<td colspan="{{ 3 + $nums }}"></td>
 @endif
 </tr>
 @endforeach
