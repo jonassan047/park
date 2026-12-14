@@ -450,7 +450,7 @@ class DualRoleTest extends TestCase
     {
         $eid = $this->dualSes();
         $this->as(self::SES1, 'eg');
-        foreach (['/ses', '/ses/invoices', '/cases/new', '/engineers/new', '/ses/company'] as $p) $this->get($p)->assertForbidden();
+        foreach (['/ses', '/cases/new', '/engineers/new', '/ses/company'] as $p) $this->get($p)->assertForbidden();
         $this->post('/engineers', ['name_sei' => 'あ', 'name_mei' => 'い'])->assertForbidden();
         $this->get('/eg')->assertOk();
         $this->get("/engineers/$eid")->assertOk();

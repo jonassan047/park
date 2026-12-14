@@ -14,6 +14,6 @@
 <form method="post" action="{{ url('/admin/settings/testmail') }}">@csrf<x-field label="テストメールの宛先" name="to" type="email" :value="auth()->user()->email" /><button class="btn ghost small">テストメールを送る</button></form></x-card>
 </div><div>
 <x-card title="技術マスタ"><p>案件メールとエンジニアのスキルを突き合わせる辞書（分類・別名）。</p><a class="btn ghost small" href="{{ url('/admin/skills') }}">技術マスタを開く</a></x-card>
-<x-card title="操作の記録"><p>配信・選考・請求などの操作は、すべて記録しています（公平性のため）。</p><a class="btn ghost small" href="{{ url('/admin/audit') }}">記録を見る</a></x-card>
+<x-card title="操作の記録"><p>配信・選考などの操作は、すべて記録しています（公平性のため）。</p><a class="btn ghost small" href="{{ url('/admin/audit') }}">記録を見る</a></x-card>
 </div></div>
 @endsection

@@ -325,28 +325,6 @@ class V090DisplayIdTest extends TestCase
         $this->assertNotNull($this->code('engineers', $eid));
     }
 
-    // T12：下書きには番号が無い。発行で IV-。もう一度発行しても、番号もお知らせも増えない
-    public function test_t12_invoice_code_at_issue(): void
-    {
-        $a = $this->sesId(self::SES1);
-        // 請求書の作成（下書き）：契約から作る
-        $cid = $this->mkCase();
-        DB::table('contracts')->insert(['case_id' => $cid, 'engineer_id' => $this->engId(self::EG1), 'ses_id' => $a, 'price' => 60, 'start_date' => today_str(), 'status' => 'active', 'created_at' => now_str()]);
-        $this->as(self::ADMIN)->post('/admin/invoices/build', ['period' => this_month()])->assertRedirect();
-        $inv = DB::table('invoices')->where('ses_id', $a)->where('period', this_month())->first();
-        $this->assertNotNull($inv);
-        $this->assertNull($inv->code);
-
-        $this->post("/admin/invoices/{$inv->id}/issue")->assertRedirect();
-        $code = $this->code('invoices', (int) $inv->id);
-        $this->assertMatchesRegularExpression('/^IV-\d{6}$/', (string) $code);
-        $notices = DB::table('app_notifications')->where('title', 'like', '%分のご請求書%')->count();
-        $this->assertGreaterThan(0, $notices);
-        $this->post("/admin/invoices/{$inv->id}/issue")->assertRedirect()->assertSessionHas('flash.msg', 'すでに発行済みです。');
-        $this->assertSame($code, $this->code('invoices', (int) $inv->id));
-        $this->assertSame($notices, DB::table('app_notifications')->where('title', 'like', '%分のご請求書%')->count());
-    }
-
     // T13：見本・ダミーを入れても、付け漏れが無い。park:status の「ID の無い行」が 0
     public function test_t13_no_missing_after_seeds(): void
     {
@@ -463,17 +441,6 @@ class V090DisplayIdTest extends TestCase
         $this->as(self::ADMIN)->get("/applications/$app")->assertOk()->assertSee($code);
     }
 
-    // 入金は、発行済みの請求書だけ。下書きは入金にならない
-    public function test_paid_only_when_issued(): void
-    {
-        $inv = $this->draftInvoice($this->sesId(self::SES1), '2026-06');
-        $this->as(self::ADMIN)->post("/admin/invoices/$inv/paid")->assertRedirect()->assertSessionHas('flash.type', 'bad');
-        $this->assertSame('draft', $this->code('invoices', $inv, 'status'));
-        $this->post("/admin/invoices/$inv/issue")->assertRedirect();
-        $this->post("/admin/invoices/$inv/paid")->assertRedirect()->assertSessionHas('flash.type', 'ok');
-        $this->assertSame('paid', $this->code('invoices', $inv, 'status'));
-    }
-
     // park:status は、ID の表が無くても落ちない
     public function test_status_without_counters_table(): void
     {
@@ -573,11 +540,6 @@ class V090DisplayIdTest extends TestCase
         $ap = $this->code('applications', $app);
         $this->assertTrue(DB::table('app_notifications')->where('title', 'like', "応募がありました：%［{$ap}］")->exists());
         $this->assertTrue(DB::table('mail_outbox')->where('subject', 'like', "%貴社のエンジニアが応募しました：%［{$ap}］")->exists());
-        $inv = $this->draftInvoice($this->sesId(self::SES1), '2026-04');
-        $this->as(self::ADMIN)->post("/admin/invoices/$inv/issue")->assertRedirect();
-        $iv = $this->code('invoices', $inv);
-        $this->assertTrue(DB::table('app_notifications')->where('title', "2026-04 分のご請求書［{$iv}］")->exists());
-        $this->assertTrue(DB::table('mail_outbox')->where('subject', 'like', "%2026-04 分のご請求書［{$iv}］")->exists());
     }
 
     // T24：案件の案内の既定の本文に、案件 ID の行がある。送る前の確認では実際の ID に変わる
@@ -589,18 +551,6 @@ class V090DisplayIdTest extends TestCase
         $this->get("/cases/$cid/mail")->assertOk()->assertSee('■案件 ID：{案件ID}', false);
         $this->post("/cases/$cid/mail/preview", ['mode' => 'same', 'subject' => '件名', 'body' => "{呼び名} さん\n■案件 ID：{案件ID}", 'engineer_id' => [$this->engId(self::EG1)]])
             ->assertOk()->assertSee('■案件 ID：'.$c);
-    }
-
-    // T25：請求書に請求書番号。下書きは「発行時に付けます」
-    public function test_t25_invoice_page_shows_number(): void
-    {
-        $inv = $this->draftInvoice($this->sesId(self::SES1), '2026-05');
-        $this->as(self::ADMIN)->get("/invoices/$inv")->assertOk()->assertSee('請求書番号')->assertSee('発行時に付けます');
-        $this->post("/admin/invoices/$inv/issue")->assertRedirect();
-        $iv = $this->code('invoices', $inv);
-        $this->get("/invoices/$inv")->assertOk()->assertSee('請求書番号')->assertSee($iv)->assertDontSee('発行時に付けます');
-        $this->get('/admin/invoices')->assertOk()->assertSee($iv);
-        $this->as(self::SES1)->get("/invoices/$inv")->assertOk()->assertSee($iv);
     }
 
     // T26：版

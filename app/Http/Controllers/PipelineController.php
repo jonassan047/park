@@ -247,13 +247,4 @@ class PipelineController extends Controller
         }
         return $this->go("/contracts/$id", '記録しました。');
     }
-
-    // ---------- 請求書（印刷用） ----------
-    public function invoice(Request $r, int $id)
-    {
-        $inv = DB::table('invoices as i')->join('ses_companies as s', 's.id', '=', 'i.ses_id')->where('i.id', $id)->select('i.*', 's.name as ses_name')->first();
-        abort_unless($inv, 404);
-        if ($r->user()->role === 'ses') abort_unless((int) $inv->ses_id === (int) $r->user()->ses_id && $inv->status !== 'draft', 403);
-        return view('pipeline.invoice', ['inv' => $inv, 'items' => json_decode($inv->items_json, true)]);
-    }
 }

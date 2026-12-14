@@ -51,8 +51,6 @@ class FindController extends Controller
                 return $role === 'admin' ? "/admin/providers/{$row->id}" : ($role === 'ses' ? "/ses/providers/{$row->id}" : null);
             case 'CT':
                 return Perms::app($u, $row) ? "/contracts/{$row->id}" : null;
-            case 'IV': // 請求書は、管理者と自社の SES
-                return $role === 'admin' || ($role === 'ses' && (int) $row->ses_id === (int) $u->ses_id) ? "/invoices/{$row->id}" : null;
         }
         return null;
     }

@@ -175,8 +175,6 @@ class V0220ThemeTest extends TestCase
     public function test_ac3_print_pages_have_no_sprig(): void
     {
         $this->as(self::ADMIN)->get('/engineers/1/sheet')->assertOk()->assertDontSee('sprig', false);
-        $this->post('/admin/invoices/build', ['period' => date('Y-m')])->assertRedirect();
-        $this->get('/invoices/1')->assertOk()->assertSee('ご請求書')->assertDontSee('sprig', false);
     }
 
     // AC5（360px で重ならない）はブラウザでの確認
@@ -239,7 +237,7 @@ class V0220ThemeTest extends TestCase
             preg_match('#<main.*?</main>#s', $html, $m);
             $this->assertDoesNotMatchRegularExpression('/\bEG\b/', strip_tags($m[0]), $kind);
         }
-        $this->get('/start/ses')->assertSee('一般担当者の登録（PARK窓口担当者が行います）')->assertSee('契約と請求の確認');
+        $this->get('/start/ses')->assertSee('一般担当者の登録（PARK窓口担当者が行います）')->assertSee('契約の確認');
         $this->get('/start/engineer')->assertSee('面談スクリプトで準備する')->assertSee('成約したら経験票を更新する');
     }
 

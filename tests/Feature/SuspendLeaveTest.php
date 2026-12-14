@@ -380,7 +380,7 @@ class SuspendLeaveTest extends TestCase
     {
         $eid = $this->egId('eg3@park.example'); // 稼働中の契約がある
         $this->assertTrue(DB::table('contracts')->where('engineer_id', $eid)->where('status', 'active')->exists());
-        $this->admin()->get("/engineers/$eid")->assertSee($this->enc('稼働中の契約があります。契約・請求はそのまま続きます。'), false);
+        $this->admin()->get("/engineers/$eid")->assertSee($this->enc('稼働中の契約があります。契約はそのまま続きます。'), false);
 
         $this->admin()->post("/engineers/$eid/suspend");
         $this->assertSame('ok', $this->flash('type'));

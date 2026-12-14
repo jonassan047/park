@@ -95,10 +95,10 @@ class EmptyStateTest extends TestCase
     {
         $a = $this->admin();
         $r = $this->as($a)->get('/admin')->assertOk();
-        $r->assertSee('SES（参加中）')->assertSee('申込 0・仮登録 0')->assertSee('待機 0')->assertSee('全体 0')->assertSee('0件')->assertSee('発行済み・入金待ち')
+        $r->assertSee('SES（参加中）')->assertSee('申込 0・仮登録 0')->assertSee('待機 0')->assertSee('全体 0')->assertSee('0件')
             ->assertSee('仮登録')->assertSee('0人');
         $c = $r->viewData('counts');
-        foreach (['ses', 'sesPending', 'sesInvited', 'eng', 'engAvail', 'cases', 'casesAll', 'invUnpaid', 'invited', 'apps', 'contracts'] as $k) $this->assertSame(0, $c[$k], $k);
+        foreach (['ses', 'sesPending', 'sesInvited', 'eng', 'engAvail', 'cases', 'casesAll', 'invited', 'apps', 'contracts'] as $k) $this->assertSame(0, $c[$k], $k);
     }
 
     public function test_p3_invite_status_card_with_only_me(): void
@@ -143,11 +143,11 @@ class EmptyStateTest extends TestCase
     {
         $a = $this->admin();
         $this->as($a);
-        $tabs = ['/admin/ses', '/admin/engineers', '/admin/cases', '/admin/applications', '/admin/contracts', '/admin/invoices', '/admin/messages',
+        $tabs = ['/admin/ses', '/admin/engineers', '/admin/cases', '/admin/applications', '/admin/contracts', '/admin/messages',
             '/admin/mail', '/admin/reports', '/admin/ai', '/admin/settings', '/admin/admins', '/admin/audit', '/admin/skills', '/manual', '/notifications', '/account', '/account/profile',
             '/admin/upper', '/admin/ses/new', '/admin/admins/new'];
         foreach ($tabs as $t) $this->get($t)->assertOk();
-        foreach (['/admin/ses', '/admin/engineers', '/admin/cases', '/admin/contracts', '/admin/invoices', '/admin/messages'] as $t) {
+        foreach (['/admin/ses', '/admin/engineers', '/admin/cases', '/admin/contracts', '/admin/messages'] as $t) {
             $this->assertMatchesRegularExpression('/ありません|まだ|ない|0件/u', $this->get($t)->getContent(), $t);
         }
         // 応募状況・上位調整の表も、空の文が出る
@@ -210,7 +210,7 @@ class EmptyStateTest extends TestCase
         $this->as('contact@example.com');
         $this->get('/ses')->assertOk()->assertSee('エンジニアを登録しましょう')->assertSee('貴社のエンジニアを登録すると、合う案件が届くようになります。')
             ->assertSee('稼働状況')->assertSee('案件一覧')->assertSee('当てはまる案件はありません。'); // 2026-11-30 261130_ダッシュボード.xlsx の構成に
-        foreach (['/ses/engineers', '/ses/cases', '/ses/applications', '/ses/contracts', '/ses/invoices', '/ses/company', '/engineers/new', '/cases/new'] as $t) {
+        foreach (['/ses/engineers', '/ses/cases', '/ses/applications', '/ses/contracts', '/ses/company', '/engineers/new', '/cases/new'] as $t) {
             $this->get($t)->assertOk();
         }
 

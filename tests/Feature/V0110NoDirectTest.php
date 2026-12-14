@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Models\User;
-use App\Services\Billing;
 use App\Services\CaseMail;
 use App\Services\CaseThread;
 use App\Services\DirectMail as DM;
@@ -265,21 +264,6 @@ class V0110NoDirectTest extends TestCase
         }
         $this->assertSame($mails, DB::table('mail_outbox')->count());
         $this->assertSame($w['m'], $this->sesId(self::SES3));
-    }
-
-    public function test_m8_billing_includes_moved_contracts(): void
-    {
-        $w = $this->world();
-        DirectMerge::run();
-        $inv = Billing::build($w['m'], date('Y-m'));
-        $this->assertNotNull($inv);
-        $items = json_decode($inv->items_json, true);
-        $this->assertContains([$w['k'], 'initial'], array_map(fn ($i) => [$i['contract_id'], $i['type']], $items));
-        $next = Billing::items($w['m'], date('Y-m', strtotime('first day of next month')));
-        $this->assertContains([$w['k'], 'monthly'], array_map(fn ($i) => [$i['contract_id'], $i['type']], $next['items']));
-        // 直属の id では、請求書は作られない（契約が無いため）
-        $this->assertSame([], Billing::items($w['d'], date('Y-m'))['items']);
-        $this->assertNull(Billing::build($w['d'], date('Y-m')));
     }
 
     // ---------- N1〜N4：案件の登録と、管理者は発信できない ----------

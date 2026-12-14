@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Services\Billing;
 use App\Services\ContractBoard;
 use App\Services\Matcher;
 use App\Services\Notifier as N;
@@ -212,14 +211,6 @@ class SesController extends Controller
         return view('ses.contracts', compact('list', 'state', 'eg'));
     }
 
-    public function invoices(Request $r)
-    {
-        return view('ses.invoices', [
-            'list' => DB::table('invoices')->where('ses_id', $r->user()->ses_id)->where('status', '!=', 'draft')->orderByDesc('period')->get(),
-            'est' => Billing::items($r->user()->ses_id, this_month()),
-        ]);
-    }
-
     // SES・担当者の画面に出すメールアドレス。管理者を兼ねる人（DB の role が admin）のアドレスは出さない
     public static function mailForSes(?object $u): string
     {
@@ -245,7 +236,6 @@ class SesController extends Controller
             'engs' => $engsShown,
             'working' => DB::table('contracts')->whereIn('engineer_id', $egIds)->where('status', 'active')->pluck('engineer_id')->flip(),
             'inSel' => DB::table('applications')->whereIn('engineer_id', $egIds)->whereIn('status', PipelineController::OPEN)->get(['engineer_id'])->groupBy('engineer_id')->map->count(),
-            'invs' => DB::table('invoices')->where('ses_id', $id)->where('status', '!=', 'draft')->orderByDesc('period')->get(),
         ]);
     }
 

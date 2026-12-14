@@ -356,9 +356,6 @@ class RegistrationFoundationTest extends TestCase
         $id = DB::table('ses_companies')->insertGetId(['name' => '仮登録商事', 'kind' => 'ses', 'status' => 'provisional', 'created_at' => now_str(), 'updated_at' => now_str()]);
         // 管理者は案件を登録しない（v0.35.0）ので、受注 SES を選ぶ画面は無い
         $this->as('admin@park.example')->get('/cases/new')->assertForbidden();
-        $this->assertNull(\App\Services\Billing::build($id, this_month()));
-        $this->post('/admin/invoices/build', ['period' => this_month()])->assertRedirect();
-        $this->assertSame(0, DB::table('invoices')->where('ses_id', $id)->count());
         $uid = DB::table('users')->insertGetId(['email' => 'prov-ses@example.com', 'name' => '仮 代表', 'role' => 'ses', 'ses_id' => $id, 'active' => 1, 'created_at' => now_str(), 'updated_at' => now_str()]);
         N::toSes($id, 'テスト', '本文', '/ses');
         $this->assertSame(0, DB::table('app_notifications')->where('user_id', $uid)->count());

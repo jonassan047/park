@@ -89,8 +89,5 @@ $isRepRow = (int) $u->id === (int) $s->rep_user_id || (int) $u->id === (int) $s-
 <x-status-legend kind="work" /><x-status-legend kind="account" :eg="true" />
 @include('partials.left-note', $egLeft)
 </x-card>
-<x-card title="請求"><x-table :head="['請求書番号', '月', '合計', '状態', '']" :count="$invs->count()">
-@foreach($invs as $i)<tr><td><x-code :v="$i->code" /></td><td>{{ $i->period }}</td><td>{{ yen($i->total) }}</td><td>{{ badge('invoiceStatus', $i->status) }}</td><td><a class="btn small" href="{{ url('/invoices/'.$i->id) }}">詳細</a></td></tr>@endforeach
-</x-table></x-card>
 </div></div>
 @endsection

@@ -52,9 +52,6 @@ $isAdminRow = $u->role === 'admin'; // 担当者を兼ねている管理者。�
 @endif
 @include('partials.left-note', $egLeft)
 </x-card>
-<x-card title="請求"><x-table :head="['請求書番号', '月', '合計', '状態', '']" :count="$invs->count()">
-@foreach($invs as $i)<tr><td><x-code :v="$i->code" /></td><td>{{ $i->period }}</td><td>{{ yen($i->total) }}</td><td>{{ badge('invoiceStatus', $i->status) }}</td><td><a class="btn small" href="{{ url('/invoices/'.$i->id) }}">詳細</a></td></tr>@endforeach
-</x-table></x-card>
 </div></div>
 {{-- 状況の言葉の説明は、画面の下に1か所だけ（開くと出る） --}}
 <details class="legend-fold noprint"><summary>状況の言葉の説明（参加状況・登録状況・稼働状況）</summary>

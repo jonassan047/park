@@ -43,7 +43,7 @@ class ParkTest extends TestCase
     {
         $this->as('admin@park.example');
         $this->pages(['/admin', '/admin/ses', '/admin/ses/1', '/admin/ses/4', '/admin/ses/new', '/admin/engineers', '/admin/engineers?q=java', '/admin/cases', '/admin/cases?status=all',
-            '/admin/applications', '/admin/contracts', '/admin/invoices', '/admin/messages', '/admin/mail', '/admin/mail/1', '/admin/reports', '/admin/settings', '/admin/admins', '/admin/audit',
+            '/admin/applications', '/admin/contracts', '/admin/messages', '/admin/mail', '/admin/mail/1', '/admin/reports', '/admin/settings', '/admin/admins', '/admin/audit',
             '/admin/upper', '/cases/1', '/cases/1?all=1', '/cases/2', '/engineers/1', '/engineers/1/sheet', '/engineers/1/sheet?case=1&anon=1', '/engineers/1/skills',
             '/engineers/1/projects/new', '/engineers/1/projects/1/edit', '/engineers/2/messages', '/applications/1', '/applications/2', '/interviews/1', '/contracts/1',
             '/notifications', '/account', '/engineers/new?ses=1', '/admin/admins/new']);
@@ -70,9 +70,6 @@ class ParkTest extends TestCase
         $this->post('/applications/1/status', ['status' => 'rejected', 'reason' => '他の候補者で決定'])->assertRedirect();
         $this->assertDatabaseHas('applications', ['id' => 1, 'status' => 'rejected']);
 
-        $this->post('/admin/invoices/build', ['period' => date('Y-m')])->assertRedirect();
-        $this->get('/invoices/1')->assertOk()->assertSee('ご請求書');
-        $this->post('/admin/invoices/1/issue')->assertRedirect();
         $this->post('/admin/mail/broadcast', ['target' => 'ses', 'subject' => 'お知らせ', 'body' => 'テスト'])->assertRedirect();
         $this->post('/contracts/1/extend', ['months' => 3])->assertRedirect();
         $this->assertSame(1, (int) DB::table('contracts')->where('id', 1)->value('extensions'));
@@ -95,7 +92,7 @@ class ParkTest extends TestCase
     public function test_ses_pages_and_permissions(): void
     {
         $this->as('ses1@park.example');
-        $this->pages(['/ses', '/ses/engineers', '/ses/cases', '/ses/cases?mine=1', '/ses/applications', '/ses/contracts', '/ses/invoices', '/ses/company', '/cases/1', '/engineers/1', '/engineers/new', '/cases/new']);
+        $this->pages(['/ses', '/ses/engineers', '/ses/cases', '/ses/cases?mine=1', '/ses/applications', '/ses/contracts', '/ses/company', '/cases/1', '/engineers/1', '/engineers/new', '/cases/new']);
         $this->get('/engineers/2')->assertForbidden();
         $this->get('/admin')->assertForbidden();
         // エンジニアの仮登録は 姓・名・メール の3つだけ（ふりがなや経験年数は送られても入れない。ふりがな・イニシャルは、ご本人が本登録のときに入れる。台帳 K15）

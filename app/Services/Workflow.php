@@ -1229,7 +1229,7 @@ class Workflow
         });
         N::toEg($a->engineer_id, "成約おめでとうございます：{$a->title}".Ids::tag($code),"「{$a->title}」に決まりました。開始は {$start} です。\n最初の1か月に、困りごとがないか短くお話を聞かせてください（PARK のホームから記入できます）。\nこの案件を、経験票にも追加してください（ホームの「経歴の更新」から）。", "/eg", true, 'won');
         $wonTitle = "成約しました：{$a->title}".Ids::tag($code);
-        $wonBody = "{$a->eg_name} さんが「{$a->title}」に決まりました。\n契約：{$start}〜{$end}／".man($price)."\n成功報酬（初期費用）は、稼働開始の月の請求に含まれます。";
+        $wonBody = "{$a->eg_name} さんが「{$a->title}」に決まりました。\n契約：{$start}〜{$end}／".man($price)."";
         $upper = !empty($opts['upper']);
         N::toSes($a->ses_id, $wonTitle, $wonBody, "/contracts/$kid", true, 'won', $upper ? (int) $actor->id : null);
         if ($upper) N::notify((int) $actor->id, $wonTitle, $wonBody, "/contracts/$kid", false, 'won', 'ses');

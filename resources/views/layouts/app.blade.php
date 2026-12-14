@@ -50,8 +50,8 @@
     $homes = ['/admin', '/ses', '/eg'];
     // 共通の詳細画面（/cases/1 など）は、その種類のメニューを「選択中」にする
     $alias = [
-        'admin' => ['/cases' => '/admin/cases', '/engineers' => '/admin/engineers', '/applications' => '/admin/applications', '/interviews' => '/admin/applications', '/contracts' => '/admin/contracts', '/invoices' => '/admin/invoices'],
-        'ses' => ['/cases' => '/ses/cases', '/engineers' => '/ses/engineers', '/applications' => '/ses/applications', '/interviews' => '/ses/applications', '/contracts' => '/ses/contracts', '/invoices' => '/ses/invoices'],
+        'admin' => ['/cases' => '/admin/cases', '/engineers' => '/admin/engineers', '/applications' => '/admin/applications', '/interviews' => '/admin/applications', '/contracts' => '/admin/contracts'],
+        'ses' => ['/cases' => '/ses/cases', '/engineers' => '/ses/engineers', '/applications' => '/ses/applications', '/interviews' => '/ses/applications', '/contracts' => '/ses/contracts'],
         'eg' => ['/cases' => '/eg/offers', '/applications' => '/eg/applications', '/interviews' => '/eg/applications', '/contracts' => '/eg/contracts'],
     ][$u->role ?? ''] ?? [];
     $current = $path;
@@ -69,8 +69,6 @@
     if (preg_match('#^/applications/\d+/upper$#', $path)) $current = $upperHome;
     if (str_starts_with($path, '/eg/interviews/')) $current = '/eg/applications';
     // 選択中の画面と、それを含むタブ
-    // 請求の画面は、タブが無くなったので「契約・業務」を選択中にする
-    if (in_array($u->role ?? '', ['admin', 'ses'], true) && (str_starts_with($path, '/admin/invoices') || str_starts_with($path, '/ses/invoices') || str_starts_with($path, '/invoices/'))) $current = ($u->role === 'admin' ? '/admin' : '/ses').'/contracts';
     $isOn = fn ($href) => $current === $href || (!in_array($href, $homes, true) && str_starts_with($current, $href.'/'));
     $activeTab = null;
     foreach ($nav as $i => $tab) foreach ($tab[1] as [$href]) if ($isOn($href)) { $activeTab = $i; break 2; }
@@ -193,7 +191,7 @@
 @unless($noTitle ?? false)<div class="ttl">@unless($print)<img class="sprig" src="{{ asset('img/sprig.jpg') }}" alt="">@endunless<h1>{{ $heading }}</h1>@if($showBack)<a class="btn ttl-back noprint" href="{{ url($backHref) }}"@if($backIsHistory) data-back="history" data-base="{{ rtrim((string) parse_url(url('/'), PHP_URL_PATH), '/') }}/"@endif>← 戻る</a>@endif</div>@endunless
 @php
     $bands = ['/admin/ses' => 'SES・担当者情報', '/admin/engineers' => 'エンジニア情報', '/admin/providers' => 'プロバイダー情報', '/ses/providers' => 'プロバイダー情報',
-        '/admin/cases' => '案件情報', '/ses/cases' => '案件情報', '/admin/inbound' => '上位調整情報', '/inbound' => '上位調整情報', '/ses/invoices' => '請求情報'];
+        '/admin/cases' => '案件情報', '/ses/cases' => '案件情報', '/admin/inbound' => '上位調整情報', '/inbound' => '上位調整情報'];
     $band = ($print || ($noTitle ?? false)) ? false : ($ttlBand ?? $bands[$path] ?? $title);
 @endphp
 @if($band)<div class="role-hero slim{{ !empty($bandClass) ? ' '.$bandClass : '' }}" style="background-image:url('{{ asset('img/hero.jpg') }}')"><p>{{ $band }}</p></div>@endif

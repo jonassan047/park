@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Services\ApplyBoard;
-use App\Services\Billing;
 use App\Services\CaseBoard;
 use App\Services\ContractBoard;
 use App\Services\Ids;
@@ -124,12 +123,10 @@ class AdminController extends Controller
                 'sesInvited' => DB::table('users')->where('role', 'ses')->where('active', 1)->whereNull('left_at')->whereNull('registered_at')->count(),
                 'eng' => $engCount, 'engAvail' => Registration::usableEngineers(DB::table('engineers')->where('status', 'available'))->count(),
                 'cases' => DB::table('cases')->where('status', 'open')->count(), 'casesAll' => $caseCount,
-                'invUnpaid' => DB::table('invoices')->where('status', 'issued')->count(),
                 'invited' => DB::table('users')->whereIn('role', ['admin', 'ses', 'eg'])->where('active', 1)->whereNull('left_at')->whereNull('registered_at')->count(),
                 'apps' => DB::table('applications')->whereIn('status', ['applied', 'submitted', 'doc_passed', 'interview', 'interviewed'])->count(),
                 'contracts' => DB::table('contracts')->where('status', 'active')->count(),
             ],
-            'revenue' => Billing::monthTotal(this_month()),
             'todo' => DB::table('applications as a')->join('cases as c', 'c.id', '=', 'a.case_id')->join('engineers as e', 'e.id', '=', 'a.engineer_id')
                 ->whereIn('a.status', ['applied', 'doc_passed', 'interviewed'])->select('a.*', 'c.title', 'c.code as case_code', 'e.name as eg_name', 'e.code as eg_code')->orderBy('a.updated_at')->get(),
             'upcoming' => DB::table('interviews as iv')->join('applications as a', 'a.id', '=', 'iv.application_id')->join('cases as c', 'c.id', '=', 'a.case_id')
@@ -276,7 +273,6 @@ class AdminController extends Controller
             // 停止の確認の文に添える、稼働中の契約と選考中の応募（エンジニアごとに問い合わせず、まとめて取る）
             'working' => DB::table('contracts')->whereIn('engineer_id', $egIds)->where('status', 'active')->pluck('engineer_id')->flip(),
             'inSel' => DB::table('applications')->whereIn('engineer_id', $egIds)->whereIn('status', PipelineController::OPEN)->get(['engineer_id'])->groupBy('engineer_id')->map->count(),
-            'invs' => DB::table('invoices')->where('ses_id', $id)->orderByDesc('period')->get(),
         ]);
     }
 
@@ -615,48 +611,6 @@ class AdminController extends Controller
             'state' => $state, 'eg' => $eg, 'ses' => $ses, 'sesOptions' => $this->sesOptions()]);
     }
 
-    // ---------- 請求 ----------
-    public function invoices(Request $r)
-    {
-        $list = DB::table('invoices as i')->join('ses_companies as s', 's.id', '=', 'i.ses_id')->select('i.*', 's.name as ses_name')->orderByDesc('i.period')->orderBy('s.name')->get();
-        return view('admin.invoices', ['list' => $list, 'period' => $r->query('period') ?: this_month()]);
-    }
-
-    public function buildInvoices(Request $r)
-    {
-        $period = (string) $r->input('period');
-        if (!preg_match('/^\d{4}-\d{2}$/', $period)) return $this->go('/admin/invoices', '対象の月を選んでください。', 'bad');
-        $n = 0;
-        foreach (DB::table('ses_companies')->where('kind', 'ses')->whereNotIn('status', ['pending', 'provisional'])->pluck('id') as $id) if (Billing::build($id, $period)) $n++;
-        N::audit($r->user()->id, 'invoice-build', $period);
-        return $this->go("/admin/invoices?period=$period", $n ? "{$period} の請求書を {$n} 件作りました（下書き）。" : "{$period} に請求するものはありません。");
-    }
-
-    public function issueInvoice(Request $r, int $id)
-    {
-        $inv = DB::table('invoices')->find($id);
-        abort_unless($inv, 404);
-        // 下書きだけを1回だけ発行にする（2回押しても、番号もお知らせも1回分）
-        // 発行と番号付けは1つのトランザクション（途中で止まっても、番号の無い発行済みができない）
-        $code = DB::transaction(function () use ($id) {
-            $issued = DB::table('invoices')->where('id', $id)->where('status', 'draft')->update(['status' => 'issued', 'issued_at' => now_str()]);
-            return $issued ? Ids::assign('IV', $id) : false; // 請求書の番号は、発行のときに付ける
-        });
-        if ($code === false) return $this->go("/invoices/$id", 'すでに発行済みです。');
-        N::toSes($inv->ses_id, "{$inv->period} 分のご請求書".Ids::tag($code), "{$inv->period} 分の成功報酬のご請求書を発行しました。\nご請求金額：".yen($inv->total).'（税込）', "/invoices/$id", true, 'invoice');
-        N::audit($r->user()->id, 'invoice-issue', "{$inv->period} SES {$inv->ses_id}");
-        return $this->go("/invoices/$id", '発行し、SES に知らせました。');
-    }
-
-    public function paidInvoice(Request $r, int $id)
-    {
-        // 発行済みのものだけ入金にできる（下書きを入金にしない・2回押しても1回分）
-        $n = DB::table('invoices')->where('id', $id)->where('status', 'issued')->update(['status' => 'paid', 'paid_at' => now_str()]);
-        if (!$n) return $this->go("/invoices/$id", '発行済みの請求書だけ、入金を記録できます。', 'bad');
-        N::audit($r->user()->id, 'invoice-paid', (string) $id);
-        return $this->go("/invoices/$id", '入金を記録しました。');
-    }
-
     // ---------- やり取り・メール ----------
     public function messages()
     {
@@ -729,7 +683,6 @@ class AdminController extends Controller
             'offerRate' => [pct($offersApplied, $offers), "$offersApplied / $offers"], 'extRate' => [pct($extended, $contracts), "$extended / $contracts"],
             'reasons' => DB::table('applications')->where('status', 'rejected')->groupBy('reject_reason')->select('reject_reason as r', DB::raw('count(*) as n'))->orderByDesc('n')->get(),
             'declines' => DB::table('case_offers')->where('status', 'declined')->groupBy('decline_reason')->select('decline_reason as r', DB::raw('count(*) as n'))->orderByDesc('n')->get(),
-            'revenue' => $months->map(fn ($m) => [$m, Billing::monthTotal($m)])->values(),
         ]);
     }
 

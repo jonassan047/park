@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Models\User;
-use App\Services\Billing;
 use App\Services\Workflow as W;
 use App\Support\TwoFactor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -408,7 +407,6 @@ class ProfileAndDirectTest extends TestCase
         W::makeContract(1, ['price' => 68, 'start_date' => date('Y-m-d')], $admin);
         $n = DB::table('app_notifications')->where('title', 'like', '成約しました%')->where('user_id', User::where('email', 'ses1@park.example')->value('id'))->first();
         $this->assertNotNull($n);
-        $this->assertStringContainsString('請求', $n->body);
     }
 
     // 管理者の一覧に「直属」の絞り込み・印は無い。SES 所属のエンジニアは会社名で出る

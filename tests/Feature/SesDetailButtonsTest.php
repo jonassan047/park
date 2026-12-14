@@ -161,8 +161,8 @@ class SesDetailButtonsTest extends TestCase
         $e3 = $this->egId('eg3@park.example');
         $s3 = $this->sesId('eg3@park.example');
         $this->assertTrue(DB::table('contracts')->where('engineer_id', $e3)->where('status', 'active')->exists());
-        $this->admin()->get("/admin/ses/$s3")->assertSee($this->enc('稼働中の契約があります。契約・請求はそのまま続きます。'), false);
-        $this->admin()->get("/engineers/$e3")->assertSee($this->enc('稼働中の契約があります。契約・請求はそのまま続きます。'), false);
+        $this->admin()->get("/admin/ses/$s3")->assertSee($this->enc('稼働中の契約があります。契約はそのまま続きます。'), false);
+        $this->admin()->get("/engineers/$e3")->assertSee($this->enc('稼働中の契約があります。契約はそのまま続きます。'), false);
 
         // 選考中の応募あり・契約なし（eg1）
         $e1 = $this->egId('eg1@park.example');

@@ -208,7 +208,6 @@ Route::middleware('role:admin,ses')->group(function () {
     Route::post('/admin/ses/{id}/users/{uid}/suspend', [Adm::class, 'sesUserSuspend'])->where('uid', '[0-9]+');
     Route::post('/admin/ses/{id}/users/{uid}/resume', [Adm::class, 'sesUserResume'])->where('uid', '[0-9]+');
     Route::post('/admin/ses/{id}/users/{uid}/delete', [Adm::class, 'sesUserDelete'])->where('uid', '[0-9]+');
-    Route::get('/invoices/{id}', [Pip::class, 'invoice']);
     // 選考（面談依頼の報告・面談スクリプト・結果・成約）。SES は自社の応募だけ
     Route::post('/applications/{id}/status', [Pip::class, 'status']);
     Route::post('/applications/{id}/note', [Pip::class, 'note']);
@@ -310,10 +309,6 @@ Route::middleware('role:admin')->group(function () {
         Route::get('/applications/{case}/{eg}', [Adm::class, 'application'])->whereNumber(['case', 'eg']); // 案件×エンジニアの詳細（見るだけ）
         Route::get('/upper', [Adm::class, 'upper']); // 上位調整一覧
         Route::get('/contracts', [Adm::class, 'contracts']);
-        Route::get('/invoices', [Adm::class, 'invoices']);
-        Route::post('/invoices/build', [Adm::class, 'buildInvoices']);
-        Route::post('/invoices/{id}/issue', [Adm::class, 'issueInvoice']);
-        Route::post('/invoices/{id}/paid', [Adm::class, 'paidInvoice']);
         Route::get('/messages', [Adm::class, 'messages']);
         Route::get('/mail', [Adm::class, 'mail']);
         Route::get('/mail/{id}', [Adm::class, 'mailShow']);
@@ -360,7 +355,6 @@ Route::middleware('role:ses')->prefix('ses')->group(function () {
     Route::post('/applications/{case}/add', [Ses::class, 'applicationAdd'])->whereNumber('case')->middleware('throttle:30,1'); // 一覧から EG・担当者を追加（v0.46.0）
     Route::get('/upper', [Ses::class, 'upper']); // 上位調整一覧（v0.28.0）
     Route::get('/contracts', [Ses::class, 'contracts']);
-    Route::get('/invoices', [Ses::class, 'invoices']);
     Route::get('/company', [Ses::class, 'company']);
     Route::get('/company/edit', [Ses::class, 'companyEdit']);
     Route::post('/company', [Ses::class, 'saveCompany']);

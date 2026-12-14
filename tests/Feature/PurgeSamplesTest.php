@@ -233,7 +233,7 @@ class PurgeSamplesTest extends TestCase
         // 見本の行が 0、残った管理者でダッシュボードが開く（実在の会社・エンジニアがいるので「はじめましょう」は出ない）
         $this->assertSame(0, $this->parkStatus()['見本データ（@park.example）']);
         $this->as('real-admin@example.com')->get('/admin')->assertOk()->assertDontSee('PARK をはじめましょう')->assertSee('登録の状況');
-        foreach (['/admin/ses', '/admin/engineers', '/admin/cases', '/admin/applications', '/admin/contracts', '/admin/invoices', '/admin/mail', '/admin/reports', '/admin/settings'] as $t) {
+        foreach (['/admin/ses', '/admin/engineers', '/admin/cases', '/admin/applications', '/admin/contracts', '/admin/mail', '/admin/reports', '/admin/settings'] as $t) {
             $this->get($t)->assertOk();
         }
         // 実在のエンジニアのログインはそのまま

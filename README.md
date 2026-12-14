@@ -715,7 +715,6 @@ php artisan test
 | `app/Services/Qa.php` | 面談対策の Q&A、スキルシートの完成度 |
 | `app/Services/CaseParser.php` | 案件メールの取り込み |
 | `app/Support/CaseExp.php` | 案件の必須・尚可の業務（業務経験・業務領域）の拾い出しと読み書き |
-| `app/Services/Billing.php` | 成功報酬の計算 |
 | `app/Services/Notifier.php` | メールの送信箱・通知・操作の記録 |
 | `app/Services/DirectMail.php` | 連絡メール（送れる範囲・返信先・二重送信の守り・送る・一覧） |
 | `app/Services/CaseThread.php` | 案件のやり取り（見える範囲・書ける条件・発言・既読・お知らせ・未読の数） |
