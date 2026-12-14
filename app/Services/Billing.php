@@ -27,6 +27,7 @@ class Billing
         foreach ($contracts as $k) {
             $startYm = substr($k->start_date, 0, 7);
             $endYm = $k->end_date ? substr($k->end_date, 0, 7) : null;
+            if ($k->expire_date && (!$endYm || substr($k->expire_date, 0, 7) < $endYm)) $endYm = substr($k->expire_date, 0, 7); // 契約満了の登録（v0.61.0）：満了日の月まで
             $base = (int) round($k->price * 10000);
             $n = month_diff($startYm, $period) + 1; // 稼働の何か月目か
             if ($n === 1) $items[] = ['contract_id' => $k->id, 'type' => 'initial', 'label' => '初期費用 '.($k->code ? $k->code.' ' : '')."{$k->case_title}（{$k->eg_name}）", 'base' => $base, 'rate' => $r['initial'], 'amount' => (int) round($base * $r['initial'])];
