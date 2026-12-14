@@ -17,7 +17,6 @@
 <dt>期間</dt><dd>{{ fmt_date($k->start_date) }}〜{{ fmt_date($k->end_date) }}</dd><dt>延長</dt><dd>{{ $k->extensions }}回</dd>
 @if($k->end_reason)<dt>終了の理由</dt><dd>{{ $k->end_reason }}</dd>@endif
 @if($k->status === 'active' && $k->expire_date)<dt>契約満了</dt><dd><span class="badge warn">満了予定</span> {{ fmt_date($k->expire_date) }}@if($k->expire_reason)（{{ $k->expire_reason }}）@endif<br><small>登録：{{ fmt_dt($k->expire_noted_at) }}　満了日まで稼働中のまま、EG検索には提案できる人として出ます</small></dd>@endif
-@if($u->role !== 'eg' && !$sourceOnly)<dt>成功報酬（税別）</dt><dd>初期費用 {{ yen($base * (float) setting('fee_initial_rate') / 100) }}／月額 {{ yen($base * (float) setting('fee_monthly_rate') / 100) }}<br><small>計算：契約金額 {{ man($k->price) }} × 初期費用 {{ setting('fee_initial_rate') }}%・月額 {{ setting('fee_monthly_rate') }}%（設定の率）</small></dd>@endif
 </dl>@unless($sourceOnly)<p><a class="btn small" href="{{ url('/contracts/'.$k->id.'/reports') }}">業務報告を開く</a></p>@endunless</x-card>
 </div><div>
 @if($full || $u->role === 'eg')

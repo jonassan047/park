@@ -131,7 +131,7 @@ class V0360EgScreensTest extends TestCase
         foreach (['<dt>金額</dt>', '7,333', '成功報酬（税別）'] as $x) $this->assertStringNotContainsString($x, $eg);
         foreach ([self::SES1, self::ADMIN] as $who) {
             $h = $this->main("/contracts/$k", $who);
-            foreach (['<dt>金額</dt>', '7,333万円', '成功報酬（税別）'] as $x) $this->assertStringContainsString($x, $h);
+            foreach (['<dt>金額</dt>', '7,333万円'] as $x) $this->assertStringContainsString($x, $h);
         }
     }
 
