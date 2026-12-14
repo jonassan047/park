@@ -49,16 +49,16 @@ class WorkReportController extends Controller
             'content' => 'required|string|max:5000',
             'impression' => 'nullable|string|max:3000',
             'trouble' => 'nullable|string|max:3000',
-        ], [], ['kind' => '種類', 'period_from' => '対象日（期間の開始）', 'period_to' => '期間の終わり', 'content' => '業務内容', 'impression' => '感想', 'trouble' => '困りごと']);
+        ], [], ['kind' => '種類', 'period_from' => '対象日（期間の開始）', 'period_to' => '期間の終わり', 'content' => '業務内容', 'impression' => '感想', 'trouble' => '気付いたことなど']);
         DB::table('work_reports')->insert([
             'contract_id' => $id, 'engineer_id' => $k->engineer_id, 'kind' => $v['kind'], 'period_from' => $v['period_from'], 'period_to' => $v['period_to'] ?? null,
             'content' => trim($v['content']), 'impression' => str_in($v['impression'] ?? null), 'trouble' => str_in($v['trouble'] ?? null), 'created_at' => now_str(),
         ]);
-        // 契約の企業の担当者のベルに知らせる（困りごとがあれば管理者にも）
+        // 契約の企業の担当者のベルに知らせる（気付いたことが書かれていれば管理者にも）
         $title = '業務報告が届きました'.Ids::tag($k->code);
         $body = "{$k->eg_name} さん（{$k->title}）の".self::KINDS[$v['kind']].'の業務報告です。';
         N::toSes($k->ses_id, $title, $body, "/contracts/$id/reports", true);
-        if (str_in($v['trouble'] ?? null)) N::toAdmins('業務報告：困りごとがあります'.Ids::tag($k->code), $body, "/contracts/$id/reports", true, 'followup', null);
+        if (str_in($v['trouble'] ?? null)) N::toAdmins('業務報告：気付いたことが書かれています'.Ids::tag($k->code), $body, "/contracts/$id/reports", true, 'followup', null);
         N::audit($r->user()->id, 'work-report', "#{$id}");
         return $this->go("/contracts/$id/reports", '業務報告を送りました。');
     }

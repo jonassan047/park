@@ -6,7 +6,7 @@
 <x-card title="業務報告">
 <form method="post" action="{{ url('/contracts/'.$k->id.'/reports') }}">@csrf
 <div class="grid3"><x-field label="種類" name="kind" type="select" :options="$kinds" value="monthly" required /><x-field label="対象日（期間の開始）" name="period_from" type="date" :value="now()->toDateString()" required /><x-field label="期間の終わり（あれば）" name="period_to" type="date" /></div>
-<div class="grid3"><x-field label="業務内容" name="content" type="textarea" rows="4" required /><x-field label="感想" name="impression" type="textarea" rows="4" /><x-field label="困りごと（あれば）" name="trouble" type="textarea" rows="4" /></div>
+<div class="grid2 report-body"><x-field label="業務内容" name="content" type="textarea" rows="9" required /><div><x-field label="感想" name="impression" type="textarea" rows="3" /><x-field label="気付いたことなど" name="trouble" type="textarea" rows="3" /></div></div>
 <button class="btn">送る</button></form>
 </x-card>
 @endif

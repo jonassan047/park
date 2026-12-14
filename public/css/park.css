@@ -970,3 +970,6 @@ table#dash-board { min-width: 0; width: 100%; }
 body.role-eg header nav.tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .notice-form .toolbar { display: flex; gap: 8px; margin: 0 0 8px; }
 .notice-form td:first-child { width: 48px; text-align: center; }
+
+/* 業務報告：左に業務内容（高く）、右に感想と気付いたこと（2026-12-14 TEZZO） */
+.report-body textarea { width: 100%; }
