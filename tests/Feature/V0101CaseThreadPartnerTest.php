@@ -605,6 +605,6 @@ class V0101CaseThreadPartnerTest extends TestCase
     // ---------- 版 ----------
     public function test_version(): void
     {
-        $this->assertSame('v0.60.1', config('park.version'));
+        $this->assertSame('v0.61.0', config('park.version'));
     }
 }

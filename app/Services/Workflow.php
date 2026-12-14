@@ -1290,4 +1290,37 @@ class Workflow
         $title = DB::table('cases')->where('id', $k->case_id)->value('title');
         N::toEg($k->engineer_id, "経歴を更新してください：{$title}".Ids::tag($k->code),"「{$title}」が終わりました。おつかれさまでした。\n終わった月、担当したこと、成果を経験票に書いてください（ホームの「経歴の更新」から）。次の案件のスキルシートに使います。", '/eg', true, 'history');
     }
+
+    // v0.61.0 契約満了の登録。満了日が今日以前なら、そのまま終了にする。先なら満了日まで「稼働中」のまま、EG 検索には提案できる人として出る
+    public static function registerExpiry(int $id, string $date, ?string $reason, $actor): bool
+    {
+        $k = DB::table('contracts as k')->join('cases as c', 'c.id', '=', 'k.case_id')->where('k.id', $id)->select('k.*', 'c.title')->first();
+        if (!$k || $k->status !== 'active') return false;
+        DB::table('contracts')->where('id', $id)->update(['expire_date' => $date, 'expire_reason' => $reason, 'expire_noted_at' => now_str(), 'expire_by' => $actor->id]);
+        N::audit($actor->id, 'contract-expire', self::selfMark($actor, $k->engineer_id)."#$id {$date} ".($reason ?? ''));
+        if ($date <= today_str()) { self::closeDueContracts(); return true; }
+        $body = "「{$k->title}」の契約が {$date} で満了します。".($reason ? "
+理由：{$reason}" : '')."
+満了日までは今の契約のままです。次の案件の提案は、いまから受けられます。";
+        N::toEg($k->engineer_id, "契約満了のお知らせ：{$k->title}".Ids::tag($k->code), $body, "/contracts/$id", true, 'contract', (int) $actor->id);
+        return true;
+    }
+
+    public static function cancelExpiry(int $id, $actor): void
+    {
+        $k = DB::table('contracts')->find($id);
+        if (!$k || $k->status !== 'active' || !$k->expire_date) return;
+        DB::table('contracts')->where('id', $id)->update(['expire_date' => null, 'expire_reason' => null, 'expire_noted_at' => null, 'expire_by' => null]);
+        N::audit($actor->id, 'contract-expire-cancel', self::selfMark($actor, $k->engineer_id)."#$id");
+    }
+
+    // 満了日が来た契約を終了にする（cron が無いので、一覧・ダッシュボード・EG 検索を開いたときに呼ぶ）
+    public static function closeDueContracts(): void
+    {
+        $due = DB::table('contracts')->where('status', 'active')->whereNotNull('expire_date')->where('expire_date', '<=', today_str())->get();
+        foreach ($due as $k) {
+            $actor = (object) ['id' => $k->expire_by];
+            self::endContract((int) $k->id, ['end_date' => $k->expire_date, 'end_reason' => $k->expire_reason ?: '満了'], $actor);
+        }
+    }
 }

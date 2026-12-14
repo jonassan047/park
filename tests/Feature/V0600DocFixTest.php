@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
-// v0.60.0 応募メールへの書類の添付と、不備のときの修正の依頼（PLAN.md の AC1〜AC17 と境界）。v0.60.1 で「アップロードした書類だけ添付」に追従。人・会社は見本データと、テストの中の架空のものだけ。
+// v0.60.0 応募メールへの書類の添付と、不備のときの修正の依頼（PLAN.md の AC1〜AC17 と境界）。v0.61.0 で「アップロードした書類だけ添付」に追従。人・会社は見本データと、テストの中の架空のものだけ。
 // 会社：SES1＝EG1 の担当企業、SES2＝案件を振った企業（A社）、SES3＝無関係の企業。EG2 はほかのエンジニア。
 class V0600DocFixTest extends TestCase
 {
@@ -673,7 +673,7 @@ class V0600DocFixTest extends TestCase
         }
     }
 
-    // ---------- AC14（v0.60.1：添付の中身は確かめない） ----------
+    // ---------- AC14（v0.61.0：添付の中身は確かめない） ----------
     public function test_ac14_phone_left_in_attachment_is_not_stopped(): void
     {
         $fid = $this->upload('resume', 'rireki.txt', 'text/plain');
@@ -817,6 +817,6 @@ class V0600DocFixTest extends TestCase
 
     public function test_version_is_0601(): void
     {
-        $this->assertSame('v0.60.1', config('park.version'));
+        $this->assertSame('v0.61.0', config('park.version'));
     }
 }

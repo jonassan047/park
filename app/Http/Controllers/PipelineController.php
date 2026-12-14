@@ -213,6 +213,30 @@ class PipelineController extends Controller
         return $this->go("/contracts/$id", '終了にしました。');
     }
 
+    // v0.61.0 契約満了の登録（プロバイダーから満了の通知が来たとき。契約の企業の担当者と管理者）
+    public function expire(Request $r, int $id)
+    {
+        $k = $this->contractRow($r, $id);
+        abort_unless($r->user()->role === 'admin' || $r->user()->role === 'ses', 403);
+        if ($k->status !== 'active') return $this->go("/contracts/$id", 'この契約はすでに終了しています。', 'bad');
+        $date = trim((string) $r->input('expire_date'));
+        $okDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) && checkdate((int) substr($date, 5, 2), (int) substr($date, 8, 2), (int) substr($date, 0, 4));
+        if (!$okDate) return $this->go("/contracts/$id", '満了日を入れてください。', 'bad')->withInput();
+        if ($date < substr((string) $k->start_date, 0, 10)) return $this->go("/contracts/$id", '満了日が、業務開始日より前です。', 'bad')->withInput();
+        $reason = str_in($r->input('expire_reason'));
+        if ($reason !== null && mb_strlen($reason) > 500) return $this->go("/contracts/$id", '理由は 500 文字までです。', 'bad')->withInput();
+        W::registerExpiry($id, $date, $reason, $r->user());
+        return $this->go("/contracts/$id", $date <= today_str() ? '契約満了を登録し、契約を終了にしました。' : '契約満了を登録しました。満了日までは稼働中のまま、EG検索に提案できる人として出ます。');
+    }
+
+    public function expireCancel(Request $r, int $id)
+    {
+        $this->contractRow($r, $id);
+        abort_unless($r->user()->role === 'admin' || $r->user()->role === 'ses', 403);
+        W::cancelExpiry($id, $r->user());
+        return $this->go("/contracts/$id", '契約満了の登録を取り消しました。');
+    }
+
     public function followup(Request $r, int $id)
     {
         $k = $this->contractRow($r, $id);

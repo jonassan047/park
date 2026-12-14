@@ -129,8 +129,10 @@ class Matcher
         } else $score += $W['price'] * 0.5;
 
         $start = $c->start_date ?: today_str();
-        if (!$e->available_from || $e->available_from <= $start) $score += $W['start'];
-        else $missing[] = '開始日（'.fmt_date($e->available_from).' から可）';
+        $from = $e->available_from;
+        if (!empty($e->expire_date)) { $free = date('Y-m-d', strtotime(substr((string) $e->expire_date, 0, 10).' +1 day')); if (!$from || $from < $free) $from = $free; } // 契約満了の登録（満了日の翌日から）
+        if (!$from || $from <= $start) $score += $W['start'];
+        else $missing[] = '開始日（'.fmt_date($from).' から可）';
 
         $cs = $c->work_style ?: 'any'; $es = $e->work_style ?: 'any';
         if ($cs === 'any' || $es === 'any' || $cs === $es || ($cs === 'hybrid' && $es !== 'remote') || ($es === 'hybrid' && $cs !== 'onsite')) $score += $W['style'];
@@ -144,10 +146,13 @@ class Matcher
     // $appliedSes：受注企業の検索。外すのはその企業の応募（と自社のエンジニアの応募）だけ（v0.45.0。ほかの企業の動きで一覧が変わらないように）
     public static function forCase(int $caseId, bool $includeBusy = false, ?int $appliedSes = null): array
     {
+        Workflow::closeDueContracts();
         $c = DB::table('cases')->find($caseId);
         if (!$c) return [];
         // 仮登録・停止中・退会済は常に除く（条件は Registration::usableEngineers に1か所）
         $q = Registration::usableEngineers(DB::table('engineers as e')->join('ses_companies as s', 's.id', '=', 'e.ses_id')->where('s.status', 'active'), 'e')->select('e.*', 's.name as ses_name');
+        // v0.61.0 契約満了が登録された稼働中の人：満了日の翌日から動ける人として扱う
+        $q->selectSub(DB::table('contracts')->whereColumn('engineer_id', 'e.id')->where('status', 'active')->whereNotNull('expire_date')->selectRaw('min(expire_date)'), 'expire_date');
         if (!$includeBusy) $q->whereIn('e.status', ['available', 'proposing']);
         $applied = DB::table('applications')->where('case_id', $caseId)
             ->when($appliedSes !== null, fn ($a) => $a->where(fn ($w) => $w->where('ses_id', $appliedSes)->orWhereIn('engineer_id', DB::table('engineers')->where('ses_id', $appliedSes)->select('id'))))

@@ -207,7 +207,10 @@ function engineer_state(object $e, ?object $u): string
 function work_badge(object $e)
 {
     if (($e->status ?? '') === 'left') return new HtmlString('—');
-    return badge('engStatus', $e->status ?? null);
+    $b = badge('engStatus', $e->status ?? null);
+    // v0.61.0 契約満了が登録された稼働中の人は、「満了予定」を添える（提案できる人として EG検索に出ている）
+    if (($e->status ?? '') === 'working' && !empty($e->expire_date)) return new HtmlString($b.' <small>'.e(fmt_date($e->expire_date)).' 満了予定</small>');
+    return $b;
 }
 
 // 状況の言葉の説明（欄外。resources/views/components/status-legend.blade.php が出す）。[見出し, [[値, 説明], …]]

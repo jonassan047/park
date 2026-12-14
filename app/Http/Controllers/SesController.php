@@ -39,6 +39,7 @@ class SesController extends Controller
 
     public function dashboard(Request $r)
     {
+        \App\Services\Workflow::closeDueContracts();
         $sid = (int) $r->user()->ses_id;
         $engs = DB::table('engineers')->where('ses_id', $sid)->get();
         // 上の表（2026-11-27 TEZZO の SESダッシュボード.xlsx）：企業内（自社）とグループ内（PARK 全体）の数。グループ内は合計の数だけで、他社の名前は出さない

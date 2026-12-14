@@ -94,6 +94,7 @@ class AdminController extends Controller
 
     public function dashboard(Request $r)
     {
+        \App\Services\Workflow::closeDueContracts();
         // 「案件一覧」のチェック（はじめは両方入り）と、受注 SES の絞り込み
         $filtered = $r->query('f') === '1';
         $state = $filtered ? ApplyBoard::query($r->query())['state'] : ['progress', 'ended'];

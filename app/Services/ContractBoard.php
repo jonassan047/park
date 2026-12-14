@@ -20,6 +20,7 @@ class ContractBoard
     // $sesId：その企業の契約だけ（null は全社）。$engineerId：その人の契約だけ（null は全員）
     public static function rows(?int $sesId, array $state, ?int $engineerId): Collection
     {
+        Workflow::closeDueContracts();
         return DB::table('contracts as k')->join('cases as c', 'c.id', '=', 'k.case_id')->join('engineers as e', 'e.id', '=', 'k.engineer_id')
             ->leftJoin('ses_companies as s', 's.id', '=', 'k.ses_id')
             ->when($sesId !== null, fn ($q) => $q->where('k.ses_id', $sesId))

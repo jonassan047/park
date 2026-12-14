@@ -17,7 +17,7 @@
 <td class="date">{{ \App\Services\Workflow::termStart($k) }}</td>
 <td class="date">{{ $k->end_date ? fmt_date($k->end_date) : 'ー' }}</td>
 <td class="date">自動更新</td>
-<td class="date">{{ $k->status === 'ended' && $k->end_date ? fmt_date($k->end_date) : 'ー' }}</td>
+<td class="date">@if($k->status === 'ended' && $k->end_date){{ fmt_date($k->end_date) }}@elseif($k->expire_date){{ fmt_date($k->expire_date) }}<br><small>満了予定</small>@else{!! 'ー' !!}@endif</td>
 <td class="date"><a class="btn small" href="{{ url('/contracts/'.$k->id) }}">開く</a></td>
 <td class="date"><a class="btn small" href="{{ url('/contracts/'.$k->id.'/reports') }}">開く</a></td>
 @if($asAdmin)<td title="{{ id_title($k->ses_code, $k->ses_name) }}"><x-code :v="$k->ses_code" />　{{ $k->ses_name }}</td></tr>@else<td></td></tr>@endif

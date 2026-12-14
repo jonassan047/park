@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
-// v0.60.1 添付は「アップロードした正式な書類」だけ（PLAN.md の AC1〜AC17 と境界）。人・会社は見本データと、テストの中の架空のものだけ。
+// v0.61.0 添付は「アップロードした正式な書類」だけ（PLAN.md の AC1〜AC17 と境界）。人・会社は見本データと、テストの中の架空のものだけ。
 // 会社：SES1＝EG1 の担当企業、SES2＝案件を振った企業（A社）、SES3＝無関係の企業。EG2 はほかのエンジニア。
 class V0601UploadedDocsTest extends TestCase
 {
@@ -945,6 +945,6 @@ class V0601UploadedDocsTest extends TestCase
 
     public function test_version_is_0601(): void
     {
-        $this->assertSame('v0.60.1', config('park.version'));
+        $this->assertSame('v0.61.0', config('park.version'));
     }
 }

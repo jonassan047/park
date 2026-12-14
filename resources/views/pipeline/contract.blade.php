@@ -16,6 +16,7 @@
 <dt>状態</dt><dd>{{ badge('contractStatus', $k->status) }}</dd>{{-- プロバイダーからの金額は、エンジニアの画面に出さない（v0.16.0） --}}@if($u->role !== 'eg')<dt>金額</dt><dd>{{ man($k->price) }}</dd>@endif
 <dt>期間</dt><dd>{{ fmt_date($k->start_date) }}〜{{ fmt_date($k->end_date) }}</dd><dt>延長</dt><dd>{{ $k->extensions }}回</dd>
 @if($k->end_reason)<dt>終了の理由</dt><dd>{{ $k->end_reason }}</dd>@endif
+@if($k->status === 'active' && $k->expire_date)<dt>契約満了</dt><dd><span class="badge warn">満了予定</span> {{ fmt_date($k->expire_date) }}@if($k->expire_reason)（{{ $k->expire_reason }}）@endif<br><small>登録：{{ fmt_dt($k->expire_noted_at) }}　満了日まで稼働中のまま、EG検索には提案できる人として出ます</small></dd>@endif
 @if($u->role !== 'eg' && !$sourceOnly)<dt>成功報酬（税別）</dt><dd>初期費用 {{ yen($base * (float) setting('fee_initial_rate') / 100) }}／月額 {{ yen($base * (float) setting('fee_monthly_rate') / 100) }}</dd>@endif
 </dl>@unless($sourceOnly)<p><a class="btn small" href="{{ url('/contracts/'.$k->id.'/reports') }}">業務報告を開く</a></p>@endunless</x-card>
 </div><div>
@@ -48,6 +49,15 @@
 </x-card>
 @endif
 </div></div>
+@if(($u->role === 'admin' || $source) && $k->status === 'active')
+<x-card title="契約満了">
+<p class="muted">プロバイダーから契約満了の通知が来たら、ここに登録します。満了日までは稼働中のままで、同時に EG検索にも提案できるエンジニアとして出ます。満了日が来ると、契約は自動で終了になります。</p>
+<form method="post" action="{{ url('/contracts/'.$k->id.'/expire') }}" onsubmit="return confirm('契約満了を登録しますか？')">@csrf
+<div class="grid2"><x-field label="満了日" name="expire_date" type="date" :value="$k->expire_date" required /><x-field label="理由（通知の内容など）" name="expire_reason" type="textarea" rows="2" maxlength="500" :value="$k->expire_reason" placeholder="プロジェクト終了、予算の都合 など" /></div>
+<button class="btn">{{ $k->expire_date ? '満了の登録を直す' : '契約満了を登録' }}</button></form>
+@if($k->expire_date)<x-post :action="'/contracts/'.$k->id.'/expire/cancel'" label="満了の登録を取り消す" cls="ghost small" confirm="満了の登録を取り消します。よろしいですか？" />@endif
+</x-card>
+@endif
 @if($u->role === 'admin' && $k->status === 'active')
 <x-card title="延長・終了">
 <form method="post" action="{{ url('/contracts/'.$k->id.'/extend') }}">@csrf<div class="grid2"><x-field label="延長する月数" name="months" type="number" min="1" value="3" /><div><button class="btn">延長を記録</button></div></div></form>

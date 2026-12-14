@@ -234,6 +234,8 @@ Route::middleware('role:admin,ses')->group(function () {
     Route::post('/contracts/{id}/files', [Upper::class, 'addFiles']);
     Route::post('/contracts/{id}/files/{fid}/remove', [Upper::class, 'removeFile'])->whereNumber('fid');
     Route::post('/contracts/{id}/terms', [Upper::class, 'terms']);
+    Route::post('/contracts/{id}/expire', [Pip::class, 'expire']); // 契約満了の登録（v0.61.0）
+    Route::post('/contracts/{id}/expire/cancel', [Pip::class, 'expireCancel']);
     Route::post('/case-mails/{id}/submitted', [CMail::class, 'submitted']);
     Route::post('/interviews/{id}/ai', [Ai::class, 'queueScript']);
     Route::post('/ai-jobs/{id}/apply', [Ai::class, 'apply']);
