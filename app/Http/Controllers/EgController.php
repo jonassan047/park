@@ -7,6 +7,7 @@ use App\Services\CaseThread;
 use App\Services\ContractBoard;
 use App\Services\DocFix;
 use App\Services\EgOffer;
+use App\Services\EngineerDocs;
 use App\Services\Matcher;
 use App\Services\Notifier as N;
 use App\Services\Qa;
@@ -190,7 +191,19 @@ class EgController extends Controller
             // プロバイダーの企業名・担当者・メールは、本人の画面に出さない
             'note' => UpperFlow::scrubForHome((string) $fix->note, $case),
             'by' => $by ? staff_label($by) : '',
+            // v0.60.1 依頼のあとにアップロードしたファイル（種類ごと）と、前に上げた最新の版（参考）
+            'uploaded' => $uploaded = DocFix::uploadedSince($fix),
+            'older' => collect($uploaded)->map(fn ($rows, $k) => EngineerDocs::official((int) $fix->engineer_id, $k)->first(fn ($f) => (string) $f->created_at <= (string) $fix->requested_at))->all(),
         ]);
+    }
+
+    // v0.60.1 依頼の画面から、直したファイルをアップロードする（依頼中の、本人の依頼だけ）
+    public function docFixUpload(Request $r, int $id)
+    {
+        $fix = $this->fixOfMine($r, $id);
+        $r->validate(['file' => EngineerDocs::UPLOAD_RULE, 'title' => EngineerDocs::UPLOAD_TITLE_RULE], [], ['file' => 'ファイル', 'title' => '題名']);
+        $res = DocFix::upload($r->user(), $fix, $r->file('file'), (string) $r->input('kind'), (string) str_in($r->input('title')));
+        return $this->go("/eg/doc-fixes/{$id}", $res['msg'], $res['type']);
     }
 
     public function docFixReport(Request $r, int $id)

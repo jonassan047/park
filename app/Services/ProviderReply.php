@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Storage;
 // エンジニアの返事を、案件のプロバイダーに伝える（v0.13.0。R16）。
 // エンジニアの返信が案内メールに紐付くと、プロバイダーあての「下書き」が自動でできる。担当者が確かめて［送信］を押したときだけ送る（勝手には送らない）。
 // プロバイダー（PARK の外）に出る エンジニアは、イニシャルだけ。氏名・ふりがな・メール・電話は伏せ、残っていれば送る前に止める。
+// 添付はアップロードされた書類のまま（v0.60.1 TEZZO の決定）。氏名・連絡先が入っていても、添付の中身は確かめない（本文だけ確かめる）。
 class ProviderReply
 {
     const KIND = 'provider-mail';              // お知らせ・メールの種類
@@ -35,6 +36,7 @@ class ProviderReply
         'attach' => '%sは、添付しています。',
         'defect' => '%sは、内容に不備があるため、修正のうえ改めてお送りいたします。',
         'none' => '%sは、別途お送りいたします。',
+        'missing' => '%sは、準備が整い次第、改めてお送りいたします。', // v0.60.1 不備あり・でも正式な書類がまだ無いとき
     ];
     const OLD_CLOSING = 'スキルシート（業務経歴書）は、別途お送りいたします。'; // 前の版の下書きに残っている1文（段と重なるので消す）
 
@@ -61,12 +63,14 @@ class ProviderReply
 
     // 送るときに本文の最後（署名の前）へ足す「■添付書類」の段。画面の見本（JS）と同じ文。
     // 応募（interested）は両方の書類を、追加送付（docs）は添付する書類だけを書く。書くものが無ければ空
-    public static function docsBlock(string $reply, ?string $resume, ?string $careersheet): string
+    // $hasFile：書類ごとの「正式な書類が有るか」。不備ありで、無いときは「準備が整い次第」の文にする（渡さなければ今までの文）
+    public static function docsBlock(string $reply, ?string $resume, ?string $careersheet, array $hasFile = []): string
     {
         $lines = [];
         foreach (['resume' => $resume, 'careersheet' => $careersheet] as $k => $mode) {
-            $mode = isset(self::DOC_LINES[(string) $mode]) ? (string) $mode : 'none'; // 選んでいない（空）は「添付しない」
+            $mode = in_array((string) $mode, array_keys(self::DOC_CHOICES), true) ? (string) $mode : 'none'; // 選んでいない（空）は「添付しない」
             if ($reply === self::REPLY_DOCS && $mode !== 'attach') continue;
+            if ($mode === 'defect' && array_key_exists($k, $hasFile) && !$hasFile[$k]) $mode = 'missing';
             $lines[] = sprintf(self::DOC_LINES[$mode], EngineerDocs::KINDS[$k]);
         }
         return $lines ? "■添付書類\n".implode("\n", $lines) : '';
@@ -351,43 +355,40 @@ class ProviderReply
     // ---------- 送る ----------
 
     // 戻り：['type' => 'ok'|'bad', 'msg' => 文]。権限（canEdit）は呼ぶ側で確かめる
-    // v0.60.0 添付する書類と不備の書類を確かめる（応募・追加送付の下書き）。
-    // 戻り：止める理由の文、または [添付する [[写す元, 先方のファイル名]…], 不備の書類の種類…]
-    private static function checkDocs(object $pm, object $e, bool $force): string|array
+    // v0.60.1 添付する書類と不備の書類を確かめる（応募・追加送付の下書き）。添付できるのは、確認した「正式な書類」（アップロードされたファイル）だけ。
+    // 添付の中身（氏名・連絡先）は確かめない。
+    // 戻り：止める理由の文、または [添付する [[写す元, 先方のファイル名, mime]…], 不備の書類の種類…, 書類ごとの「正式な書類が有るか」]
+    private static function checkDocs(object $pm, object $e): string|array
     {
         $isDocs = $pm->reply === self::REPLY_DOCS;
         $files = [];
         $defects = [];
+        $hasFile = [];
         $total = 0;
         $disk = Storage::disk(EngineerDocs::DISK);
         foreach (self::DOC_KINDS as $k) {
             $mode = (string) $pm->{$k.'_doc'};
             $label = EngineerDocs::KINDS[$k];
+            $hasFile[$k] = EngineerDocs::official((int) $e->id, $k)->isNotEmpty();
             if ($mode === 'defect') {
                 if ($isDocs) return "追加のメールでは、{$label}を「不備あり」にできません。";
                 $defects[] = $k;
                 continue;
             }
             if ($mode !== 'attach') continue;
+            if (!$hasFile[$k]) return "{$label}は、まだアップロードされていません。";
+            // 確認した版が、正式な書類でなければ（前の版の下書きに残る、PARK が書き出した版など）「確認していない」扱い
             $fid = $pm->{$k.'_file_id'};
             $f = $fid ? DB::table('engineer_files')->where('id', $fid)->where('engineer_id', $e->id)->where('kind', $k)->first() : null;
-            if (!$f) return "{$label}を添付するには、先に［ダウンロードして確認］を押してください。";
-            if (!$disk->exists($f->path)) return "{$label}が見つかりません。もう一度ダウンロードして確かめてください。";
+            if (!$f || !EngineerDocs::isOfficial($f, $e)) return "{$label}を添付するには、先に［ダウンロードして確認］を押してください。";
+            if (!$disk->exists($f->path)) return "{$label}が見つかりません。もう一度選んで確かめてください。";
             $total += (int) $disk->size($f->path);
-            // 添付の中身にも、氏名・ふりがな・メール・電話が残っていないか（本文と同じ。企業名は職歴に出るので見ない）
-            if (!$force) {
-                try {
-                    $kinds = Inbound::leakKinds($e, EngineerDocs::textOf($f->path));
-                } catch (\Throwable) {
-                    return "添付の{$label}の中身を読めませんでした。もう一度ダウンロードして確かめてください。";
-                }
-                if ($kinds) return "添付の{$label}に ".implode('・', $kinds).' が残っています。登録を直してもう一度ダウンロードするか、「このまま送る」に印を付けてください。';
-            }
-            $files[] = [$f->path, EngineerDocs::pvFilename($e, $k)];
+            $ext = strtolower(pathinfo((string) $f->filename, PATHINFO_EXTENSION)) ?: strtolower(pathinfo((string) $f->path, PATHINFO_EXTENSION));
+            $files[] = [$f->path, EngineerDocs::pvFilename($e, $k, $ext), EngineerDocs::MIMES[$ext] ?? 'application/octet-stream'];
         }
-        if ($total > Notifier::MAX_ATTACH) return '添付が大きすぎます（合計 '.(Notifier::MAX_ATTACH / 1024 / 1024).'MB まで）。';
+        if ($total > Notifier::MAX_ATTACH) return '添付が大きすぎます（合計 '.(Notifier::MAX_ATTACH / 1024 / 1024).'MB まで）。PDF にするなど、小さい版をアップロードしてもらってください。';
         if ($isDocs && !$files) return '追加で送る書類を選んでください。';
-        return [$files, $defects];
+        return [$files, $defects, $hasFile];
     }
 
     public static function send($u, int $id, bool $force): array
@@ -443,10 +444,11 @@ class ProviderReply
             }
             $files = [];
             $defects = [];
+            $hasFile = [];
             if ($e && in_array($pm->reply, ['interested', self::REPLY_DOCS], true)) {
-                $chk = self::checkDocs($pm, $e, $force);
+                $chk = self::checkDocs($pm, $e);
                 if (is_string($chk)) return ['type' => 'bad', 'msg' => $chk];
-                [$files, $defects] = $chk;
+                [$files, $defects, $hasFile] = $chk;
             }
 
             $sesName = self::sesName((int) $u->ses_id);
@@ -478,7 +480,7 @@ class ProviderReply
             // v0.60.0 「■添付書類」の段を、署名の前に足す（前の版の下書きに残る「別途お送りいたします」の1文は、段と重なるので消す）
             if ($e && in_array($pm->reply, ['interested', self::REPLY_DOCS], true)) {
                 $draftBody = rtrim(str_replace(self::OLD_CLOSING, '', $draftBody));
-                if (($docBlock = self::docsBlock($pm->reply, $pm->resume_doc, $pm->careersheet_doc)) !== '') $draftBody .= "\n\n".$docBlock;
+                if (($docBlock = self::docsBlock($pm->reply, $pm->resume_doc, $pm->careersheet_doc, $hasFile)) !== '') $draftBody .= "\n\n".$docBlock;
             }
             $body = $draftBody."\n\n{$sesName}\n{$u->name}".$block
                 ."\n\n――――――――――\nお問い合わせ番号：No.{$tag}\n（ご返信の際は、件名の番号を消さないでください）";
@@ -507,7 +509,8 @@ class ProviderReply
                 [$fixId, ] = DocFix::open($pm, $u, in_array('resume', $defects, true), in_array('careersheet', $defects, true), $pm->fix_note);
                 $fixNow = DocFix::find($fixId);
                 N::audit($u->id, 'doc-fix-request', DocFix::detail($fixNow, $case, $e));
-                $after[] = fn () => DocFix::tellEg(DocFix::find($fixId), $u);
+                $missing = array_values(array_filter($defects, fn ($k) => empty($hasFile[$k]))); // まだアップロードされていない書類（本人への文に添える）
+                $after[] = fn () => DocFix::tellEg(DocFix::find($fixId), $u, false, $missing);
             }
             if ($isDocs && $fix) {
                 // 同時に取り消されたときは、送った記録ごと戻す（DomainException）

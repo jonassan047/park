@@ -25,7 +25,7 @@ $fixTone = ['requested' => 'warn', 'reported' => 'warn', 'sent' => 'ok', 'cancel
 @endif
 @if($pm->status === 'discarded' && $pm->note)<dt>取りやめた理由</dt><dd>{{ $pm->note }}</dd>@endif
 </dl>
-<p class="muted">プロバイダーには、エンジニアはイニシャル「{{ $initials }}」で伝わります。企業名・氏名・連絡先は伝わりません。@if($withDocs)添付する書類も、名前を伏せた版（イニシャル・連絡先なし）です。@endif</p>
+<p class="muted">プロバイダーには、エンジニアはイニシャル「{{ $initials }}」で伝わります。企業名・氏名・連絡先は伝わりません。@if($withDocs)添付する履歴書・業務経歴書は、本人（または担当者）がアップロードしたファイルそのままで、氏名・連絡先が入っています。@endif</p>
 </x-card>
 
 @if($pm->status === 'draft' && $canEdit && $answers)
@@ -40,7 +40,6 @@ $fixTone = ['requested' => 'warn', 'reported' => 'warn', 'sent' => 'ok', 'cancel
 @if($u->role === 'ses' && $pm->ses_id && (int) $pm->ses_id !== (int) $u->ses_id)<div class="flash warn"><p>受注企業が作った下書きです。［作り直す］で自社の名乗りにしてください。（このまま送ると、冒頭の名乗りは自動で自社にそろえます。）</p></div>@endif
 @if($caseEnded)<div class="flash warn"><p>この案件は終了しています。送るかどうかは、担当者が判断してください。</p></div>@endif
 @if($leaks)<div class="flash bad"><p>本文に、エンジニアの{{ implode('・', $leaks) }}が残っています。直すか、「このまま送る」に印を付けてください。</p></div>@endif
-@foreach($docLeaks as $docName => $kinds)<div class="flash bad"><p>添付の{{ $docName }}に、エンジニアの{{ implode('・', $kinds) }}が残っています。登録を直してもう一度ダウンロードするか、「このまま送る」に印を付けてください。</p></div>@endforeach
 <form method="post" id="pm-form" action="{{ url('/provider-mails/'.$pm->id) }}">@csrf
 @if($isDocs)<input type="hidden" name="reply" value="{{ $PR::REPLY_DOCS }}">
 @else<x-field label="本人の意向" name="reply" type="select" :options="$intents" :value="$pm->reply" hint="意向を変えても、本文は変わりません。" />@endif
@@ -48,23 +47,37 @@ $fixTone = ['requested' => 'warn', 'reported' => 'warn', 'sent' => 'ok', 'cancel
 <x-field label="本文" name="body" type="textarea" rows="18" :value="$pm->body" required />
 
 @if($withDocs)
-{{-- v0.60.0 添付書類：先方に送る版（名前を伏せた版）を落として確かめ、書類ごとに「添付する／不備あり／添付しない」を選ぶ --}}
+{{-- v0.60.1 添付書類：本人（または担当者）がアップロードした正式な書類を、［ダウンロードして確認］で確かめ、書類ごとに「添付する／不備あり／添付しない」を選ぶ --}}
 <input type="hidden" name="docs_form" value="1">
 @php $choices = $isDocs ? array_diff_key($PR::DOC_CHOICES, ['defect' => 1]) : $PR::DOC_CHOICES; @endphp
 <div id="docs-pick" class="docs-pick">
 <h3>添付書類</h3>
-<p class="muted">{{ $isDocs ? '直した書類を、［ダウンロードして確認］で確かめてから、添付するものを選んでください。' : '履歴書・業務経歴書を、［ダウンロードして確認］で確かめてから、書類ごとに扱いを選んでください（名前を伏せた版が落ちます）。不備があれば、本人に修正をお願いして、あとで追加のメールで送れます。' }}</p>
+<p class="muted">{{ $isDocs ? '本人がアップロードし直した書類を、［ダウンロードして確認］で確かめてから、添付するものを選んでください。' : '履歴書・業務経歴書を、［ダウンロードして確認］で確かめてから、書類ごとに扱いを選んでください。落ちるのは、アップロードされたファイルそのものです。不備があれば、本人にアップロードをお願いして、あとで追加のメールで送れます。' }}</p>
 <div class="tablewrap"><table>
-<thead><tr><th>書類</th><th>確認</th><th>扱い（必須）</th></tr></thead>
+<thead><tr><th>書類</th><th>アップロードされた書類</th><th>扱い（必須）</th></tr></thead>
 <tbody>
 @foreach($docRows as $k => $row)
 @php $cur = (string) $pm->{$k.'_doc'}; @endphp
 <tr>
 <td><b>{{ $row['label'] }}</b></td>
-<td><a class="btn ghost small" href="{{ url('/provider-mails/'.$pm->id.'/doc/'.$k) }}">ダウンロードして確認</a><br>
-@if($row['file'])<small class="muted">確かめた版：{{ fmt_dt($row['file']->created_at) }}</small>@else<small class="muted">まだ確かめていません</small>@endif
-@if($row['stale'])<br><small class="bad-text">ダウンロードのあとで登録が変わりました。もう一度ダウンロードして確かめてください。</small>@endif</td>
-<td>@foreach($choices as $v => $t)<label class="check"><input type="radio" name="{{ $k }}_doc" value="{{ $v }}" @checked($cur === $v) required> {{ $t }}</label><br>@endforeach</td>
+<td>
+@forelse($row['files'] as $f)
+@php $up = $docUsers->get($f->uploaded_by); @endphp
+<div>
+<b>{{ $f->title }}</b>　<small class="muted">{{ $f->filename }}（{{ max(1, round($f->size / 1024)) }}KB）　{{ fmt_dt($f->created_at) }}　上げた人：@if($up && $up->role === 'eg')本人@elseif($up)<x-code :v="$up->staff_code" /> {{ $up->name }}（代理）@endif</small>
+@if($isDocs && (int) $row['afterId'] === (int) $f->id) <span class="badge ok">依頼のあとに上がった最新の版</span>@endif
+<br><a class="btn ghost small" href="{{ url('/provider-mails/'.$pm->id.'/doc/'.$k.'/'.$f->id) }}">ダウンロードして確認</a>
+@if((int) $row['checked'] === (int) $f->id) <span class="badge ok">確認済み（この版を添付します）</span>@endif
+</div>
+@empty
+<b class="bad-text">EG が未アップロード</b>
+@endforelse
+@if($row['more'] > 0)<small class="muted">ほか {{ $row['more'] }} 件は、エンジニアの詳細の「データ領域」にあります。@if($ownEg && $e)<a href="{{ url('/engineers/'.$e->id.'#docs') }}">開く</a>@endif</small><br>@endif
+@if($isDocs && $row['has'] && !$row['afterId'])<small class="muted">依頼のあとのアップロードはまだありません</small><br>@endif
+@if($row['newer'])<small class="bad-text">確認した版より新しい書類が上がっています。</small>@endif
+</td>
+<td>@foreach($choices as $v => $t)@php $off = $v === 'attach' && !$row['has']; @endphp<label class="check"><input type="radio" name="{{ $k }}_doc" value="{{ $v }}" @checked($cur === $v && !$off) @disabled($off) required> {{ $t }}</label><br>@endforeach
+@if(!$row['has'] && !$isDocs)<small class="muted">不備あり（修正後に送る）を選ぶと、本人にアップロードをお願いします。</small>@endif</td>
 </tr>
 @endforeach
 </tbody></table></div>
@@ -78,7 +91,7 @@ $fixTone = ['requested' => 'warn', 'reported' => 'warn', 'sent' => 'ok', 'cancel
 
 <p class="muted">送るときに、本文の最後へ{{ $withDocs ? '「■添付書類」の段・' : '' }}企業名・あなたの氏名・お問い合わせ番号を、件名の最後へ番号を、自動で足します。</p>
 @if($withDocs)<div id="docs-preview-box" hidden><p class="muted">本文の最後（署名の前）に、次の段を足します。</p><pre class="mailbody" id="docs-preview"></pre></div>@endif
-@if($leaks || $docLeaks)<x-field label="残っていることを分かったうえで、このまま送る" name="force" type="checkbox" />@endif
+@if($leaks)<x-field label="残っていることを分かったうえで、このまま送る" name="force" type="checkbox" />@endif
 <button class="btn">保存</button>
 <button class="btn" formaction="{{ url('/provider-mails/'.$pm->id.'/send') }}" onclick="return confirm(@js(($pv ? $pv->name.' '.$pv->sei.' 様（'.$pv->email.'）' : 'プロバイダー').'へ次の内容を送ります。よろしいですか？')+'
 
@@ -90,6 +103,8 @@ $fixTone = ['requested' => 'warn', 'reported' => 'warn', 'sent' => 'ok', 'cancel
 <script>
 /* 添付書類の段の見本（送るときに足す段と同じ文。ProviderReply::docsBlock）と、不備の内容の欄の出し入れ */
 var PARK_DOC_LINES = @js($PR::DOC_LINES), PARK_DOC_NAMES = {resume: '履歴書', careersheet: '業務経歴書'};
+/* 書類ごとの「正式な書類が有るか」。不備ありで無いときは「準備が整い次第」の文にする */
+var PARK_DOC_HAS = @js(collect($docRows)->map(fn ($row) => (bool) $row['has'])->all());
 function parkDocsText() {
   var f = document.getElementById('pm-form');
   if (!f) return '';
@@ -99,6 +114,7 @@ function parkDocsText() {
   ['resume', 'careersheet'].forEach(function (k) {
     var el = f.querySelector('input[name=' + k + '_doc]:checked'), v = el ? el.value : 'none';
     if (onlyAttach && v !== 'attach') return;
+    if (v === 'defect' && PARK_DOC_HAS[k] === false) v = 'missing';
     out.push(PARK_DOC_LINES[v].replace('%s', PARK_DOC_NAMES[k]));
   });
   return out.length ? '■添付書類\n' + out.join('\n') : '';

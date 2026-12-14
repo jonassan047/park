@@ -21,6 +21,8 @@ use Illuminate\Support\Facades\Storage;
 // 持ち込み元の SES・担当者：読む・直す・送る・取りやめる・作り直す。管理者：全社を読むだけ（操作は 403）。ほかの会社の SES・担当者は 404。エンジニアは入れない（ルートで 403）。
 class ProviderMailController extends Controller
 {
+    const DOC_SHOW = 5; // 作成画面に出す正式な書類の数（書類ごと。新しい順）
+
     private function load(int $id): object
     {
         $pm = DB::table('provider_mails')->find($id);
@@ -78,20 +80,30 @@ class ProviderMailController extends Controller
         // v0.60.0 書類：応募・追加送付の下書きの「添付書類」の欄と、送ったあとの添付・書類の直しの欄
         $withDocs = $e && in_array($pm->reply, ['interested', PR::REPLY_DOCS], true);
         $docRows = [];
-        $docLeaks = [];
+        $docUsers = collect();
         if ($withDocs && $pm->status === 'draft' && $canEdit) {
+            // v0.60.1 書類ごとに、そのエンジニアの正式な書類（アップロードされたもの）を新しい順に出す
+            $docFix = $pm->doc_fix_id ? DocFix::find((int) $pm->doc_fix_id) : null;
             foreach (PR::DOC_KINDS as $k) {
-                $f = $pm->{$k.'_file_id'} ? DB::table('engineer_files')->where('id', $pm->{$k.'_file_id'})->where('engineer_id', $e->id)->first() : null;
-                $docRows[$k] = ['label' => EngineerDocs::KINDS[$k], 'file' => $f, 'stale' => $f && $e->updated_at && $e->updated_at > $f->created_at];
-                // 添付する版の中身に、氏名・連絡先が残っていないか（送るときと同じ確かめ）
-                if ($f && $pm->{$k.'_doc'} === 'attach' && Storage::disk(EngineerDocs::DISK)->exists($f->path)) {
-                    try { if ($kinds = Inbound::leakKinds($e, EngineerDocs::textOf($f->path))) $docLeaks[EngineerDocs::KINDS[$k]] = $kinds; } catch (\Throwable) {}
-                }
+                $all = EngineerDocs::official((int) $e->id, $k);
+                $checkedId = (int) $pm->{$k.'_file_id'};
+                $pos = $all->search(fn ($f) => (int) $f->id === $checkedId); // 確認した版（正式な書類でなければ false＝確認していない扱い）
+                $shown = $all->take(self::DOC_SHOW);
+                if ($pos !== false && $pos >= self::DOC_SHOW) $shown->push($all[$pos]);
+                $docRows[$k] = [
+                    'label' => EngineerDocs::KINDS[$k], 'files' => $shown, 'more' => $all->count() - $shown->count(), 'has' => $all->isNotEmpty(),
+                    'checked' => $pos !== false ? $checkedId : null,
+                    'newer' => $pos !== false && $pos > 0, // 確認した版より新しい正式な書類がある
+                    // 追加送付：依頼のあとに上がった最新の版
+                    'afterId' => $docFix ? ($all->first(fn ($f) => (string) $f->created_at > (string) $docFix->requested_at)->id ?? null) : null,
+                ];
+                $docRows[$k]['uploaders'] = $all->pluck('uploaded_by')->filter()->unique()->values();
             }
+            $docUsers = DB::table('users')->whereIn('id', collect($docRows)->pluck('uploaders')->flatten()->unique()->all())->get(['id', 'role', 'staff_code', 'name'])->keyBy('id');
         }
         $fix = $withDocs && $pm->status === 'sent' ? DocFix::forMail($pm) : null;
         return view('provider-mails.show', [
-            'withDocs' => $withDocs, 'docRows' => $docRows, 'docLeaks' => $docLeaks, 'fix' => $fix,
+            'withDocs' => $withDocs, 'docRows' => $docRows, 'docUsers' => $docUsers, 'fix' => $fix,
             'fixCanEdit' => $fix && $canEdit && DocFix::canEdit($u, $fix),
             'fixEgStopped' => $fix && in_array($fix->status, DocFix::OPEN, true) && !N::egUsers((int) $fix->engineer_id)->count(),
             'attachments' => $pm->status === 'sent' && $pm->outbox_id ? DB::table('mail_attachments')->where('outbox_id', $pm->outbox_id)->orderBy('id')->get() : collect(),
@@ -144,18 +156,18 @@ class ProviderMailController extends Controller
         return $this->go("/provider-mails/$id", $res['msg'], $res['type']);
     }
 
-    // v0.60.0 先方に送る版（名前を伏せた版）の書類を作って落とす。落とした版を、その下書きの「確認した版」にする
-    public function doc(Request $r, int $id, string $kind)
+    // v0.60.1 アップロードされた正式な書類をそのまま落とす。落とした版を、その下書きの「確認した版」にする（書き出しはしない）
+    public function doc(Request $r, int $id, string $kind, int $fid)
     {
         $pm = $this->edit($r, $id);
         abort_unless($pm->status === 'draft' && $pm->engineer_id && in_array($pm->reply, ['interested', PR::REPLY_DOCS], true) && in_array($kind, PR::DOC_KINDS, true), 404);
         $e = DB::table('engineers')->find($pm->engineer_id);
         abort_unless($e, 404);
-        $fid = EngineerDocs::generate((int) $e->id, $kind, $r->user(), true);
-        $f = DB::table('engineer_files')->find($fid);
+        $f = DB::table('engineer_files')->where('id', $fid)->where('engineer_id', $e->id)->where('kind', $kind)->first();
+        abort_unless($f && EngineerDocs::isOfficial($f, $e) && Storage::disk(EngineerDocs::DISK)->exists($f->path), 404);
         DB::table('provider_mails')->where('id', $pm->id)->where('status', 'draft')->update([$kind.'_file_id' => $fid, 'updated_at' => now_str()]);
-        N::audit($r->user()->id, 'provider-mail-doc', "#{$pm->id} ".EngineerDocs::KINDS[$kind].'（名前を伏せた版）');
-        return Storage::disk(EngineerDocs::DISK)->download($f->path, EngineerDocs::pvFilename($e, $kind));
+        N::audit($r->user()->id, 'provider-mail-doc', "#{$pm->id} ".EngineerDocs::KINDS[$kind]." file#{$fid}（{$f->filename}）");
+        return Storage::disk(EngineerDocs::DISK)->download($f->path, $f->filename);
     }
 
     // 送った添付の写しを開く（見られる人だけ。管理者も読める）

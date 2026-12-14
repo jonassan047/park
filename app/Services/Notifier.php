@@ -97,7 +97,8 @@ class Notifier
     const MAX_ATTACH = 10 * 1024 * 1024; // 1通の添付の合計
     const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-    // 送るメールに添付する。$files は [[元の場所（local ディスクの中）, 先方に見えるファイル名], …]。
+    // 送るメールに添付する。$files は [[元の場所（local ディスクの中）, 先方に見えるファイル名, mime（省略すると Excel）], …]。
+    // 写しの拡張子は、先方に見えるファイル名の拡張子。
     // 送った時点の写しを mail-attachments/{outbox_id}/ に作る（あとで元の書類を消しても、記録と再送に影響しない）。
     // 足りない・大きすぎるときは、作った写しを消して DomainException
     public static function attach(int $outboxId, array $files): void
@@ -106,15 +107,18 @@ class Notifier
         $total = 0;
         $copied = [];
         try {
-            foreach ($files as [$src, $name]) {
+            foreach ($files as $one) {
+                [$src, $name] = $one;
+                $mime = $one[2] ?? self::XLSX_MIME;
+                $ext = preg_replace('/[^a-z0-9]/', '', strtolower(pathinfo((string) $name, PATHINFO_EXTENSION))) ?: 'xlsx';
                 if (!$disk->exists($src)) throw new \DomainException('添付する書類が見つかりません。もう一度ダウンロードして確かめてください。');
                 $size = (int) $disk->size($src);
                 $total += $size;
                 if ($total > self::MAX_ATTACH) throw new \DomainException('添付が大きすぎます（合計 '.(self::MAX_ATTACH / 1024 / 1024).'MB まで）。');
-                $dest = "mail-attachments/{$outboxId}/".bin2hex(random_bytes(6)).'.xlsx';
+                $dest = "mail-attachments/{$outboxId}/".bin2hex(random_bytes(6)).'.'.$ext;
                 $disk->put($dest, $disk->get($src));
                 $copied[] = $dest;
-                DB::table('mail_attachments')->insert(['outbox_id' => $outboxId, 'path' => $dest, 'filename' => $name, 'mime' => self::XLSX_MIME, 'size' => $size, 'created_at' => now_str()]);
+                DB::table('mail_attachments')->insert(['outbox_id' => $outboxId, 'path' => $dest, 'filename' => $name, 'mime' => $mime, 'size' => $size, 'created_at' => now_str()]);
             }
         } catch (\Throwable $ex) {
             foreach ($copied as $p) $disk->delete($p);

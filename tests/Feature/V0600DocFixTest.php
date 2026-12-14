@@ -5,12 +5,13 @@ namespace Tests\Feature;
 use App\Services\DocFix;
 use App\Services\EngineerDocs;
 use App\Services\Notifier as N;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
-// v0.60.0 応募メールへの書類の添付と、不備のときの修正の依頼（PLAN.md の AC1〜AC17 と境界）。人・会社は見本データと、テストの中の架空のものだけ。
+// v0.60.0 応募メールへの書類の添付と、不備のときの修正の依頼（PLAN.md の AC1〜AC17 と境界）。v0.60.1 で「アップロードした書類だけ添付」に追従。人・会社は見本データと、テストの中の架空のものだけ。
 // 会社：SES1＝EG1 の担当企業、SES2＝案件を振った企業（A社）、SES3＝無関係の企業。EG2 はほかのエンジニア。
 class V0600DocFixTest extends TestCase
 {
@@ -66,9 +67,42 @@ class V0600DocFixTest extends TestCase
             'created_by' => $this->user(self::SES1)->id, 'created_at' => now_str(), 'updated_at' => now_str()]);
     }
 
+    // 本人（EG1）が、正式な書類（履歴書・業務経歴書）をアップロードする。戻り：engineer_files.id
+    private function upload(string $kind, string $name = 'rireki.pdf', string $mime = 'application/pdf'): int
+    {
+        $this->as(self::EG1)->post("/engineers/{$this->eg1}/docs/upload", ['kind' => $kind, 'file' => UploadedFile::fake()->create($name, 20, $mime)])->assertRedirect();
+        return (int) DB::table('engineer_files')->where('engineer_id', $this->eg1)->max('id');
+    }
+
+    // 正式な書類が無ければ上げる（履歴書・業務経歴書の両方）
+    private function ensureDocs(): void
+    {
+        foreach (['resume', 'careersheet'] as $k) if (EngineerDocs::official($this->eg1, $k)->isEmpty()) $this->upload($k, $k.'.pdf');
+    }
+
+    // 正式な書類の最新の版を［ダウンロードして確認］する（無ければ先に本人が上げる）
     private function dl(int $pm, string $kind, string $as = self::SES1)
     {
-        return $this->as($as)->get("/provider-mails/$pm/doc/$kind");
+        $this->ensureDocs();
+        $fid = (int) EngineerDocs::official($this->eg1, $kind)->first()->id;
+        return $this->as($as)->get("/provider-mails/$pm/doc/$kind/$fid");
+    }
+
+    // 依頼のあとに上がった形にする。now_str() は PHP の date() なので travel が効かない。上げた行の created_at を、頼んだ日時の5秒後にする
+    private function uploadAfter(object $fix, string $kind, string $name = 'new.pdf', string $mime = 'application/pdf'): int
+    {
+        $fid = $this->upload($kind, $name, $mime);
+        DB::table('engineer_files')->where('id', $fid)->update(['created_at' => date('Y-m-d H:i:s', strtotime($fix->requested_at) + 5)]);
+        return $fid;
+    }
+
+    // 依頼のあと（時刻をずらして）に、依頼した書類を本人が上げ、報告を押す
+    private function reportFix(object $fix, string $note = ''): void
+    {
+        foreach (DocFix::kindsOf($fix) as $k) {
+            $this->uploadAfter($fix, $k, $k.'-new.pdf');
+        }
+        $this->as(self::EG1)->post("/eg/doc-fixes/{$fix->id}/report", ['note' => $note])->assertRedirect();
     }
 
     private function form(int $pm, string $resume, string $career, array $extra = []): array
@@ -85,6 +119,7 @@ class V0600DocFixTest extends TestCase
     // 応募メールを作って、書類をダウンロードし、送る。戻り：応募メールの id
     private function sendApply(string $resume, string $career, string $note = '', array $extra = []): int
     {
+        $this->ensureDocs();
         $pm = $this->draft();
         foreach (['resume' => $resume, 'careersheet' => $career] as $k => $mode) if ($mode === 'attach') $this->dl($pm, $k)->assertOk();
         $this->sendForm($pm, $this->form($pm, $resume, $career, ['fix_note' => $note] + $extra));
@@ -111,22 +146,22 @@ class V0600DocFixTest extends TestCase
     {
         $pm = $this->sendApply('defect', 'attach', 'ここを直して');
         $fix = $this->fixOf($pm);
-        $this->as(self::EG1)->post("/eg/doc-fixes/{$fix->id}/report", ['note' => '直しました'])->assertRedirect();
+        $this->reportFix($fix, '直しました');
         return [$pm, DocFix::find((int) $fix->id)];
     }
 
     // ---------- AC1・2 ----------
-    public function test_ac1_draft_shows_attach_section_and_download_makes_anon_file(): void
+    public function test_ac1_draft_shows_attach_section_and_download_gives_uploaded_file(): void
     {
+        $fid = $this->upload('resume');
         $pm = $this->draft();
-        $this->as(self::SES1)->get("/provider-mails/$pm")->assertOk()->assertSee('添付書類')->assertSee('ダウンロードして確認');
-        $r = $this->dl($pm, 'resume');
+        $this->as(self::SES1)->get("/provider-mails/$pm")->assertOk()->assertSee('添付書類')->assertSee('ダウンロードして確認')->assertSee('rireki.pdf');
+        $files = DB::table('engineer_files')->count();
+        $r = $this->as(self::SES1)->get("/provider-mails/$pm/doc/resume/$fid");
         $r->assertOk();
-        $this->assertStringContainsString('spreadsheetml', (string) $r->headers->get('content-type'));
-        $row = DB::table('provider_mails')->find($pm);
-        $this->assertNotNull($row->resume_file_id);
-        $f = DB::table('engineer_files')->find($row->resume_file_id);
-        $this->assertStringContainsString('_anon', $f->path);
+        $this->assertStringContainsString('attachment', (string) $r->headers->get('content-disposition'));
+        $this->assertSame($fid, (int) DB::table('provider_mails')->find($pm)->resume_file_id);
+        $this->assertSame($files, DB::table('engineer_files')->count(), '書き出さない');
         $this->assertStringContainsString('provider-mail-doc', DB::table('audit_log')->pluck('action')->implode(','));
     }
 
@@ -179,12 +214,12 @@ class V0600DocFixTest extends TestCase
         $this->assertSame('sent', $row->status);
         $att = DB::table('mail_attachments')->where('outbox_id', $row->outbox_id)->orderBy('id')->get();
         $this->assertCount(2, $att);
-        $this->assertEqualsCanonicalizing(['履歴書_AB.xlsx', '業務経歴書_AB.xlsx'], $att->pluck('filename')->all());
+        $this->assertEqualsCanonicalizing(['履歴書_AB.pdf', '業務経歴書_AB.pdf'], $att->pluck('filename')->all());
         $disk = Storage::disk('local');
         foreach ($att as $a) {
             $this->assertStringStartsWith("mail-attachments/{$row->outbox_id}/", $a->path);
             $this->assertTrue($disk->exists($a->path));
-            $src = DB::table('engineer_files')->find($a->filename === '履歴書_AB.xlsx' ? $row->resume_file_id : $row->careersheet_file_id);
+            $src = DB::table('engineer_files')->find($a->filename === '履歴書_AB.pdf' ? $row->resume_file_id : $row->careersheet_file_id);
             $this->assertSame($disk->get($src->path), $disk->get($a->path));
         }
         $email = new \Symfony\Component\Mime\Email();
@@ -195,7 +230,7 @@ class V0600DocFixTest extends TestCase
     public function test_ac3_empty_initials_uses_default_filename(): void
     {
         DB::table('engineers')->where('id', $this->eg1)->update(['initials' => null]);
-        $this->assertSame('履歴書_エンジニア.xlsx', EngineerDocs::pvFilename(DB::table('engineers')->find($this->eg1), 'resume'));
+        $this->assertSame('履歴書_エンジニア.pdf', EngineerDocs::pvFilename(DB::table('engineers')->find($this->eg1), 'resume', 'pdf'));
     }
 
     // ---------- AC4 ----------
@@ -276,7 +311,7 @@ class V0600DocFixTest extends TestCase
         $this->assertStringNotContainsString(self::PV_MAIL, $h);
         $this->assertStringContainsString('架空の案件V0600', $h);
         $before = $this->sesNotes(self::SES1, '書類を直しました%');
-        $this->as(self::EG1)->post("/eg/doc-fixes/{$fix->id}/report", ['note' => '直しました'])->assertRedirect();
+        $this->reportFix($fix, '直しました');
         $fx = DocFix::find((int) $fix->id);
         $this->assertSame('reported', $fx->status);
         $this->assertSame('直しました', $fx->eg_note);
@@ -428,7 +463,7 @@ class V0600DocFixTest extends TestCase
             DB::table('provider_mails')->delete();
             $pm = $this->sendApply('defect', 'attach', 'x');
             $fix = $this->fixOf($pm);
-            if ($state === 'reported') $this->as(self::EG1)->post("/eg/doc-fixes/{$fix->id}/report", ['note' => ''])->assertRedirect();
+            if ($state === 'reported') $this->reportFix($fix);
             $mails = DB::table('mail_outbox')->where('to_email', self::EG1)->count();
             $this->as(self::SES1)->post("/provider-mails/$pm/doc-fix/cancel")->assertRedirect();
             $this->assertSame('cancelled', DocFix::find((int) $fix->id)->status, $state);
@@ -484,7 +519,8 @@ class V0600DocFixTest extends TestCase
         foreach (['followup', 'rerequest', 'cancel'] as $a) $this->as(self::ADMIN)->post("/provider-mails/$pm/doc-fix/$a")->assertForbidden();
         $this->assertSame('reported', DocFix::find((int) $fix->id)->status);
         $d = $this->draft();
-        $this->as(self::ADMIN)->get("/provider-mails/$d/doc/resume")->assertForbidden();
+        $fid = $this->upload('resume');
+        $this->as(self::ADMIN)->get("/provider-mails/$d/doc/resume/$fid")->assertForbidden();
         $this->as(self::ADMIN)->post("/provider-mails/$d/send", $this->form($d, 'none', 'none'))->assertForbidden();
         // 添付の写しは読める
         $pm2 = $this->sendApply('attach', 'attach');
@@ -499,10 +535,11 @@ class V0600DocFixTest extends TestCase
     {
         [$pm, $fix] = $this->reported();
         $d = $this->draft();
+        $fid = (int) EngineerDocs::official($this->eg1, 'resume')->first()->id;
         foreach ([self::SES2, self::SES3] as $other) {
             $this->as($other)->get("/provider-mails/$pm")->assertNotFound();
             foreach (['followup', 'rerequest', 'cancel'] as $a) $this->as($other)->post("/provider-mails/$pm/doc-fix/$a")->assertNotFound();
-            $this->as($other)->get("/provider-mails/$d/doc/resume")->assertNotFound();
+            $this->as($other)->get("/provider-mails/$d/doc/resume/$fid")->assertNotFound();
             $o = DB::table('provider_mails')->find($pm)->outbox_id;
             $this->as($other)->get("/provider-mails/$pm/attachments/".(int) DB::table('mail_attachments')->where('outbox_id', $o)->value('id'))->assertNotFound();
             $this->assertSame(0, DB::table('app_notifications')->where('user_id', $this->user($other)->id)->where('title', 'like', '書類%')->count(), $other);
@@ -522,7 +559,7 @@ class V0600DocFixTest extends TestCase
         // EG は応募メール・添付の画面に入れない
         $pm = (int) $fix->provider_mail_id;
         $this->as(self::EG1)->get("/provider-mails/$pm")->assertForbidden();
-        $this->as(self::EG1)->get("/provider-mails/$pm/doc/resume")->assertForbidden();
+        $this->as(self::EG1)->get("/provider-mails/$pm/doc/resume/".(int) EngineerDocs::official($this->eg1, 'resume')->first()->id)->assertForbidden();
         $this->as(self::EG1)->post("/provider-mails/$pm/doc-fix/cancel")->assertForbidden();
         // EG2 にお知らせは出ない
         $this->assertSame(0, DB::table('app_notifications')->where('user_id', $this->user(self::EG2)->id)->where('title', 'like', '書類%')->count());
@@ -636,23 +673,15 @@ class V0600DocFixTest extends TestCase
         }
     }
 
-    // ---------- AC14 ----------
-    public function test_ac14_phone_left_in_attachment_is_stopped_and_force_sends(): void
+    // ---------- AC14（v0.60.1：添付の中身は確かめない） ----------
+    public function test_ac14_phone_left_in_attachment_is_not_stopped(): void
     {
+        $fid = $this->upload('resume', 'rireki.txt', 'text/plain');
         $pm = $this->draft();
-        $this->dl($pm, 'resume')->assertOk();
-        $row = DB::table('provider_mails')->find($pm);
-        $f = DB::table('engineer_files')->find($row->resume_file_id);
-        // 伏せた版の履歴書の中身に、電話番号が残っている状態を作る
-        $path = Storage::disk('local')->path($f->path);
-        $book = \PhpOffice\PhpSpreadsheet\IOFactory::load($path);
-        $book->getActiveSheet()->setCellValue('C40', '連絡は 090-1234-5678 まで');
-        (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($book))->save($path);
-        $this->assertStringContainsString('090-1234-5678', EngineerDocs::textOf($f->path));
+        $path = DB::table('engineer_files')->find($fid)->path;
+        Storage::disk('local')->put($path, 'エンジニア 連絡は 090-1234-5678 まで');
+        $this->as(self::SES1)->get("/provider-mails/$pm/doc/resume/$fid")->assertOk();
         $this->sendForm($pm, $this->form($pm, 'attach', 'none'))->assertRedirect();
-        $this->assertSame('draft', DB::table('provider_mails')->find($pm)->status);
-        $this->assertSame(0, DB::table('mail_attachments')->count());
-        $this->sendForm($pm, $this->form($pm, 'attach', 'none', ['force' => '1']))->assertRedirect();
         $this->assertSame('sent', DB::table('provider_mails')->find($pm)->status);
         $this->assertSame(1, DB::table('mail_attachments')->count());
     }
@@ -666,7 +695,7 @@ class V0600DocFixTest extends TestCase
         $acts = DB::table('audit_log')->pluck('action')->all();
         foreach (['provider-mail-doc', 'doc-fix-request', 'doc-fix-report', 'doc-fix-rerequest', 'doc-fix-cancel', 'provider-mail-send'] as $a) $this->assertContains($a, $acts, $a);
         $send = DB::table('audit_log')->where('action', 'provider-mail-send')->first();
-        $this->assertStringContainsString('添付：業務経歴書_AB.xlsx', $send->detail);
+        $this->assertStringContainsString('添付：業務経歴書_AB.pdf', $send->detail);
         $this->assertStringContainsString('不備：履歴書', $send->detail);
     }
 
@@ -674,14 +703,13 @@ class V0600DocFixTest extends TestCase
     public function test_ac16_ids_and_initials_only(): void
     {
         $pm = $this->sendApply('attach', 'attach');
-        $texts = '';
-        foreach (DB::table('mail_attachments')->get() as $a) $texts .= EngineerDocs::textOf($a->path);
+        $body = DB::table('mail_outbox')->find(DB::table('provider_mails')->find($pm)->outbox_id)->body;
         $e = DB::table('engineers')->find($this->eg1);
-        foreach ([$e->name, str_replace(' ', '', $e->name), '090-1234-5678', self::EG1] as $w) $this->assertStringNotContainsString($w, $texts, $w);
-        $this->assertStringContainsString('AB', $texts);
+        foreach ([$e->name, str_replace(' ', '', $e->name), '090-1234-5678', self::EG1] as $w) $this->assertStringNotContainsString($w, $body, $w);
+        $this->assertStringContainsString('AB', $body);
         // SES の ToDo に EG-ID と氏名
         $pm2 = $this->sendApply('defect', 'none', 'x');
-        $this->as(self::EG1)->post('/eg/doc-fixes/'.$this->fixOf($pm2)->id.'/report', ['note' => '']);
+        $this->reportFix($this->fixOf($pm2));
         $h = collect(\App\Services\Todo::ses($this->sesId(self::SES1)))->pluck('text')->implode('|');
         $this->assertStringContainsString($e->code.'　'.$e->name, $h);
         $this->assertStringContainsString('書類の直しの報告が届きました', $h);
@@ -740,6 +768,7 @@ class V0600DocFixTest extends TestCase
 
     public function test_stopped_eg_gets_no_notice_but_ses_can_still_followup(): void
     {
+        $this->ensureDocs();
         DB::table('users')->where('email', self::EG1)->update(['active' => 0]);
         $pm = $this->sendApply('defect', 'attach', 'x');
         $fix = $this->fixOf($pm);
@@ -772,7 +801,7 @@ class V0600DocFixTest extends TestCase
     {
         $pm = $this->sendApply('defect', 'attach', '直して');
         $h = $this->as(self::SES1)->get("/provider-mails/$pm")->assertOk()->getContent();
-        $this->assertStringContainsString('業務経歴書_AB.xlsx', $h);
+        $this->assertStringContainsString('業務経歴書_AB.pdf', $h);
         $this->assertStringContainsString('id="doc-fix"', $h);
         $this->assertStringContainsString('修正依頼中', $h);
         $this->assertStringContainsString('直して', $h);
@@ -786,8 +815,8 @@ class V0600DocFixTest extends TestCase
         $this->as(self::SES1)->post("/provider-mails/$new/upper")->assertNotFound();
     }
 
-    public function test_version_is_0600(): void
+    public function test_version_is_0601(): void
     {
-        $this->assertSame('v0.60.0', config('park.version'));
+        $this->assertSame('v0.60.1', config('park.version'));
     }
 }

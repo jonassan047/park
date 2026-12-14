@@ -102,7 +102,7 @@ $egState = engineer_state($e, $eu);
 </x-table>
 <form method="post" action="{{ url('/engineers/'.$e->id.'/docs/upload') }}" enctype="multipart/form-data" class="upload">@csrf
 <div class="grid2"><x-field label="書類をアップロード（10MB まで）" name="file" type="file" required />
-<x-field label="種類" name="kind" type="select" :options="\App\Services\EngineerDocs::KINDS" value="other" /></div>
+<x-field label="種類" name="kind" type="select" :options="\App\Services\EngineerDocs::KINDS" value="other" hint="応募メールに添付するときは「履歴書」「業務経歴書」を選んでください。" /></div>
 <x-field label="題名（任意）" name="title" placeholder="例：2026-10 版の履歴書（PDF）" /><button class="btn ghost small">アップロード</button></form>
 </x-card>
 <x-card title="スキルシートの完成度"><div class="meter"><i style="width:{{ $check['score'] }}%"></i><b>{{ $check['score'] }}%</b></div>

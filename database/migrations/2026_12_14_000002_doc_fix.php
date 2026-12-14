@@ -15,7 +15,7 @@ return new class extends Migration
             $t->unsignedBigInteger('doc_fix_id')->nullable();           // 追加送付のとき、どの依頼の分か
             $t->string('resume_doc', 8)->default('none');               // attach／defect／none（空は、まだ選んでいない）
             $t->string('careersheet_doc', 8)->default('none');
-            $t->unsignedBigInteger('resume_file_id')->nullable();       // 「ダウンロードして確認」で作った engineer_files.id
+            $t->unsignedBigInteger('resume_file_id')->nullable();       // 確認した正式な書類の engineer_files.id
             $t->unsignedBigInteger('careersheet_file_id')->nullable();
             $t->text('fix_note')->nullable();                           // 不備の内容（本人へのお願い）
         });

@@ -6,6 +6,7 @@ use App\Services\Notifier as N;
 use Illuminate\Support\Facades\DB;
 
 // v0.60.0 書類の直しの依頼。応募メールで「不備あり」にした書類を、本人（エンジニア）に直してもらい、直ったら追加でプロバイダーへ送る。
+// v0.60.1 本人は、直したファイルをアップロードして報告する（PARK の登録を直して書き出す形はやめた）。
 // 状態：requested（修正依頼中）→ reported（修正報告済）→ sent（追加送信済）。取り消しは cancelled。
 // 案件×エンジニアで、開いている依頼（requested・reported）は1つだけ。担当企業の担当者だけが進める（管理者は読むだけ）。
 class DocFix
@@ -65,8 +66,9 @@ class DocFix
         if ($cur) {
             $times = (int) $cur->times + ($cur->status === 'reported' ? 1 : 0);
             $merged = $cur->note && $note !== '' ? $cur->note."\n".$note : ($note !== '' ? $note : $cur->note);
+            // v0.60.1 「依頼のあとにアップロードした」の基準を新しくするため、足したときも頼んだ日時・人を更新する
             DB::table('doc_fix_requests')->where('id', $cur->id)->update(['resume' => $cur->resume || $resume, 'careersheet' => $cur->careersheet || $careersheet, 'note' => $merged,
-                'status' => 'requested', 'provider_mail_id' => $pm->id, 'times' => $times, 'updated_at' => $now]);
+                'status' => 'requested', 'provider_mail_id' => $pm->id, 'times' => $times, 'requested_by' => $u->id, 'requested_at' => $now, 'updated_at' => $now]);
             return [(int) $cur->id, $times];
         }
         $id = (int) DB::table('doc_fix_requests')->insertGetId(['case_id' => $pm->case_id, 'engineer_id' => $pm->engineer_id, 'ses_id' => (int) $u->ses_id, 'provider_mail_id' => $pm->id,
@@ -84,12 +86,44 @@ class DocFix
 
     // ---------- 本人（エンジニア）の操作 ----------
 
+    // 依頼した書類の種類
+    public static function kindsOf(object $fix): array
+    {
+        return array_values(array_filter(EngineerDocs::OFFICIAL_KINDS, fn ($k) => !empty($fix->{$k})));
+    }
+
+    // v0.60.1 依頼のあと（頼んだ日時より後）にアップロードされた正式な書類。依頼した書類ごとに、新しい順。戻り：[種類 => 行の一覧]
+    public static function uploadedSince(object $fix): array
+    {
+        $out = [];
+        foreach (self::kindsOf($fix) as $k) {
+            $out[$k] = EngineerDocs::official((int) $fix->engineer_id, $k)->filter(fn ($f) => (string) $f->created_at > (string) $fix->requested_at)->values();
+        }
+        return $out;
+    }
+
+    // v0.60.1 依頼の画面からのアップロード（依頼中だけ。種類は依頼した書類のどれか）
+    public static function upload($u, object $fix, \Illuminate\Http\UploadedFile $file, string $kind, ?string $title): array
+    {
+        if ($fix->status !== 'requested') return ['type' => 'bad', 'msg' => 'この依頼は、いまはアップロードできません。'];
+        if (!in_array($kind, self::kindsOf($fix), true)) return ['type' => 'bad', 'msg' => '依頼されていない書類です。'];
+        $case = DB::table('cases')->find($fix->case_id);
+        $title = trim((string) $title) !== '' ? trim((string) $title) : EngineerDocs::KINDS[$kind].'（'.($case->code ?? '案件').' の直し）';
+        EngineerDocs::store((int) $fix->engineer_id, $file, $kind, $title, $u);
+        return ['type' => 'ok', 'msg' => EngineerDocs::KINDS[$kind].'をアップロードしました。'];
+    }
+
     public static function report($u, object $fix, ?string $note): array
     {
         $note = trim((string) $note);
         if (mb_strlen($note) > self::MAX_EG_NOTE) return ['type' => 'bad', 'msg' => 'ひとことは '.self::MAX_EG_NOTE.' 字までにしてください。'];
         if ($fix->status === 'reported') return ['type' => 'bad', 'msg' => 'もう報告しています。'];
         if ($fix->status !== 'requested') return ['type' => 'bad', 'msg' => 'この依頼は終わっています。'];
+        // 依頼した書類が、すべて依頼のあとにアップロードされていること
+        $up = self::uploadedSince($fix);
+        foreach ($up as $k => $rows) {
+            if ($rows->isEmpty()) return ['type' => 'bad', 'msg' => EngineerDocs::KINDS[$k].'がまだアップロードされていません。アップロードしてから押してください。'];
+        }
         $now = now_str();
         $done = DB::table('doc_fix_requests')->where('id', $fix->id)->where('status', 'requested')
             ->update(['status' => 'reported', 'eg_note' => $note !== '' ? $note : null, 'reported_by' => $u->id, 'reported_at' => $now, 'updated_at' => $now]);
@@ -100,7 +134,10 @@ class DocFix
         N::audit($u->id, 'doc-fix-report', self::detail($fix, $case, $e));
         // 担当企業の担当者に知らせる（案件を振った企業には出さない）
         $link = $fix->provider_mail_id ? "/provider-mails/{$fix->provider_mail_id}#doc-fix" : '/ses/applications';
-        $body = id_title($e->code, $e->name)." さんが、案件「{$case->title}」の".self::docsText($fix)."を直しました。\n"
+        $names = [];
+        foreach ($up as $rows) $names[] = $rows->first()->filename;
+        $body = id_title($e->code, $e->name)." さんが、案件「{$case->title}」の".self::docsText($fix)."の直したファイルをアップロードしました。\n"
+            .'アップロードしたファイル：'.implode('、', $names)."\n"
             .($note !== '' ? "本人のひとこと：{$note}\n" : '')."書類を確かめて、プロバイダーへ追加で送ってください。";
         foreach (CaseHandler::staff((int) $fix->case_id, (int) $fix->engineer_id) as $s) {
             N::notify((int) $s->id, '書類を直しました：'.$case->title.Ids::tag($case->code ?? null), $body, $link, true, self::KIND, 'ses');
@@ -158,15 +195,18 @@ class DocFix
     // ---------- お知らせ ----------
 
     // 本人への「直しのお願い」（ベル＋メール）。もう一度のときは「（n回目）」。本文に、プロバイダーの名前は出さない
-    public static function tellEg(object $fix, $u, bool $again = false): void
+    // $missing：まだアップロードされていなかった書類の種類（本文に「まだアップロードされていません」と添える）
+    public static function tellEg(object $fix, $u, bool $again = false, array $missing = []): void
     {
         $case = DB::table('cases')->find($fix->case_id);
         $n = (int) $fix->times;
         $head = '書類の直しのお願い'.($again || $n > 1 ? "（{$n}回目）" : '');
         $note = trim(UpperFlow::scrubForHome((string) $fix->note, $case));
+        $none = implode('', array_map(fn ($k) => EngineerDocs::KINDS[$k]."は、まだアップロードされていません。\n", array_filter($missing, fn ($k) => isset(EngineerDocs::KINDS[$k]))));
         $body = "案件「{$case->title}」について、".self::docsText($fix)."に直してほしいところがあります。\n\n"
             .($note !== '' ? "不備の内容：\n{$note}\n\n" : '')
-            .'担当者：'.staff_label($u)."\n\n登録の内容（プロフィール・経歴・スキル）を直して、画面の［修正しました］を押してください。";
+            .($none !== '' ? $none."\n" : '')
+            .'担当者：'.staff_label($u)."\n\n".self::docsText($fix)."のファイルを直して（まだ上げていなければ用意して）アップロードし、画面の［アップロードしました］を押してください。";
         N::toEg((int) $fix->engineer_id, $head.'：'.$case->title.Ids::tag($case->code ?? null), $body, "/eg/doc-fixes/{$fix->id}", true, self::KIND, (int) $u->id);
     }
 
@@ -210,7 +250,7 @@ class DocFix
         $out = [];
         $rows = DB::table('doc_fix_requests as f')->join('cases as c', 'c.id', '=', 'f.case_id')->where('f.engineer_id', $engineerId)->where('f.status', 'requested')
             ->orderBy('f.id')->select('f.id', 'c.title', 'c.code as case_code')->get();
-        foreach ($rows as $f) $out[] = ['text' => "書類の直しのお願い「{$f->title}」".Ids::tag($f->case_code), 'do' => '書類の元（プロフィール・経歴）を直して、［修正しました］を押す', 'url' => "/eg/doc-fixes/{$f->id}"];
+        foreach ($rows as $f) $out[] = ['text' => "書類の直しのお願い「{$f->title}」".Ids::tag($f->case_code), 'do' => '直したファイルをアップロードして、［アップロードしました］を押す', 'url' => "/eg/doc-fixes/{$f->id}"];
         return $out;
     }
 }

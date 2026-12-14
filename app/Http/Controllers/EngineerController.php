@@ -532,7 +532,7 @@ class EngineerController extends Controller
     public function uploadDoc(Request $r, int $id)
     {
         $this->loadForEdit($r, $id);
-        $r->validate(['file' => 'required|file|max:10240|mimes:pdf,xlsx,xls,docx,doc,jpg,jpeg,png,txt,csv'], [], ['file' => 'ファイル']);
+        $r->validate(['file' => EngineerDocs::UPLOAD_RULE, 'title' => EngineerDocs::UPLOAD_TITLE_RULE], [], ['file' => 'ファイル', 'title' => '題名']);
         EngineerDocs::store($id, $r->file('file'), (string) $r->input('kind'), (string) str_in($r->input('title')), $r->user());
         return $this->go("/engineers/$id#docs", 'アップロードしました。');
     }

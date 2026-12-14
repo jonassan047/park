@@ -149,9 +149,7 @@ class EngineerDocs
     }
 
     // ---------- 履歴書 ----------
-    // $anon（v0.60.0）：プロバイダーへ送る版。氏名はイニシャル、ふりがな・電話・E-mail・住所のふりがなは出さない。
-    // 生年月日は「満N歳」だけ、現住所は都道府県まで
-    public static function resume(int $engineerId, bool $anon = false): Spreadsheet
+    public static function resume(int $engineerId): Spreadsheet
     {
         $e = DB::table('engineers')->find($engineerId);
         $hist = DB::table('engineer_histories')->where('engineer_id', $engineerId)->orderBy('sort')->get();
@@ -171,14 +169,6 @@ class EngineerDocs
             ['ふりがな', (string) $e->address_kana, '電話', $e->phone],
             ['現住所', trim(($e->postal_code ? '〒'.$e->postal_code."\n" : '').$e->address), 'E-mail', $e->email],
         ];
-        if ($anon) {
-            $rows = [
-                ['ふりがな', '', '性別', $e->gender],
-                ['氏名', $e->initials ?: 'イニシャル未設定', '生年月日', $age !== null ? "満{$age}歳" : ''],
-                ['ふりがな', '', '電話', ''],
-                ['現住所', self::prefecture((string) $e->address), 'E-mail', ''],
-            ];
-        }
         $r = 3;
         foreach ($rows as [$k1, $v1, $k2, $v2]) {
             $ws->setCellValue("A$r", $k1)->mergeCells("A$r:B$r");
@@ -228,37 +218,61 @@ class EngineerDocs
         return $book;
     }
 
-    // 住所の先頭の都道府県（取れなければ空）
-    public static function prefecture(string $address): string
-    {
-        return preg_match('/^\s*(北海道|東京都|(?:京都|大阪)府|.{2,3}県)/u', $address, $m) ? $m[1] : '';
-    }
-
-    // v0.60.0 プロバイダーに見えるファイル名「履歴書_{イニシャル}.xlsx」（イニシャルが無ければ「エンジニア」）
-    public static function pvFilename(object $e, string $kind): string
+    // v0.60.1 プロバイダーに見えるファイル名「履歴書_{イニシャル}.{拡張子}」（イニシャルが無ければ「エンジニア」。元のファイル名は使わない）
+    public static function pvFilename(object $e, string $kind, string $ext = 'xlsx'): string
     {
         $who = trim((string) preg_replace('/[\\\\\/:*?"<>|\s]+/u', '', (string) ($e->initials ?? '')));
-        return (self::KINDS[$kind] ?? $kind).'_'.($who !== '' ? $who : 'エンジニア').'.xlsx';
+        $ext = strtolower(ltrim($ext, '.'));
+        return (self::KINDS[$kind] ?? $kind).'_'.($who !== '' ? $who : 'エンジニア').'.'.($ext !== '' ? $ext : 'xlsx');
     }
 
-    // v0.60.0 保存してある Excel の全セルの文字をつないで返す（送る前に、氏名・連絡先が残っていないか確かめるため）
-    public static function textOf(string $path): string
+    // v0.60.1 アップロードできる形式（拡張子 => mime）と、アップロードの決まり（詳細の画面・本人の依頼の画面で共通）
+    const MIMES = [
+        'pdf' => 'application/pdf',
+        'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'xls' => 'application/vnd.ms-excel',
+        'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'doc' => 'application/msword',
+        'jpg' => 'image/jpeg',
+        'jpeg' => 'image/jpeg',
+        'png' => 'image/png',
+        'txt' => 'text/plain',
+        'csv' => 'text/csv',
+    ];
+    const UPLOAD_RULE = 'required|file|max:10240|mimes:pdf,xlsx,xls,docx,doc,jpg,jpeg,png,txt,csv|extensions:pdf,xlsx,xls,docx,doc,jpg,jpeg,png,txt,csv';
+    const UPLOAD_TITLE_RULE = 'nullable|string|max:200';   // 題名の長さ。元のファイル名は engineer_files.filename に入れる前に切る
+    const FILENAME_MAX = 200;
+    const OFFICIAL_KINDS = ['resume', 'careersheet'];
+
+    // v0.60.1 正式な書類：本人（エンジニア）か、今の所属企業の担当者（代理）がアップロードした、履歴書・業務経歴書。新しい順。
+    // PARK が書き出したもの・管理者が上げたもの・上げた人が分からないものは含めない
+    public static function official(int $engineerId, string $kind): \Illuminate\Support\Collection
     {
-        $reader = \PhpOffice\PhpSpreadsheet\IOFactory::createReader('Xlsx');
-        $reader->setReadDataOnly(true);
-        $book = $reader->load(Storage::disk(self::DISK)->path($path));
-        $out = [];
-        foreach ($book->getAllSheets() as $ws) {
-            foreach ($ws->toArray(null, true, false, false) as $row) foreach ($row as $v) if ($v !== null && $v !== '') $out[] = (string) $v;
-        }
-        return implode("\n", $out);
+        if (!in_array($kind, self::OFFICIAL_KINDS, true)) return collect();
+        $e = DB::table('engineers')->find($engineerId);
+        if (!$e) return collect();
+        return DB::table('engineer_files')->where('engineer_id', $engineerId)->where('kind', $kind)->where('generated', false)
+            ->orderByDesc('created_at')->orderByDesc('id')->get()
+            ->filter(fn ($f) => self::isOfficial($f, $e))->values();
     }
 
-    // 書き出して、データ領域に保存する（版ごとに残す）
+    // v0.60.1 その行が正式な書類か（確認・送信・報告の判定は、これ1つで行う）
+    public static function isOfficial(object $file, object $e): bool
+    {
+        if ((int) $file->engineer_id !== (int) $e->id || $file->generated || !in_array($file->kind, self::OFFICIAL_KINDS, true) || empty($file->uploaded_by)) return false;
+        $by = DB::table('users')->find($file->uploaded_by);
+        if (!$by) return false;
+        if ($by->role === 'eg') return (int) $by->engineer_id === (int) $e->id;
+        if ($by->role === 'ses') return !empty($e->ses_id) && (int) $by->ses_id === (int) $e->ses_id;
+        return false;
+    }
+
+    // 書き出して、データ領域に保存する（版ごとに残す）。$anon は業務経歴書のときだけ効く
     public static function generate(int $engineerId, string $kind, $actor, bool $anon = false): int
     {
         $e = DB::table('engineers')->find($engineerId);
-        $book = $kind === 'resume' ? self::resume($engineerId, $anon) : self::careersheet($engineerId, $anon);
+        $anon = $anon && $kind === 'careersheet';
+        $book = $kind === 'resume' ? self::resume($engineerId) : self::careersheet($engineerId, $anon);
         $label = self::KINDS[$kind].($anon ? '（名前を伏せた版）' : '');
         $who = $anon ? ($e->initials ?: 'anon') : $e->name;
         $filename = date('Ymd').'_'.$label.'_'.$who.'.xlsx';
@@ -277,11 +291,12 @@ class EngineerDocs
     public static function store(int $engineerId, \Illuminate\Http\UploadedFile $file, string $kind, string $title, $actor): int
     {
         $ext = strtolower($file->getClientOriginalExtension());
+        $original = mb_substr($file->getClientOriginalName(), 0, self::FILENAME_MAX);
         $path = $file->storeAs(self::dir($engineerId), date('Ymd_His').'_upload_'.bin2hex(random_bytes(4)).'.'.$ext, self::DISK);
         $id = DB::table('engineer_files')->insertGetId(['engineer_id' => $engineerId, 'kind' => isset(self::KINDS[$kind]) ? $kind : 'other',
-            'title' => $title ?: $file->getClientOriginalName(), 'filename' => $file->getClientOriginalName(), 'path' => $path, 'size' => $file->getSize(),
+            'title' => $title ?: $original, 'filename' => $original, 'path' => $path, 'size' => $file->getSize(),
             'generated' => false, 'uploaded_by' => $actor->id ?? null, 'created_at' => now_str()]);
-        Notifier::audit($actor->id ?? null, 'doc-upload', $file->getClientOriginalName());
+        Notifier::audit($actor->id ?? null, 'doc-upload', $original);
         return $id;
     }
 }
