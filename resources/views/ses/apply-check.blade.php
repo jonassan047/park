@@ -5,7 +5,7 @@
 @php
     $RQ = \App\Support\CaseReqs::class;
     $yes = fn ($v) => $v ? '○' : '要確認';
-    $on = $done ? 'checked' : '';
+    $on = ''; // v0.62.2 以前は確認済みなら最初から印が付いていた。毎回外した状態で開く（2026-12-15 TEZZO）
 @endphp
 <div class="apply-detail apply-check">
 <p><b>エンジニア</b>　<x-code :v="$g->eg_code" />　@if($g->own)<a href="{{ url('/engineers/'.$g->engineer_id) }}">{{ $g->eg_name }}</a>@else{{ $g->eg_name }}@endif</p>
