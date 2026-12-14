@@ -43,7 +43,7 @@
 @if($g->eg_state)<small class="muted">{{ $g->eg_state }}</small>@endif</p>
 @if($asAdmin)<p>SES企業：<x-code :v="$g->ses_code" />　{{ $g->ses_name }}</p>@endif
 {{-- 先方へ返す書類（押したときの最新の内容で Excel を作る）。案件の画面の表から移した（v0.48.0） --}}
-@if(!$asAdmin && $g->own && $g->cm)<p>書類：<a href="{{ url('/case-mails/'.$g->cm->id.'/doc/resume') }}">履歴書</a>・<a href="{{ url('/case-mails/'.$g->cm->id.'/doc/careersheet') }}">業務経歴書</a>・<a href="{{ url('/case-mails/'.$g->cm->id.'/doc/careersheet-anon') }}">業務経歴書（名前を伏せる）</a></p>@endif
+@if(!$asAdmin && $g->own && $g->cm)<p>書類：<a href="{{ url('/case-mails/'.$g->cm->id.'/doc/resume') }}">履歴書</a>・<a href="{{ url('/case-mails/'.$g->cm->id.'/doc/resume-anon') }}">履歴書（名前を伏せる）</a>・<a href="{{ url('/case-mails/'.$g->cm->id.'/doc/careersheet') }}">業務経歴書</a>・<a href="{{ url('/case-mails/'.$g->cm->id.'/doc/careersheet-anon') }}">業務経歴書（名前を伏せる）</a></p>@endif
 @php $inN = !$asAdmin && $g->own ? \App\Services\Inbound::query(auth()->user())->where('i.case_id', $c->id)->where('i.engineer_id', $g->engineer_id)->count() : 0; @endphp
 @if($inN)<p><a href="{{ url('/inbound?case='.$c->id.'&eg='.$g->engineer_id) }}">返信メール {{ $inN }} 件</a></p>@endif
 </x-card>
@@ -56,6 +56,8 @@
 <x-card title="状態">
 <p><span class="badge {{ \App\Services\ApplyBoard::TONES[$g->state] }}">{{ \App\Services\ApplyBoard::LABELS[$g->state] }}</span></p>
 <p>{{ $guides[$g->state] }}</p>
+{{-- v0.60.0 書類の直しの状態（取り消した依頼は出さない） --}}
+@if($g->doc_fix && $g->doc_fix->status !== 'cancelled')<p>書類：{{ \App\Services\DocFix::STATUSES[$g->doc_fix->status] }}@if($g->doc_fix->provider_mail_id && !$asAdmin && $g->own)　<a href="{{ url('/provider-mails/'.$g->doc_fix->provider_mail_id.'#doc-fix') }}">書類の直しを開く</a>@endif</p>@endif
 </x-card>
 
 @if($showCheck)@include('cases._reply_check', ['cm' => $g->cm, 'hidden' => $hidden])@endif

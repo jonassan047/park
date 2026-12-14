@@ -674,7 +674,8 @@ class AdminController extends Controller
     {
         $m = DB::table('mail_outbox')->find($id);
         abort_unless($m, 404);
-        return view('admin.mail-show', ['m' => $m, 'canSend' => N::canSend()]);
+        // v0.60.0 添付の名前とサイズだけ（中身のダウンロードは出さない。中身は応募メールの画面から）
+        return view('admin.mail-show', ['m' => $m, 'canSend' => N::canSend(), 'attachments' => DB::table('mail_attachments')->where('outbox_id', $id)->orderBy('id')->get(['filename', 'size'])]);
     }
 
     public function resend(int $id)

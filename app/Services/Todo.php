@@ -101,8 +101,10 @@ class Todo
         // プロバイダーへの返信の下書き（送るか取りやめるまで出す。v0.13.0）
         $drafts = DB::table('provider_mails as p')->join('cases as c', 'c.id', '=', 'p.case_id')->leftJoin('engineers as e', 'e.id', '=', 'p.engineer_id')
             ->where('p.status', 'draft')->where(fn ($w) => $w->where('e.ses_id', $sesId)->orWhere(fn ($n) => $n->whereNull('p.engineer_id')->where('p.ses_id', $sesId)))
-            ->orderBy('p.id')->select('p.id', 'c.title', 'e.name', 'e.code as eg_code')->get();
-        foreach ($drafts as $d) $out[] = self::item("プロバイダーへの返信の下書き：{$d->title}（".($d->eg_code ? id_title($d->eg_code, $d->name) : 'エンジニア').'）', '確かめて、送るか取りやめる', "/provider-mails/{$d->id}");
+            ->orderBy('p.id')->select('p.id', 'p.reply', 'c.title', 'e.name', 'e.code as eg_code')->get();
+        foreach ($drafts as $d) $out[] = self::item(($d->reply === ProviderReply::REPLY_DOCS ? '書類の追加送付の下書き' : 'プロバイダーへの返信の下書き')."：{$d->title}（".($d->eg_code ? id_title($d->eg_code, $d->name) : 'エンジニア').'）', '確かめて、送るか取りやめる', "/provider-mails/{$d->id}");
+        // v0.60.0 書類の修正の依頼（本人の報告が届いた・修正待ち）
+        foreach (DocFix::sesTodos($sesId) as $t) $out[] = $t;
         // 上位調整（プロバイダーの返事・面談の日程・結果・契約。v0.44.0）
         foreach (UpperFlow::todos($sesId) as $t) $out[] = $t;
         $out = array_merge($out, self::pipeline(self::apps()->where('a.ses_id', $sesId)));
@@ -134,6 +136,7 @@ class Todo
             if ($iv->stage === 'eg_asked') $out[] = self::item("面談の日程の回答「{$iv->title}」", '面談の依頼を見て、ご都合を回答する', "/eg/interviews/{$iv->id}/answer");
             elseif (!$iv->stage || $iv->stage === 'notified') $out[] = self::item("面談「{$iv->title}」".($iv->scheduled_at ? '（'.fmt_dt($iv->scheduled_at).'）' : ''), '面談スクリプトを読んで、答えを練習する', "/interviews/{$iv->id}");
         }
+        foreach (DocFix::egTodos($engineerId) as $t) $out[] = $t; // v0.60.0 書類の修正のお願い
         foreach (Workflow::historyTodo($engineerId) as $k) $out[] = self::item("経歴の更新「{$k->title}」", $k->status === 'ended' ? '終わった案件の経歴を書く' : '経験票に追加する', "/engineers/{$engineerId}/projects/new?contract={$k->id}");
         return $out;
     }

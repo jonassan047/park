@@ -87,6 +87,16 @@ git pull --ff-only
 
 緑系・丸いフォント（M PLUS Rounded 1c、Google Fonts）の公園風。見本は 41_Park-Project の `99_Data/index.html`（2026-10-16 に適用）。トップの写真（`public/img/`）は Unsplash のフリー画像を取り込んだもの（外部からは読み込まない）。
 
+### 応募メールに履歴書・業務経歴書を添付する／不備は本人に修正を頼む（v0.60.0。2026-12-14）
+
+- **添付**：応募メール（意向「応募したい」）の作成画面（`/provider-mails/{id}`）に「添付書類」の欄。履歴書・業務経歴書ごとに［ダウンロードして確認］（`GET /provider-mails/{id}/doc/{resume|careersheet}`）で**先方に送る版（名前を伏せた版）**を作って落とし、「確認しました。この版を添付する／不備あり（修正後に送る）／添付しない」から1つ選ぶ（`provider_mails.resume_doc`・`careersheet_doc`、確認した版は `resume_file_id`・`careersheet_file_id`）。「添付する」は、その下書きでダウンロードした版だけ（押していなければ送れない）。送るとき、確認したのと同じファイルを `履歴書_{イニシャル}.xlsx` の名前で添付する（`Notifier::attach` が `storage/app/private/mail-attachments/{outbox_id}/` に送った時点の写しを作り、`mail_attachments` に記録。1通 10MB まで。元の書類を消しても、記録と管理者の再送に影響しない）。添付の中身にも、氏名・ふりがな・メール・電話が残っていれば本文と同じく送る前に止める（「このまま送る」で送れる）。
+- **履歴書の名前を伏せた版**：`EngineerDocs::resume($id, true)`（氏名→イニシャル、ふりがな・電話・E-mail・住所のふりがなは空、生年月日は「満N歳」だけ、現住所は都道府県まで）。SES の書類リンクに「履歴書（名前を伏せる）」（`/case-mails/{id}/doc/resume-anon`）を足した。**先方に送る書類は、今の決まり（PV に出るエンジニアはイニシャルだけ）に合わせて両方とも名前を伏せた版にしている（仮置き P1。TEZZO の判断待ち）**。氏名入りの履歴書を出すなら、`ProviderMailController::doc` が作る版を切り替えるだけで済む。
+- **本文**：送るとき、署名の前に「■添付書類」の段を自動で足す（`ProviderReply::docsBlock`。画面の見本と送信前の確認の窓も同じ文）。「応募したい」の下書きの締めは「ご検討のほど、よろしくお願いいたします。」になり、前の「スキルシート（業務経歴書）は、別途お送りいたします。」は段が受け持つ。
+- **不備の直し**：不備ありで送ると、書類の直しの依頼（`doc_fix_requests`。状態 `requested` 修正依頼中→`reported` 修正報告済→`sent` 追加送信済／`cancelled` 取り消し）ができ、本人にベル＋メール（`DocFix::tellEg`。プロバイダーの名前は出さない）。本人は `/eg/doc-fixes/{id}`（`resources/views/eg/doc-fix.blade.php`）で、直す画面へ進み、［修正しました］で報告する。担当企業の担当者にベル＋メール＋「今やること」。案件×エンジニアで開いている依頼は1つ（2回目の不備ありは書類と内容を足す）。
+- **追加のメール**：応募メールの画面の「書類の直し」欄（`#doc-fix`）の［追加のメールを作る］で、追加送付の下書き（`provider_mails.reply = 'docs'`・`parent_id`・`doc_fix_id`・`case_mail_id` なし）を作る。件名の問い合わせ番号は元のメールと同じ、`mail_outbox.in_reply_to` に元のメールの Message-ID（返信として届く）。返事のリンクは付けず、ダッシュボードの「提案」には数えない。本人の報告を待たずに送れる。［もう一度直しを頼む］（修正報告済のとき）・［取り消す］もここ。
+- **権限**：操作できるのは、そのエンジニアの担当企業の担当者（PARK窓口・一般）だけ。管理者は読むだけ（操作は 403）。ほかの企業（案件を振った企業を含む）は 404 で、お知らせも出ない。エンジニアは自分の依頼だけ。
+- マイグレーション `2026_12_14_000002_doc_fix.php`（`provider_mails` に列、`doc_fix_requests`・`mail_attachments`、`mail_outbox.in_reply_to`）。操作手順は `resources/manuals/ses.md`・`ses-steps.md`・`engineer.md`・`engineer-steps.md`・`admin.md`。
+
 ### 必須を①②③に分ける（段階1：取り込みと案件票）（v0.50.0。2026-12-11。マッチングのルール M026）
 
 - 印の定義は `App\Support\CaseConfirm` の1か所：`［必須①］`（言葉で拾えるがスキル登録に項目が無い。古い `［必須］` も①）・`［必須②］`（必須と書かれているが言葉で拾えない文）・`［必須③］`（本文から読み取った必須）・`［必須③AI］`（段階4で使う。手元の AI が拾った③）・`［尚可］`。`pattern()` が区分（'1'・'2'・'3'）、`isAi()`、`parseGroups()` が区分ごとの並びを返す。区分ごとの材料は `App\Support\CaseReqs::groups()`（見出しの文・件数の文もここ）。

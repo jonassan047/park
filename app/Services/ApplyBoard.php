@@ -207,6 +207,9 @@ class ApplyBoard
         $history = $history->groupBy($key);
         // v0.40.0 「応募したい」のフォームの答え：見ている企業の行だけ（管理者の全社は全部）。移った人の前の企業での答え・他社のエンジニアの答えは出さない
         $answers = ApplyAnswers::latestMany($ids, $egIds, $sid);
+        // v0.60.0 書類の修正の依頼：見ている企業の分だけ（管理者の全社は全部）。新しい順
+        $fixes = DB::table('doc_fix_requests')->whereIn('case_id', $ids)->whereIn('engineer_id', $egIds)->when($sid !== null, fn ($q) => $q->where('ses_id', $sid))
+            ->orderByDesc('id')->get(['id', 'case_id', 'engineer_id', 'ses_id', 'status', 'provider_mail_id'])->groupBy($key);
 
         // 管理者の表の「SES企業」の列の企業（応募があれば応募の企業、無ければエンジニアの今の所属）。SES の画面では読まない
         $companies = $u->role === 'admin'
@@ -227,6 +230,9 @@ class ApplyBoard
                 $app = $apps->get($k);
                 $row = self::row($u, $sid, $c, $e, $mails->get($k), $offers->get($k), $app, $allMails->get($k, collect()), $pms->get($k, collect()), $events, $history->get($k, collect()));
                 $row->answers = ($row->cm->reply ?? null) === 'interested' ? ($answers[$k] ?? null) : null; // 今の返事が「応募したい」のときだけ。それ以外は返事と要点に戻す
+                // 書類の状態：開いている依頼があればそれ、無ければ最後の依頼
+                $fs = $fixes->get($k, collect());
+                $row->doc_fix = $fs->first(fn ($f) => in_array($f->status, DocFix::OPEN, true)) ?? $fs->first();
                 $row->ses_id = (int) ($app->ses_id ?? $e->ses_id);
                 $row->ses_code = $companies->get($row->ses_id)?->code;
                 $row->ses_name = $companies->get($row->ses_id)?->name;

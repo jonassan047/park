@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Services\CaseMail;
 use App\Services\CaseThread;
 use App\Services\ContractBoard;
+use App\Services\DocFix;
 use App\Services\EgOffer;
 use App\Services\Matcher;
 use App\Services\Notifier as N;
@@ -167,6 +168,36 @@ class EgController extends Controller
             // v0.56.0 反映前の pv_offered も、すぐ回答できる
             'open' => in_array($view->stage, ['pv_offered', 'eg_asked', 'eg_answered'], true) && !in_array($a->status, ['rejected', 'withdrawn'], true),
         ]);
+    }
+
+    // ---------- 書類の修正のお願い（v0.60.0） ----------
+
+    // 自分の依頼だけ。ほかの人の依頼は 404（あることも教えない）
+    private function fixOfMine(Request $r, int $id): object
+    {
+        $fix = DocFix::find($id);
+        abort_unless($fix && (int) $fix->engineer_id === (int) $r->user()->engineer_id, 404);
+        return $fix;
+    }
+
+    public function docFix(Request $r, int $id)
+    {
+        $fix = $this->fixOfMine($r, $id);
+        $case = DB::table('cases')->find($fix->case_id);
+        $by = $fix->requested_by ? DB::table('users')->find($fix->requested_by) : null;
+        return view('eg.doc-fix', [
+            'fix' => $fix, 'c' => $case, 'eid' => (int) $fix->engineer_id, 'docs' => DocFix::docsText($fix),
+            // プロバイダーの企業名・担当者・メールは、本人の画面に出さない
+            'note' => UpperFlow::scrubForHome((string) $fix->note, $case),
+            'by' => $by ? staff_label($by) : '',
+        ]);
+    }
+
+    public function docFixReport(Request $r, int $id)
+    {
+        $fix = $this->fixOfMine($r, $id);
+        $res = DocFix::report($r->user(), $fix, str_in($r->input('note')));
+        return $this->go("/eg/doc-fixes/{$id}", $res['msg'], $res['type']);
     }
 
     public function answer(Request $r, int $id)

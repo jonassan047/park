@@ -198,8 +198,8 @@ class CaseMailController extends Controller
         $m = DB::table('case_mails')->find($mid);
         abort_unless($m, 404);
         abort_unless(\App\Services\CaseHandler::isHandler($r->user(), (int) $m->case_id, (int) $m->engineer_id), 403);
-        abort_unless(in_array($kind, ['resume', 'careersheet', 'careersheet-anon'], true), 404);
-        $fid = EngineerDocs::generate($m->engineer_id, $kind === 'resume' ? 'resume' : 'careersheet', $r->user(), $kind === 'careersheet-anon');
+        abort_unless(in_array($kind, ['resume', 'resume-anon', 'careersheet', 'careersheet-anon'], true), 404);
+        $fid = EngineerDocs::generate($m->engineer_id, str_starts_with($kind, 'resume') ? 'resume' : 'careersheet', $r->user(), str_ends_with($kind, '-anon'));
         $f = DB::table('engineer_files')->find($fid);
         N::audit($r->user()->id, 'doc-download', $f->filename);
         return Storage::disk(EngineerDocs::DISK)->download($f->path, $f->filename);

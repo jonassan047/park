@@ -149,7 +149,9 @@ class EngineerDocs
     }
 
     // ---------- 履歴書 ----------
-    public static function resume(int $engineerId): Spreadsheet
+    // $anon（v0.60.0）：プロバイダーへ送る版。氏名はイニシャル、ふりがな・電話・E-mail・住所のふりがなは出さない。
+    // 生年月日は「満N歳」だけ、現住所は都道府県まで
+    public static function resume(int $engineerId, bool $anon = false): Spreadsheet
     {
         $e = DB::table('engineers')->find($engineerId);
         $hist = DB::table('engineer_histories')->where('engineer_id', $engineerId)->orderBy('sort')->get();
@@ -169,6 +171,14 @@ class EngineerDocs
             ['ふりがな', (string) $e->address_kana, '電話', $e->phone],
             ['現住所', trim(($e->postal_code ? '〒'.$e->postal_code."\n" : '').$e->address), 'E-mail', $e->email],
         ];
+        if ($anon) {
+            $rows = [
+                ['ふりがな', '', '性別', $e->gender],
+                ['氏名', $e->initials ?: 'イニシャル未設定', '生年月日', $age !== null ? "満{$age}歳" : ''],
+                ['ふりがな', '', '電話', ''],
+                ['現住所', self::prefecture((string) $e->address), 'E-mail', ''],
+            ];
+        }
         $r = 3;
         foreach ($rows as [$k1, $v1, $k2, $v2]) {
             $ws->setCellValue("A$r", $k1)->mergeCells("A$r:B$r");
@@ -218,15 +228,41 @@ class EngineerDocs
         return $book;
     }
 
+    // 住所の先頭の都道府県（取れなければ空）
+    public static function prefecture(string $address): string
+    {
+        return preg_match('/^\s*(北海道|東京都|(?:京都|大阪)府|.{2,3}県)/u', $address, $m) ? $m[1] : '';
+    }
+
+    // v0.60.0 プロバイダーに見えるファイル名「履歴書_{イニシャル}.xlsx」（イニシャルが無ければ「エンジニア」）
+    public static function pvFilename(object $e, string $kind): string
+    {
+        $who = trim((string) preg_replace('/[\\\\\/:*?"<>|\s]+/u', '', (string) ($e->initials ?? '')));
+        return (self::KINDS[$kind] ?? $kind).'_'.($who !== '' ? $who : 'エンジニア').'.xlsx';
+    }
+
+    // v0.60.0 保存してある Excel の全セルの文字をつないで返す（送る前に、氏名・連絡先が残っていないか確かめるため）
+    public static function textOf(string $path): string
+    {
+        $reader = \PhpOffice\PhpSpreadsheet\IOFactory::createReader('Xlsx');
+        $reader->setReadDataOnly(true);
+        $book = $reader->load(Storage::disk(self::DISK)->path($path));
+        $out = [];
+        foreach ($book->getAllSheets() as $ws) {
+            foreach ($ws->toArray(null, true, false, false) as $row) foreach ($row as $v) if ($v !== null && $v !== '') $out[] = (string) $v;
+        }
+        return implode("\n", $out);
+    }
+
     // 書き出して、データ領域に保存する（版ごとに残す）
     public static function generate(int $engineerId, string $kind, $actor, bool $anon = false): int
     {
         $e = DB::table('engineers')->find($engineerId);
-        $book = $kind === 'resume' ? self::resume($engineerId) : self::careersheet($engineerId, $anon);
+        $book = $kind === 'resume' ? self::resume($engineerId, $anon) : self::careersheet($engineerId, $anon);
         $label = self::KINDS[$kind].($anon ? '（名前を伏せた版）' : '');
         $who = $anon ? ($e->initials ?: 'anon') : $e->name;
         $filename = date('Ymd').'_'.$label.'_'.$who.'.xlsx';
-        $path = self::dir($engineerId).'/'.date('Ymd_His').'_'.$kind.($anon ? '_anon' : '').'.xlsx';
+        $path = self::dir($engineerId).'/'.date('Ymd_His').'_'.bin2hex(random_bytes(4)).'_'.$kind.($anon ? '_anon' : '').'.xlsx';
         $tmp = tempnam(sys_get_temp_dir(), 'park');
         (new Xlsx($book))->save($tmp);
         Storage::disk(self::DISK)->put($path, file_get_contents($tmp));

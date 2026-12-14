@@ -6,6 +6,7 @@ use App\Services\Notifier as N;
 use App\Support\CaseReqs;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 // エンジニアの返事を、案件のプロバイダーに伝える（v0.13.0。R16）。
 // エンジニアの返信が案内メールに紐付くと、プロバイダーあての「下書き」が自動でできる。担当者が確かめて［送信］を押したときだけ送る（勝手には送らない）。
@@ -20,10 +21,22 @@ class ProviderReply
     const STATUSES = ['draft' => '下書き', 'sent' => '送信済み', 'discarded' => '取りやめ'];
     // 意向 => [意向の文, 締めの文]
     const INTENTS = [
-        'interested' => ['参画を希望しています', 'スキルシート（業務経歴書）は、別途お送りいたします。ご検討のほど、よろしくお願いいたします。'],
+        // v0.60.0 書類のことは、送るときに足す「■添付書類」の段が受け持つ（前の締めにあった「別途お送りいたします」は、その段へ移した）
+        'interested' => ['参画を希望しています', 'ご検討のほど、よろしくお願いいたします。'],
         'question' => ['条件について、確認したいことがあります', '上記について、ご回答いただけますと幸いです。'],
         'declined' => ['今回は見送りたいとのことです', 'せっかくご紹介いただいたのに申し訳ありません。またの機会によろしくお願いいたします。'],
     ];
+    // v0.60.0 書類の扱い（応募メールの作成画面で、書類ごとに選ぶ）
+    const REPLY_DOCS = 'docs';                 // 追加送付（修正した書類を、あとから送る）の reply の値
+    const DOC_KINDS = ['resume', 'careersheet'];
+    const DOC_CHOICES = ['attach' => '確認しました。この版を添付する', 'defect' => '不備あり（修正後に送る）', 'none' => '添付しない'];
+    // 「■添付書類」の段の1行（%s は書類名）
+    const DOC_LINES = [
+        'attach' => '%sは、添付しています。',
+        'defect' => '%sは、内容に不備があるため、修正のうえ改めてお送りいたします。',
+        'none' => '%sは、別途お送りいたします。',
+    ];
+    const OLD_CLOSING = 'スキルシート（業務経歴書）は、別途お送りいたします。'; // 前の版の下書きに残っている1文（段と重なるので消す）
 
     // ---------- 見える・直せる ----------
 
@@ -45,6 +58,19 @@ class ProviderReply
     }
 
     // ---------- 文面 ----------
+
+    // 送るときに本文の最後（署名の前）へ足す「■添付書類」の段。画面の見本（JS）と同じ文。
+    // 応募（interested）は両方の書類を、追加送付（docs）は添付する書類だけを書く。書くものが無ければ空
+    public static function docsBlock(string $reply, ?string $resume, ?string $careersheet): string
+    {
+        $lines = [];
+        foreach (['resume' => $resume, 'careersheet' => $careersheet] as $k => $mode) {
+            $mode = isset(self::DOC_LINES[(string) $mode]) ? (string) $mode : 'none'; // 選んでいない（空）は「添付しない」
+            if ($reply === self::REPLY_DOCS && $mode !== 'attach') continue;
+            $lines[] = sprintf(self::DOC_LINES[$mode], EngineerDocs::KINDS[$k]);
+        }
+        return $lines ? "■添付書類\n".implode("\n", $lines) : '';
+    }
 
     // 件名と本文をルールで作る。$quote は、エンジニアの返信から取り出して伏せたもの（空なら「コメントなし」）
     // v0.52.0 $answers は、そのエンジニアの応募の答え（見ている企業の分だけ。無ければ null）。「応募したい」の提案には、必須条件への対応とアピールを入れる
@@ -212,6 +238,7 @@ class ProviderReply
         $pm = DB::table('provider_mails')->find($id);
         if (!$pm) return ['type' => 'bad', 'msg' => '下書きが見つかりません。'];
         if ($pm->status === 'sent') return ['type' => 'bad', 'msg' => 'もう送っています。作り直せません。'];
+        if ($pm->reply === self::REPLY_DOCS) return ['type' => 'bad', 'msg' => '書類の追加送付の下書きは、作り直せません。文を直すか、取りやめてください。'];
         $case = DB::table('cases')->find($pm->case_id);
         $e = $pm->engineer_id ? DB::table('engineers')->find($pm->engineer_id) : null;
         $cm = $pm->case_mail_id ? DB::table('case_mails')->find($pm->case_mail_id) : null;
@@ -246,23 +273,69 @@ class ProviderReply
 
     private static function row(object $case, int $sesId, ?object $e, ?object $cm, ?int $inboundId, string $reply, array $text, ?int $by): array
     {
+        // v0.60.0 応募（interested）の書類は、まだ選んでいない（空）。画面で書類ごとに選ばせる
+        $doc = $reply === 'interested' && $e ? '' : 'none';
         return ['case_id' => $case->id, 'ses_id' => $sesId, 'provider_id' => $case->provider_id ?? null, 'engineer_id' => $e->id ?? null, 'case_mail_id' => $cm->id ?? null,
             'inbound_mail_id' => $inboundId, 'reply' => $reply, 'subject' => $text['subject'], 'body' => $text['body'], 'status' => 'draft',
+            'resume_doc' => $doc, 'careersheet_doc' => $doc,
             'created_by' => $by, 'created_at' => now_str(), 'updated_at' => now_str()];
+    }
+
+    // v0.60.0 追加送付（修正した書類をあとから送る）の下書きを作る。$fix は、開いている依頼（DocFix::followup が確かめ済み）
+    public static function draftDocs($u, object $fix): int
+    {
+        $case = DB::table('cases')->find($fix->case_id);
+        $e = DB::table('engineers')->find($fix->engineer_id);
+        $initials = ($e->initials ?? null) ?: 'エンジニア';
+        $text = [
+            'subject' => '【書類送付】'.$case->title,
+            'body' => self::greeting($case, (int) $u->ses_id)
+                ."先日ご提案いたしました案件「{$case->title}」のエンジニア（{$initials}）について、修正後の書類をお送りいたします。\n"
+                .'ご確認のほど、よろしくお願いいたします。',
+        ];
+        // 不備だった書類は、まだ選んでいない（必ず選ばせる）。それ以外は「添付しない」
+        return (int) DB::table('provider_mails')->insertGetId(['case_id' => $case->id, 'ses_id' => (int) $u->ses_id, 'provider_id' => $case->provider_id ?? null, 'engineer_id' => $e->id,
+            'case_mail_id' => null, 'inbound_mail_id' => null, 'reply' => self::REPLY_DOCS, 'subject' => $text['subject'], 'body' => $text['body'], 'status' => 'draft',
+            'parent_id' => $fix->provider_mail_id, 'doc_fix_id' => $fix->id,
+            'resume_doc' => $fix->resume ? '' : 'none', 'careersheet_doc' => $fix->careersheet ? '' : 'none',
+            'created_by' => $u->id, 'created_at' => now_str(), 'updated_at' => now_str()]);
+    }
+
+    // 宛名と名のり（追加送付の下書きの頭）
+    private static function greeting(object $case, int $sesId): string
+    {
+        $provider = self::providerOf($case);
+        $head = $provider ? $provider->name."\n".trim($provider->sei.($provider->mei ?? '')).' 様' : 'ご担当者 様';
+        return $head."\n\nいつもお世話になっております。".self::sesName($sesId)."です。\n";
     }
 
     // ---------- 直す・取りやめる ----------
 
-    public static function save($u, int $id, string $reply, string $subject, string $body): array
+    // $docs：書類の選択（v0.60.0）。画面の docs_form があるときだけ渡す（resume_doc・careersheet_doc・fix_note）。無ければ書類の欄は触らない
+    public static function save($u, int $id, string $reply, string $subject, string $body, ?array $docs = null): array
     {
         $pm = DB::table('provider_mails')->find($id);
         if (!$pm || $pm->status !== 'draft') return ['type' => 'bad', 'msg' => '下書きだけ直せます。'];
-        if (!isset(self::INTENTS[$reply])) return ['type' => 'bad', 'msg' => '本人の意向を選んでください。'];
+        if ($pm->reply === self::REPLY_DOCS) $reply = self::REPLY_DOCS; // 追加送付の意向は変えられない（選ぶ欄も出さない）
+        elseif (!isset(self::INTENTS[$reply])) return ['type' => 'bad', 'msg' => '本人の意向を選んでください。'];
         $subject = trim($subject);
         if ($subject === '' || mb_strlen($subject) > self::MAX_SUBJECT) return ['type' => 'bad', 'msg' => '件名は 1〜'.self::MAX_SUBJECT.' 字で入れてください。'];
         if (trim($body) === '' || mb_strlen($body) > self::MAX_BODY) return ['type' => 'bad', 'msg' => '本文は 1〜'.self::MAX_BODY.' 字で入れてください。'];
         // 意向を変えても、本文は変えない（直した文を消さない）。意向の文を変えたいときは［作り直す］
-        $done = DB::table('provider_mails')->where('id', $id)->where('status', 'draft')->update(['reply' => $reply, 'subject' => $subject, 'body' => $body, 'updated_by' => $u->id, 'updated_at' => now_str()]);
+        $set = ['reply' => $reply, 'subject' => $subject, 'body' => $body, 'updated_by' => $u->id, 'updated_at' => now_str()];
+        // 書類の選択（応募・追加送付の下書きだけ。追加送付は「不備あり」を選べない）
+        if ($docs !== null && $pm->engineer_id && in_array($reply, ['interested', self::REPLY_DOCS], true)) {
+            $allowed = $reply === self::REPLY_DOCS ? ['attach', 'none'] : array_keys(self::DOC_CHOICES);
+            foreach (['resume_doc', 'careersheet_doc'] as $k) {
+                $v = (string) ($docs[$k] ?? '');
+                if (!in_array($v, $allowed, true)) return ['type' => 'bad', 'msg' => '履歴書・業務経歴書それぞれの扱い（'.implode('・', array_map(fn ($c) => self::DOC_CHOICES[$c], $allowed)).'）を選んでください。'];
+                $set[$k] = $v;
+            }
+            $note = trim((string) ($docs['fix_note'] ?? ''));
+            if (mb_strlen($note) > DocFix::MAX_NOTE) return ['type' => 'bad', 'msg' => '不備の内容は '.DocFix::MAX_NOTE.' 字までにしてください。'];
+            $set['fix_note'] = in_array('defect', [$set['resume_doc'], $set['careersheet_doc']], true) && $note !== '' ? $note : null;
+        }
+        $done = DB::table('provider_mails')->where('id', $id)->where('status', 'draft')->update($set);
         if (!$done) return ['type' => 'bad', 'msg' => '下書きだけ直せます（もう送った・取りやめた可能性があります）。'];
         return ['type' => 'ok', 'msg' => '保存しました。まだ送っていません。'];
     }
@@ -278,10 +351,66 @@ class ProviderReply
     // ---------- 送る ----------
 
     // 戻り：['type' => 'ok'|'bad', 'msg' => 文]。権限（canEdit）は呼ぶ側で確かめる
+    // v0.60.0 添付する書類と不備の書類を確かめる（応募・追加送付の下書き）。
+    // 戻り：止める理由の文、または [添付する [[写す元, 先方のファイル名]…], 不備の書類の種類…]
+    private static function checkDocs(object $pm, object $e, bool $force): string|array
+    {
+        $isDocs = $pm->reply === self::REPLY_DOCS;
+        $files = [];
+        $defects = [];
+        $total = 0;
+        $disk = Storage::disk(EngineerDocs::DISK);
+        foreach (self::DOC_KINDS as $k) {
+            $mode = (string) $pm->{$k.'_doc'};
+            $label = EngineerDocs::KINDS[$k];
+            if ($mode === 'defect') {
+                if ($isDocs) return "追加のメールでは、{$label}を「不備あり」にできません。";
+                $defects[] = $k;
+                continue;
+            }
+            if ($mode !== 'attach') continue;
+            $fid = $pm->{$k.'_file_id'};
+            $f = $fid ? DB::table('engineer_files')->where('id', $fid)->where('engineer_id', $e->id)->where('kind', $k)->first() : null;
+            if (!$f) return "{$label}を添付するには、先に［ダウンロードして確認］を押してください。";
+            if (!$disk->exists($f->path)) return "{$label}が見つかりません。もう一度ダウンロードして確かめてください。";
+            $total += (int) $disk->size($f->path);
+            // 添付の中身にも、氏名・ふりがな・メール・電話が残っていないか（本文と同じ。企業名は職歴に出るので見ない）
+            if (!$force) {
+                try {
+                    $kinds = Inbound::leakKinds($e, EngineerDocs::textOf($f->path));
+                } catch (\Throwable) {
+                    return "添付の{$label}の中身を読めませんでした。もう一度ダウンロードして確かめてください。";
+                }
+                if ($kinds) return "添付の{$label}に ".implode('・', $kinds).' が残っています。登録を直してもう一度ダウンロードするか、「このまま送る」に印を付けてください。';
+            }
+            $files[] = [$f->path, EngineerDocs::pvFilename($e, $k)];
+        }
+        if ($total > Notifier::MAX_ATTACH) return '添付が大きすぎます（合計 '.(Notifier::MAX_ATTACH / 1024 / 1024).'MB まで）。';
+        if ($isDocs && !$files) return '追加で送る書類を選んでください。';
+        return [$files, $defects];
+    }
+
     public static function send($u, int $id, bool $force): array
     {
         $outbox = null;
-        $res = DB::transaction(function () use ($u, $id, $force, &$outbox) {
+        $after = []; // commit のあとにする仕事（本人へのお知らせ。メールをすぐ送るので、途中で巻き戻っても二重に出ないように）
+        try {
+            $res = self::sendTx($u, $id, $force, $outbox, $after);
+        } catch (\DomainException $ex) {
+            return ['type' => 'bad', 'msg' => $ex->getMessage()]; // 添付の準備に失敗（トランザクションは戻っている）
+        }
+        // 状態の更新が済んでから送る。送れなかったときは、メールの記録（mail_outbox）に失敗として残る
+        if ($res['type'] === 'ok') {
+            if ($outbox && N::canSend()) N::deliver((int) $outbox);
+            foreach ($after as $job) $job();
+        }
+        return $res;
+    }
+
+    private static function sendTx($u, int $id, bool $force, &$outbox, array &$after): array
+    {
+        try {
+            $res = DB::transaction(function () use ($u, $id, $force, &$outbox, &$after) {
             $pm = DB::table('provider_mails')->where('id', $id)->lockForUpdate()->first();
             if (!$pm) return ['type' => 'bad', 'msg' => '下書きが見つかりません。'];
             if ($pm->status === 'sent') return ['type' => 'bad', 'msg' => 'もう送っています。'];
@@ -301,8 +430,33 @@ class ProviderReply
                 return ['type' => 'bad', 'msg' => '本文に '.implode('・', $kinds).' が残っています。直すか、「このまま送る」に印を付けてください。'];
             }
 
+            // v0.60.0 書類：追加送付は元の応募メールと依頼を確かめる。添付と不備は、応募・追加送付の下書きで確かめる
+            $isDocs = $pm->reply === self::REPLY_DOCS;
+            $parent = null;
+            $fix = null;
+            if ($isDocs) {
+                $parent = $pm->parent_id ? DB::table('provider_mails')->find($pm->parent_id) : null;
+                $fix = $pm->doc_fix_id ? DocFix::find((int) $pm->doc_fix_id) : null;
+                if (!$parent || $parent->status !== 'sent' || !$fix || !$e) return ['type' => 'bad', 'msg' => '元の応募メールか、書類の直しの依頼が見つかりません。'];
+                if (!DocFix::canEdit($u, $fix)) throw new \DomainException('この書類の直しの依頼は、貴社の担当ではありません。');
+                if (!in_array($fix->status, DocFix::OPEN, true)) return ['type' => 'bad', 'msg' => 'この書類の直しの依頼は終わっています（取り消された・もう送っています）。'];
+            }
+            $files = [];
+            $defects = [];
+            if ($e && in_array($pm->reply, ['interested', self::REPLY_DOCS], true)) {
+                $chk = self::checkDocs($pm, $e, $force);
+                if (is_string($chk)) return ['type' => 'bad', 'msg' => $chk];
+                [$files, $defects] = $chk;
+            }
+
             $sesName = self::sesName((int) $u->ses_id);
-            [$tokenId, $token] = ReplyTokens::issue(ReplyTokens::KIND_PROVIDER, (int) $case->id, (int) $u->ses_id, $e ? (int) $e->id : null, Inbound::enabled());
+            // 追加送付は、元のメールと同じ問い合わせ番号を使う（先方の返事が元のメールに結び付く）。無ければ新しく発行
+            $reuse = $parent && $parent->reply_token_id ? DB::table('reply_tokens')->find($parent->reply_token_id) : null;
+            if ($reuse) {
+                [$tokenId, $token] = [(int) $reuse->id, (string) $reuse->token];
+            } else {
+                [$tokenId, $token] = ReplyTokens::issue(ReplyTokens::KIND_PROVIDER, (int) $case->id, (int) $u->ses_id, $e ? (int) $e->id : null, Inbound::enabled());
+            }
             $tag = ReplyTokens::tagOf($token);
             // 返信先：PARK（トークン）と、送った担当者。受信が使えないときは担当者だけ
             $replyTo = Inbound::enabled() ? Inbound::replyAddress($token).', '.$u->email : $u->email;
@@ -321,14 +475,24 @@ class ProviderReply
             if ($pm->ses_id && (int) $pm->ses_id !== (int) $u->ses_id && ($old = self::sesName((int) $pm->ses_id)) !== '') {
                 $draftBody = str_replace("いつもお世話になっております。{$old}です。", "いつもお世話になっております。{$sesName}です。", $draftBody);
             }
+            // v0.60.0 「■添付書類」の段を、署名の前に足す（前の版の下書きに残る「別途お送りいたします」の1文は、段と重なるので消す）
+            if ($e && in_array($pm->reply, ['interested', self::REPLY_DOCS], true)) {
+                $draftBody = rtrim(str_replace(self::OLD_CLOSING, '', $draftBody));
+                if (($docBlock = self::docsBlock($pm->reply, $pm->resume_doc, $pm->careersheet_doc)) !== '') $draftBody .= "\n\n".$docBlock;
+            }
             $body = $draftBody."\n\n{$sesName}\n{$u->name}".$block
                 ."\n\n――――――――――\nお問い合わせ番号：No.{$tag}\n（ご返信の際は、件名の番号を消さないでください）";
             $outbox = N::queueMail($pv->email, trim($pv->sei.($pv->mei ?? '')), $subject, $body, self::KIND, $replyTo, staff_label($u), true, false); // 実際の送信は、commit のあと（途中で失敗して巻き戻っても、二重に送らないため）
+            // 追加送付は、元のメールへの返信として届ける
+            if ($parent && $outbox && $parent->outbox_id && ($pid = DB::table('mail_outbox')->where('id', $parent->outbox_id)->value('message_id'))) {
+                DB::table('mail_outbox')->where('id', $outbox)->update(['in_reply_to' => $pid]);
+            }
+            if ($files) N::attach((int) $outbox, $files); // 送った時点の写しを残す。足りない・大きすぎれば DomainException（トランザクションごと戻る）
             if ($linkId) DB::table('pv_links')->where('id', $linkId)->update(['outbox_id' => $outbox]);
             $now = now_str();
             DB::table('provider_mails')->where('id', $id)->update(['ses_id' => (int) $u->ses_id, 'provider_id' => $pv->id, 'status' => 'sent', 'to_email' => $pv->email,
                 'to_name' => $pv->name.' '.trim($pv->sei.($pv->mei ?? '')).' 様', 'sent_by' => $u->id, 'sent_at' => $now, 'outbox_id' => $outbox, 'reply_token_id' => $tokenId, 'updated_at' => $now]);
-            ReplyTokens::attach($tokenId, ['provider_mail_id' => $id, 'outbox_id' => $outbox, 'message_id' => $outbox ? DB::table('mail_outbox')->where('id', $outbox)->value('message_id') : null]);
+            if (!$reuse) ReplyTokens::attach($tokenId, ['provider_mail_id' => $id, 'outbox_id' => $outbox, 'message_id' => $outbox ? DB::table('mail_outbox')->where('id', $outbox)->value('message_id') : null]);
 
             // 案内メールの返事と結果
             if ($pm->case_mail_id && ($cm = DB::table('case_mails')->find($pm->case_mail_id))) {
@@ -338,9 +502,22 @@ class ProviderReply
                 }
             }
 
+            // v0.60.0 書類の直しの依頼：不備ありで送ったら作る（本人へ）。追加で送ったら、依頼を「追加送信済」に（本人へ）
+            if ($pm->reply === 'interested' && $defects) {
+                [$fixId, ] = DocFix::open($pm, $u, in_array('resume', $defects, true), in_array('careersheet', $defects, true), $pm->fix_note);
+                $fixNow = DocFix::find($fixId);
+                N::audit($u->id, 'doc-fix-request', DocFix::detail($fixNow, $case, $e));
+                $after[] = fn () => DocFix::tellEg(DocFix::find($fixId), $u);
+            }
+            if ($isDocs && $fix) {
+                // 同時に取り消されたときは、送った記録ごと戻す（DomainException）
+                if (!DocFix::markSent((int) $fix->id, $id)) throw new \DomainException('この書類の直しの依頼は終わっています（取り消された・もう送っています）。');
+                $after[] = fn () => DocFix::tellSent(DocFix::find((int) $fix->id), $u);
+            }
+
             // お知らせ（メールなし）
             $tail = '：'.$case->title.Ids::tag($case->code ?? null);
-            if ($e) {
+            if ($e && !$isDocs) {
                 N::toEg((int) $e->id, 'プロバイダーへご返事を伝えました'.$tail, "案件「{$case->title}」について、担当者がプロバイダーへあなたのご返事を伝えました。", "/cases/{$case->id}", false, self::KIND);
                 if ((int) $e->ses_id !== (int) $u->ses_id) {
                     // パートナーの案内の行なら、お知らせの行き先は「自社から案内したエンジニア」の表
@@ -348,11 +525,15 @@ class ProviderReply
                     N::toSes((int) $e->ses_id, 'グループの案件で、貴社のエンジニアのご返事をプロバイダーへ伝えました'.$tail, "{$e->name} さんのご返事を、{$sesName}がプロバイダーへ伝えました。", "/cases/{$case->id}{$anchor}", false, self::KIND);
                 }
             }
-            N::audit($u->id, 'provider-mail-send', "#$id 案件 ".($case->code ?? $case->id).' → '.($pv->code ?? "プロバイダー#{$pv->id}").'（'.(CaseMail::REPLIES[$pm->reply] ?? $pm->reply).'）');
+            $extra = ($files ? '｜添付：'.implode('・', array_map(fn ($f) => $f[1], $files)) : '').($defects ? '｜不備：'.implode('・', array_map(fn ($k) => EngineerDocs::KINDS[$k], $defects)) : '');
+            N::audit($u->id, 'provider-mail-send', "#$id 案件 ".($case->code ?? $case->id).' → '.($pv->code ?? "プロバイダー#{$pv->id}").'（'.(CaseMail::REPLIES[$pm->reply] ?? ($isDocs ? '書類の追加送付' : $pm->reply)).'）'.$extra);
             return ['type' => 'ok', 'msg' => $pv->name.' '.$pv->sei.' 様へ'.(N::canSend() ? '送りました。' : '送る準備をしました（送信の設定が無いため、保存だけしました）。')];
         });
-        // 状態の更新が済んでから送る。送れなかったときは、メールの記録（mail_outbox）に失敗として残る
-        if ($res['type'] === 'ok' && $outbox && N::canSend()) N::deliver((int) $outbox);
+        } catch (\Throwable $ex) {
+            // 巻き戻ったときは、作った添付の写しも消す（ファイルは巻き戻らないため）
+            if ($outbox) \Illuminate\Support\Facades\Storage::disk(EngineerDocs::DISK)->deleteDirectory("mail-attachments/{$outbox}");
+            throw $ex;
+        }
         return $res;
     }
 }

@@ -1,18 +1,23 @@
 @php
 $u = auth()->user();
 $mailState = ['saved' => '保存のみ（送信の設定が無い）', 'queued' => '送信待ち', 'sent' => '送信済み', 'failed' => '失敗（管理者の「メール」画面で再送できます）'];
+$PR = \App\Services\ProviderReply::class;
+$isDocs = $pm->reply === $PR::REPLY_DOCS; // v0.60.0 書類の追加送付
+$head = $isDocs ? '書類の追加送付' : 'プロバイダーへの返信';
+$fixTone = ['requested' => 'warn', 'reported' => 'warn', 'sent' => 'ok', 'cancelled' => 'mute'];
 @endphp
-@extends('layouts.app', ['title' => 'プロバイダーへの返信'.($c ? '：'.id_title($c->code, $c->title) : ''), 'wide' => true, 'ttlBand' => 'プロバイダーへの返信'.($c ? '　'.id_title($c->code, $c->title) : '')])
+@extends('layouts.app', ['title' => $head.($c ? '：'.id_title($c->code, $c->title) : ''), 'wide' => true, 'ttlBand' => $head.($c ? '　'.id_title($c->code, $c->title) : '')])
 @section('content')
 {{-- v0.54.1 2026-12-12 TEZZO（修正2）：中項目は付けず、帯（大項目）のまま。元の返信の行・（参考）・作り直す・取りやめるは無し --}}
 <x-card>
 <dl class="dl">
 <dt>状態</dt><dd>{{ \App\Services\ProviderReply::STATUSES[$pm->status] ?? $pm->status }}</dd>
-<dt>案件</dt><dd>@if($c)<a href="{{ url('/cases/'.$c->id) }}">{{ $c->title }}</a> <x-code :v="$c->code" />@else案件の記録はありません。@endif</dd>
+<dt>案件</dt><dd>@if($c)<a href="{{ url('/cases/'.$c->id) }}">{{ $c->title }}</a> <x-code :v="$c->code" />@if($caseEnded) <span class="muted">（この案件は終了しています）</span>@endif @else案件の記録はありません。@endif</dd>
 <dt>宛先</dt><dd>@if($pm->status === 'sent'){{ $pm->to_name }}（{{ $pm->to_email }}）
   @elseif($pv){{ $pv->name }} {{ $pv->sei }}{{ $pv->mei }} 様（{{ $pv->email }}）
   @else<span class="bad-text">案件にプロバイダーが付いていません。案件の編集でプロバイダーを選んでから送ってください。</span>@endif</dd>
 <dt>エンジニア</dt><dd>{{ $egLabel }}@if($e && $ownEg) <x-code :v="$e->code" />@endif</dd>
+@if($isDocs && $parentPm)<dt>元の応募メール</dt><dd><a href="{{ url('/provider-mails/'.$parentPm->id) }}">{{ fmt_dt($parentPm->sent_at) }} に送ったメール</a></dd>@endif
 @if($pm->status === 'sent')
 <dt>送った日時</dt><dd>{{ fmt_dt($pm->sent_at) }}（{{ $sentBy ?: '—' }}）</dd>
 <dt>メールの状態</dt><dd>{{ $outbox ? ($mailState[$outbox->status] ?? $outbox->status) : '—' }}</dd>
@@ -20,7 +25,7 @@ $mailState = ['saved' => '保存のみ（送信の設定が無い）', 'queued' 
 @endif
 @if($pm->status === 'discarded' && $pm->note)<dt>取りやめた理由</dt><dd>{{ $pm->note }}</dd>@endif
 </dl>
-<p class="muted">プロバイダーには、エンジニアはイニシャル「{{ $initials }}」で伝わります。企業名・氏名・連絡先は伝わりません。</p>
+<p class="muted">プロバイダーには、エンジニアはイニシャル「{{ $initials }}」で伝わります。企業名・氏名・連絡先は伝わりません。@if($withDocs)添付する書類も、名前を伏せた版（イニシャル・連絡先なし）です。@endif</p>
 </x-card>
 
 @if($pm->status === 'draft' && $canEdit && $answers)
@@ -33,28 +38,128 @@ $mailState = ['saved' => '保存のみ（送信の設定が無い）', 'queued' 
 @if($pm->status === 'draft' && $canEdit)
 <x-card title="プロバイダーへの送信本文">
 @if($u->role === 'ses' && $pm->ses_id && (int) $pm->ses_id !== (int) $u->ses_id)<div class="flash warn"><p>受注企業が作った下書きです。［作り直す］で自社の名乗りにしてください。（このまま送ると、冒頭の名乗りは自動で自社にそろえます。）</p></div>@endif
+@if($caseEnded)<div class="flash warn"><p>この案件は終了しています。送るかどうかは、担当者が判断してください。</p></div>@endif
 @if($leaks)<div class="flash bad"><p>本文に、エンジニアの{{ implode('・', $leaks) }}が残っています。直すか、「このまま送る」に印を付けてください。</p></div>@endif
-<form method="post" action="{{ url('/provider-mails/'.$pm->id) }}">@csrf
-<x-field label="本人の意向" name="reply" type="select" :options="$intents" :value="$pm->reply" hint="意向を変えても、本文は変わりません。" />
+@foreach($docLeaks as $docName => $kinds)<div class="flash bad"><p>添付の{{ $docName }}に、エンジニアの{{ implode('・', $kinds) }}が残っています。登録を直してもう一度ダウンロードするか、「このまま送る」に印を付けてください。</p></div>@endforeach
+<form method="post" id="pm-form" action="{{ url('/provider-mails/'.$pm->id) }}">@csrf
+@if($isDocs)<input type="hidden" name="reply" value="{{ $PR::REPLY_DOCS }}">
+@else<x-field label="本人の意向" name="reply" type="select" :options="$intents" :value="$pm->reply" hint="意向を変えても、本文は変わりません。" />@endif
 <x-field label="件名" name="subject" :value="$pm->subject" required />
 <x-field label="本文" name="body" type="textarea" rows="18" :value="$pm->body" required />
-<p class="muted">送るときに、本文の最後へ企業名・あなたの氏名・お問い合わせ番号を、件名の最後へ番号を、自動で足します。</p>
-@if($leaks)<x-field label="残っていることを分かったうえで、このまま送る" name="force" type="checkbox" />@endif
+
+@if($withDocs)
+{{-- v0.60.0 添付書類：先方に送る版（名前を伏せた版）を落として確かめ、書類ごとに「添付する／不備あり／添付しない」を選ぶ --}}
+<input type="hidden" name="docs_form" value="1">
+@php $choices = $isDocs ? array_diff_key($PR::DOC_CHOICES, ['defect' => 1]) : $PR::DOC_CHOICES; @endphp
+<div id="docs-pick" class="docs-pick">
+<h3>添付書類</h3>
+<p class="muted">{{ $isDocs ? '直した書類を、［ダウンロードして確認］で確かめてから、添付するものを選んでください。' : '履歴書・業務経歴書を、［ダウンロードして確認］で確かめてから、書類ごとに扱いを選んでください（名前を伏せた版が落ちます）。不備があれば、本人に修正をお願いして、あとで追加のメールで送れます。' }}</p>
+<div class="tablewrap"><table>
+<thead><tr><th>書類</th><th>確認</th><th>扱い（必須）</th></tr></thead>
+<tbody>
+@foreach($docRows as $k => $row)
+@php $cur = (string) $pm->{$k.'_doc'}; @endphp
+<tr>
+<td><b>{{ $row['label'] }}</b></td>
+<td><a class="btn ghost small" href="{{ url('/provider-mails/'.$pm->id.'/doc/'.$k) }}">ダウンロードして確認</a><br>
+@if($row['file'])<small class="muted">確かめた版：{{ fmt_dt($row['file']->created_at) }}</small>@else<small class="muted">まだ確かめていません</small>@endif
+@if($row['stale'])<br><small class="bad-text">ダウンロードのあとで登録が変わりました。もう一度ダウンロードして確かめてください。</small>@endif</td>
+<td>@foreach($choices as $v => $t)<label class="check"><input type="radio" name="{{ $k }}_doc" value="{{ $v }}" @checked($cur === $v) required> {{ $t }}</label><br>@endforeach</td>
+</tr>
+@endforeach
+</tbody></table></div>
+@if(!$isDocs)
+<div id="fix-note-box" @if(!in_array('defect', [$pm->resume_doc, $pm->careersheet_doc], true)) hidden @endif>
+<x-field label="本人への直しのお願い（不備の内容）" name="fix_note" type="textarea" rows="3" maxlength="1000" :value="$pm->fix_note" hint="任意・1000字まで。本人に届きます。プロバイダーの名前は書かないでください。" />
+</div>
+@endif
+</div>
+@endif
+
+<p class="muted">送るときに、本文の最後へ{{ $withDocs ? '「■添付書類」の段・' : '' }}企業名・あなたの氏名・お問い合わせ番号を、件名の最後へ番号を、自動で足します。</p>
+@if($withDocs)<div id="docs-preview-box" hidden><p class="muted">本文の最後（署名の前）に、次の段を足します。</p><pre class="mailbody" id="docs-preview"></pre></div>@endif
+@if($leaks || $docLeaks)<x-field label="残っていることを分かったうえで、このまま送る" name="force" type="checkbox" />@endif
 <button class="btn">保存</button>
 <button class="btn" formaction="{{ url('/provider-mails/'.$pm->id.'/send') }}" onclick="return confirm(@js(($pv ? $pv->name.' '.$pv->sei.' 様（'.$pv->email.'）' : 'プロバイダー').'へ次の内容を送ります。よろしいですか？')+'
 
 '+this.form.subject.value+'
 
-'+this.form.body.value)">送信</button>
+'+this.form.body.value+parkDocsConfirm())">送信</button>
 </form>
+@if($withDocs)
+<script>
+/* 添付書類の段の見本（送るときに足す段と同じ文。ProviderReply::docsBlock）と、不備の内容の欄の出し入れ */
+var PARK_DOC_LINES = @js($PR::DOC_LINES), PARK_DOC_NAMES = {resume: '履歴書', careersheet: '業務経歴書'};
+function parkDocsText() {
+  var f = document.getElementById('pm-form');
+  if (!f) return '';
+  var rs = f.elements['reply'];
+  if (rs && rs.value !== 'interested' && rs.value !== 'docs') return '';
+  var onlyAttach = rs && rs.value === 'docs', out = [];
+  ['resume', 'careersheet'].forEach(function (k) {
+    var el = f.querySelector('input[name=' + k + '_doc]:checked'), v = el ? el.value : 'none';
+    if (onlyAttach && v !== 'attach') return;
+    out.push(PARK_DOC_LINES[v].replace('%s', PARK_DOC_NAMES[k]));
+  });
+  return out.length ? '■添付書類\n' + out.join('\n') : '';
+}
+function parkDocsConfirm() { var t = parkDocsText(); return t ? '\n\n' + t : ''; }
+function parkDocsRefresh() {
+  var f = document.getElementById('pm-form'), t = parkDocsText(), box = document.getElementById('docs-preview-box'), note = document.getElementById('fix-note-box');
+  document.getElementById('docs-preview').textContent = t;
+  box.hidden = t === '';
+  if (note) note.hidden = !f.querySelector('input[value=defect]:checked');
+}
+document.getElementById('pm-form').addEventListener('change', parkDocsRefresh);
+parkDocsRefresh();
+</script>
+@else
+<script>function parkDocsConfirm() { return ''; } /* 問い合わせ・見送りの下書きには、添付書類の欄は出ない */</script>
+@endif
 </x-card>
 @else
 <x-card :title="$pm->status === 'sent' ? '送信内容' : '内容'">
 <p><b>{{ $pm->subject }}</b></p>
 <p>{!! nl2br(e($pm->body)) !!}</p>
-@if($pm->status === 'discarded' && $canEdit)<x-post :action="'/provider-mails/'.$pm->id.'/redraft'" label="作り直す（下書きに戻す）" cls="ghost small" />@endif
+@if($pm->status === 'discarded' && $canEdit && !$isDocs)<x-post :action="'/provider-mails/'.$pm->id.'/redraft'" label="作り直す（下書きに戻す）" cls="ghost small" />@endif
 @if($pm->status === 'sent')<p class="muted">送ったあとは直せません。プロバイダーの返事は、本文の下のリンクから PARK に届きます。</p>@endif
 @if($isAdmin)<p class="muted">管理者は読むだけです。</p>@endif
+</x-card>
+@endif
+
+{{-- v0.60.0 送った添付（送った時点の写し。元の書類を消しても残る） --}}
+@if($pm->status === 'sent' && $attachments->count())
+<x-card title="添付した書類" id="attachments">
+<ul>@foreach($attachments as $a)<li>{{ $a->filename }}（{{ number_format($a->size / 1024) }} KB）　<a href="{{ url('/provider-mails/'.$pm->id.'/attachments/'.$a->id) }}">開く</a></li>@endforeach</ul>
+</x-card>
+@endif
+
+{{-- v0.60.0 書類の直し（不備ありで送ったときの依頼）。担当企業の担当者は操作でき、管理者は読むだけ --}}
+@if($fix)
+@php $fixOpen = in_array($fix->status, \App\Services\DocFix::OPEN, true); $ru = $fixUsers->get($fix->requested_by); @endphp
+<x-card title="書類の直し" id="doc-fix">
+<dl class="dl">
+<dt>状態</dt><dd><span class="badge {{ $fixTone[$fix->status] ?? 'mute' }}">{{ \App\Services\DocFix::STATUSES[$fix->status] ?? $fix->status }}</span>@if($fix->times > 1)（{{ $fix->times }}回目）@endif</dd>
+<dt>不備の書類</dt><dd>{{ \App\Services\DocFix::docsText($fix) ?: '—' }}</dd>
+<dt>不備の内容</dt><dd>@if($fix->note){!! nl2br(e($fix->note)) !!}@else<span class="muted">書いていません</span>@endif</dd>
+<dt>頼んだ日・人</dt><dd>{{ fmt_dt($fix->requested_at) }}@if($ru)（<x-code :v="$ru->staff_code" /> {{ $ru->name }}）@endif</dd>
+@if($fix->reported_at)<dt>本人の報告</dt><dd>{{ fmt_dt($fix->reported_at) }}@if($fix->eg_note)　{{ $fix->eg_note }}@endif</dd>@endif
+@if($followPm)<dt>追加のメール</dt><dd>{{ $followPm->status === 'sent' ? fmt_dt($followPm->sent_at).' に送信' : '下書き' }}　<a href="{{ url('/provider-mails/'.$followPm->id) }}">開く</a></dd>@endif
+</dl>
+@if($fixEgStopped)<p class="muted">本人は停止中のため、お知らせは届きません。</p>@endif
+@if($fixCanEdit && $fixOpen)
+<div class="ops">
+<x-post :action="'/provider-mails/'.$pm->id.'/doc-fix/followup'" label="追加のメールを作る" cls="small" :confirm="$fix->status === 'requested' ? '本人の直した報告はまだです。作りますか？' : null" />
+<x-post :action="'/provider-mails/'.$pm->id.'/doc-fix/cancel'" label="取り消す" cls="ghost small" confirm="この直しの依頼を取り消します（本人にお知らせします）。よろしいですか？" />
+</div>
+@if($fix->status === 'reported')
+<form method="post" action="{{ url('/provider-mails/'.$pm->id.'/doc-fix/rerequest') }}">@csrf
+<x-field label="もう一度頼むときの不備の内容（任意）" name="note" type="textarea" rows="2" maxlength="1000" />
+<button class="btn ghost small">もう一度直しを頼む</button>
+</form>
+@endif
+<p class="muted">本人の報告を待たずに、確かめたうえで追加のメールを送ることもできます。</p>
+@elseif($isAdmin)<p class="muted">管理者は読むだけです。</p>@endif
 </x-card>
 @endif
 

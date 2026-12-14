@@ -57,6 +57,7 @@ class Notifier
                 $msg->subject($subject);
                 if ($from = self::fromOf($m)) $msg->from(...$from);
                 self::headers($msg, $m);
+                self::attachments($msg, $m); // v0.60.0 添付（送った時点の写し）。無ければ例外 → 下の catch で失敗として残る
             });
             DB::table('mail_outbox')->where('id', $id)->update(['status' => 'sent', 'sent_at' => now_str(), 'error' => null]);
             return true;
@@ -85,6 +86,51 @@ class Notifier
         }
         // Message-ID は Symfony のメッセージにだけ付けられる（テストの偽物には無いので、あるときだけ）
         if (!empty($m->message_id) && $symfony) $symfony->getHeaders()->addIdHeader('Message-ID', $m->message_id);
+        // v0.60.0 追加送付は、元のメールへの返信として届ける
+        if (!empty($m->in_reply_to) && $symfony) {
+            $symfony->getHeaders()->addIdHeader('In-Reply-To', $m->in_reply_to);
+            $symfony->getHeaders()->addIdHeader('References', $m->in_reply_to);
+        }
+    }
+
+    // ---------- 添付（v0.60.0） ----------
+    const MAX_ATTACH = 10 * 1024 * 1024; // 1通の添付の合計
+    const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+    // 送るメールに添付する。$files は [[元の場所（local ディスクの中）, 先方に見えるファイル名], …]。
+    // 送った時点の写しを mail-attachments/{outbox_id}/ に作る（あとで元の書類を消しても、記録と再送に影響しない）。
+    // 足りない・大きすぎるときは、作った写しを消して DomainException
+    public static function attach(int $outboxId, array $files): void
+    {
+        $disk = \Illuminate\Support\Facades\Storage::disk(EngineerDocs::DISK);
+        $total = 0;
+        $copied = [];
+        try {
+            foreach ($files as [$src, $name]) {
+                if (!$disk->exists($src)) throw new \DomainException('添付する書類が見つかりません。もう一度ダウンロードして確かめてください。');
+                $size = (int) $disk->size($src);
+                $total += $size;
+                if ($total > self::MAX_ATTACH) throw new \DomainException('添付が大きすぎます（合計 '.(self::MAX_ATTACH / 1024 / 1024).'MB まで）。');
+                $dest = "mail-attachments/{$outboxId}/".bin2hex(random_bytes(6)).'.xlsx';
+                $disk->put($dest, $disk->get($src));
+                $copied[] = $dest;
+                DB::table('mail_attachments')->insert(['outbox_id' => $outboxId, 'path' => $dest, 'filename' => $name, 'mime' => self::XLSX_MIME, 'size' => $size, 'created_at' => now_str()]);
+            }
+        } catch (\Throwable $ex) {
+            foreach ($copied as $p) $disk->delete($p);
+            throw $ex instanceof \DomainException ? $ex : new \DomainException('添付の準備に失敗しました。');
+        }
+    }
+
+    // メールに添付をつける。$msg は Symfony の Email（テスト）か、Laravel の Message（本番）
+    public static function attachments($msg, object $m): void
+    {
+        $disk = \Illuminate\Support\Facades\Storage::disk(EngineerDocs::DISK);
+        foreach (DB::table('mail_attachments')->where('outbox_id', $m->id)->orderBy('id')->get() as $a) {
+            if (!$disk->exists($a->path)) throw new \RuntimeException('添付のファイルが見つかりません');
+            if ($msg instanceof \Symfony\Component\Mime\Email) $msg->attachFromPath($disk->path($a->path), $a->filename, $a->mime);
+            else $msg->attach($disk->path($a->path), ['as' => $a->filename, 'mime' => $a->mime]);
+        }
     }
 
     // 差出人の名前があれば [アドレス, 名前]。アドレスは全メール共通のまま（送信ドメインの認証のため）。なければ null（.env の既定）

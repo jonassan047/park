@@ -177,6 +177,12 @@ Route::middleware('role:admin,ses')->group(function () {
     Route::post('/provider-mails/{id}/upper', [PMail::class, 'upper']);
     Route::post('/provider-mails/{id}/redraft', [PMail::class, 'redraft']);
     Route::post('/provider-mails/{id}/discard', [PMail::class, 'discard']);
+    // v0.60.0 書類の添付と、不備の修正の流れ。権限は ProviderReply::canEdit／canView と DocFix::canEdit（管理者の操作は 403、ほかの企業は 404）
+    Route::get('/provider-mails/{id}/doc/{kind}', [PMail::class, 'doc']);
+    Route::get('/provider-mails/{id}/attachments/{aid}', [PMail::class, 'attachment'])->whereNumber('aid');
+    Route::post('/provider-mails/{id}/doc-fix/followup', [PMail::class, 'followup'])->middleware('throttle:20,1');
+    Route::post('/provider-mails/{id}/doc-fix/rerequest', [PMail::class, 'rerequest'])->middleware('throttle:20,1');
+    Route::post('/provider-mails/{id}/doc-fix/cancel', [PMail::class, 'cancelFix'])->middleware('throttle:20,1');
     Route::post('/inbound/{id}/provider-draft', [PMail::class, 'fromInbound']);
     Route::post('/case-mails/{id}/provider-draft', [PMail::class, 'fromCaseMail']);
     Route::post('/cases/{id}/status', [Cas::class, 'status']);
@@ -377,6 +383,9 @@ Route::middleware('role:eg')->group(function () {
     // v0.44.0 面談の日程の回答（本人の分だけ）
     Route::get('/eg/interviews/{id}/answer', [Eg::class, 'answerForm']);
     Route::post('/eg/interviews/{id}/answer', [Eg::class, 'answer']);
+    // v0.60.0 書類の修正のお願い（本人の分だけ）
+    Route::get('/eg/doc-fixes/{id}', [Eg::class, 'docFix'])->whereNumber('id');
+    Route::post('/eg/doc-fixes/{id}/report', [Eg::class, 'docFixReport'])->whereNumber('id')->middleware('throttle:20,1');
     Route::post('/cases/{id}/decline', [Cas::class, 'decline']);
     Route::post('/interviews/{id}/memo', [Pip::class, 'memo']);
     Route::get('/eg/profile', fn () => redirect('/engineers/'.auth()->user()->engineer_id));

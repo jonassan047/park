@@ -6,12 +6,16 @@ use App\Services\ApplyAnswers;
 use App\Services\ApplyBoard;
 use App\Services\CaseMail as CM;
 use App\Services\CaseThread;
+use App\Services\DocFix;
+use App\Services\EngineerDocs;
 use App\Services\Inbound;
+use App\Services\Notifier as N;
 use App\Services\ProviderReply as PR;
 use App\Services\ReplyCheck;
 use App\Services\UpperFlow;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 // プロバイダーへの返信（v0.13.0）。
 // 持ち込み元の SES・担当者：読む・直す・送る・取りやめる・作り直す。管理者：全社を読むだけ（操作は 403）。ほかの会社の SES・担当者は 404。エンジニアは入れない（ルートで 403）。
@@ -71,7 +75,30 @@ class ProviderMailController extends Controller
         $cm = $pm->case_mail_id ? DB::table('case_mails')->find($pm->case_mail_id) : null;
         $outbox = $pm->outbox_id ? DB::table('mail_outbox')->find($pm->outbox_id) : null;
         $inboundN = DB::table('inbound_mails')->where('provider_mail_id', $pm->id)->where('status', 'linked')->count();
+        // v0.60.0 書類：応募・追加送付の下書きの「添付書類」の欄と、送ったあとの添付・書類の直しの欄
+        $withDocs = $e && in_array($pm->reply, ['interested', PR::REPLY_DOCS], true);
+        $docRows = [];
+        $docLeaks = [];
+        if ($withDocs && $pm->status === 'draft' && $canEdit) {
+            foreach (PR::DOC_KINDS as $k) {
+                $f = $pm->{$k.'_file_id'} ? DB::table('engineer_files')->where('id', $pm->{$k.'_file_id'})->where('engineer_id', $e->id)->first() : null;
+                $docRows[$k] = ['label' => EngineerDocs::KINDS[$k], 'file' => $f, 'stale' => $f && $e->updated_at && $e->updated_at > $f->created_at];
+                // 添付する版の中身に、氏名・連絡先が残っていないか（送るときと同じ確かめ）
+                if ($f && $pm->{$k.'_doc'} === 'attach' && Storage::disk(EngineerDocs::DISK)->exists($f->path)) {
+                    try { if ($kinds = Inbound::leakKinds($e, EngineerDocs::textOf($f->path))) $docLeaks[EngineerDocs::KINDS[$k]] = $kinds; } catch (\Throwable) {}
+                }
+            }
+        }
+        $fix = $withDocs && $pm->status === 'sent' ? DocFix::forMail($pm) : null;
         return view('provider-mails.show', [
+            'withDocs' => $withDocs, 'docRows' => $docRows, 'docLeaks' => $docLeaks, 'fix' => $fix,
+            'fixCanEdit' => $fix && $canEdit && DocFix::canEdit($u, $fix),
+            'fixEgStopped' => $fix && in_array($fix->status, DocFix::OPEN, true) && !N::egUsers((int) $fix->engineer_id)->count(),
+            'attachments' => $pm->status === 'sent' && $pm->outbox_id ? DB::table('mail_attachments')->where('outbox_id', $pm->outbox_id)->orderBy('id')->get() : collect(),
+            'fixUsers' => $fix ? DB::table('users')->whereIn('id', array_filter([$fix->requested_by]))->get(['id', 'staff_code', 'name'])->keyBy('id') : collect(),
+            'parentPm' => $pm->parent_id ? DB::table('provider_mails')->find($pm->parent_id) : null,
+            'followPm' => $fix && $fix->followup_mail_id ? DB::table('provider_mails')->find($fix->followup_mail_id) : null,
+            'caseEnded' => $case && $case->status !== 'open',
             'pm' => $pm, 'c' => $case, 'pv' => $pv, 'e' => $e, 'cm' => $cm, 'canEdit' => $canEdit, 'isAdmin' => $u->role === 'admin',
             // 画面に出す エンジニアの名前：自社は氏名、他社の SES・担当者は「イニシャル（会社名）」、管理者は氏名
             'egLabel' => $e ? CaseThread::egName($u, $e) : 'エンジニア', 'initials' => ($e->initials ?? null) ?: 'エンジニア',
@@ -85,10 +112,17 @@ class ProviderMailController extends Controller
         ]);
     }
 
+    // v0.60.0 書類の選択（画面の docs_form があるときだけ読む。古い画面・古い下書きは書類の欄を触らない）
+    private function docsInput(Request $r): ?array
+    {
+        if ((string) $r->input('docs_form') !== '1') return null;
+        return ['resume_doc' => $r->input('resume_doc'), 'careersheet_doc' => $r->input('careersheet_doc'), 'fix_note' => $r->input('fix_note')];
+    }
+
     public function save(Request $r, int $id)
     {
         $pm = $this->edit($r, $id);
-        $res = PR::save($r->user(), $pm->id, (string) $r->input('reply'), (string) $r->input('subject'), (string) $r->input('body'));
+        $res = PR::save($r->user(), $pm->id, (string) $r->input('reply'), (string) $r->input('subject'), (string) $r->input('body'), $this->docsInput($r));
         return $this->go("/provider-mails/$id", $res['msg'], $res['type']);
     }
 
@@ -97,7 +131,7 @@ class ProviderMailController extends Controller
         $pm = $this->edit($r, $id);
         // 画面の内容を保存してから送る（保存し忘れても、見えている文が送られる）
         if ($r->has('subject')) {
-            $s = PR::save($r->user(), $pm->id, (string) $r->input('reply', $pm->reply), (string) $r->input('subject'), (string) $r->input('body'));
+            $s = PR::save($r->user(), $pm->id, (string) $r->input('reply', $pm->reply), (string) $r->input('subject'), (string) $r->input('body'), $this->docsInput($r));
             if ($s['type'] !== 'ok') return $this->go("/provider-mails/$id", $s['msg'], $s['type']);
         }
         // v0.39.0 「応募したい」の返信は、返信内容の精査が済むまで送れない（受信メールから作った下書きも。意向は保存し直した行で見る）。問い合わせ・見送りの下書きは止めない
@@ -108,6 +142,62 @@ class ProviderMailController extends Controller
         // v0.54.1 送れたら、「選考・応募」の一覧へ戻る（送った内容は、送る前の確認で見せている）
         if ($res['type'] === 'ok' && $r->user()->role === 'ses') return $this->go('/ses/applications', $res['msg'], $res['type']);
         return $this->go("/provider-mails/$id", $res['msg'], $res['type']);
+    }
+
+    // v0.60.0 先方に送る版（名前を伏せた版）の書類を作って落とす。落とした版を、その下書きの「確認した版」にする
+    public function doc(Request $r, int $id, string $kind)
+    {
+        $pm = $this->edit($r, $id);
+        abort_unless($pm->status === 'draft' && $pm->engineer_id && in_array($pm->reply, ['interested', PR::REPLY_DOCS], true) && in_array($kind, PR::DOC_KINDS, true), 404);
+        $e = DB::table('engineers')->find($pm->engineer_id);
+        abort_unless($e, 404);
+        $fid = EngineerDocs::generate((int) $e->id, $kind, $r->user(), true);
+        $f = DB::table('engineer_files')->find($fid);
+        DB::table('provider_mails')->where('id', $pm->id)->where('status', 'draft')->update([$kind.'_file_id' => $fid, 'updated_at' => now_str()]);
+        N::audit($r->user()->id, 'provider-mail-doc', "#{$pm->id} ".EngineerDocs::KINDS[$kind].'（名前を伏せた版）');
+        return Storage::disk(EngineerDocs::DISK)->download($f->path, EngineerDocs::pvFilename($e, $kind));
+    }
+
+    // 送った添付の写しを開く（見られる人だけ。管理者も読める）
+    public function attachment(Request $r, int $id, int $aid)
+    {
+        $pm = $this->view($r, $id);
+        $a = $pm->status === 'sent' && $pm->outbox_id ? DB::table('mail_attachments')->where('id', $aid)->where('outbox_id', $pm->outbox_id)->first() : null;
+        abort_unless($a && Storage::disk(EngineerDocs::DISK)->exists($a->path), 404);
+        return Storage::disk(EngineerDocs::DISK)->download($a->path, $a->filename);
+    }
+
+    // 書類の直しの依頼：担当企業の担当者だけ（管理者は 403。依頼の企業と今の担当企業が違えば 404）
+    private function fixOf(Request $r, int $id): array
+    {
+        $pm = $this->edit($r, $id);
+        $fix = DocFix::forMail($pm);
+        abort_unless($fix && DocFix::canEdit($r->user(), $fix), 404);
+        return [$pm, $fix];
+    }
+
+    // ［追加のメールを作る］
+    public function followup(Request $r, int $id)
+    {
+        [, $fix] = $this->fixOf($r, $id);
+        $res = DocFix::followup($r->user(), $fix);
+        return $res['id'] ? $this->go('/provider-mails/'.$res['id'], $res['msg'], $res['type']) : $this->go("/provider-mails/$id#doc-fix", $res['msg'], $res['type']);
+    }
+
+    // ［もう一度直しを頼む］
+    public function rerequest(Request $r, int $id)
+    {
+        [, $fix] = $this->fixOf($r, $id);
+        $res = DocFix::rerequest($r->user(), $fix, str_in($r->input('note')));
+        return $this->go("/provider-mails/$id#doc-fix", $res['msg'], $res['type']);
+    }
+
+    // ［取り消す］
+    public function cancelFix(Request $r, int $id)
+    {
+        [, $fix] = $this->fixOf($r, $id);
+        $res = DocFix::cancel($r->user(), $fix);
+        return $this->go("/provider-mails/$id#doc-fix", $res['msg'], $res['type']);
     }
 
     // v0.44.0 送った提案メールから上位調整を始める（応募の記録が無ければ作る）。先方の返事が電話で来たとき・リンクの無い前のメールのとき
