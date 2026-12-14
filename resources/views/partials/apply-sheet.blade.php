@@ -2,7 +2,7 @@
 <div class="tablewrap"><table class="apply-sheet">
 {{-- v0.46.1 SES の画面は「提案」を P提・G提の2列に分ける（右の件数の列は5つ）。管理者は「提案」のまま4つ --}}
 @php $nums = $asAdmin ? 4 : 5; @endphp
-<colgroup>@foreach(array_merge($asAdmin ? [96, 108, 122, 198, 288, 100, 100, 100] : [96, 108, 122, 122, 122, 122, 74, 100, 100, 100], array_fill(0, $nums, 46)) as $w)<col style="width:{{ round($w * 100 / 1296, 3) }}%">@endforeach</colgroup>
+<colgroup>@foreach(array_merge($asAdmin ? [96, 108, 122, 198, 288, 100, 100, 100] : [96, 108, 112, 112, 112, 100, 146, 94, 94, 94], array_fill(0, $nums, 46)) as $w)<col style="width:{{ round($w * 100 / 1296, 3) }}%">@endforeach</colgroup>
 <thead><tr><th>ID</th><th colspan="{{ $asAdmin ? 3 : 4 }}">案件</th><th @if(!$asAdmin) colspan="2" @endif>必須項目</th><th>案件受信日</th><th>返信期日</th><th>案件始動日</th>@if($asAdmin)<th>提案</th>@else<th>P提</th><th>G提</th>@endif<th>検討</th><th>見送</th><th>応募</th></tr></thead>
 <tbody>
 @forelse($board['rows'] as $c)
