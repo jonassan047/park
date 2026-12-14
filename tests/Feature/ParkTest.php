@@ -273,7 +273,7 @@ class ParkTest extends TestCase
         $this->assertDatabaseHas('case_mails', ['id' => $m->id, 'reply' => 'interested', 'reply_via' => 'ses']);
         $this->get("/case-mails/{$m->id}/doc/careersheet")->assertOk();
         $this->get("/cases/$cid")->assertSee('案件提案先')->assertDontSee('返事・結果の記録'); // v0.48.1 返事の中身は、応募の内容の画面で
-        $this->get("/ses/applications/$cid/{$m->engineer_id}")->assertSee('単価は相談したい')->assertSee("/case-mails/{$m->id}/doc/careersheet", false);
+        $this->get("/ses/applications/$cid/{$m->engineer_id}")->assertSee('単価は相談したい')->assertDontSee("/case-mails/{$m->id}/doc/careersheet", false); // v0.60.2 書き出しの旧リンクは消した
 
         // グループのほかの人（プラスα）：PARK から送り、名前を伏せた書類は「応募したい」のあとだけ
         // v0.39.0 古い案内からは、他社のエンジニアへ新しく送れない。断られて、行は作られない

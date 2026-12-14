@@ -794,7 +794,7 @@ class V0601UploadedDocsTest extends TestCase
         // 応募の内容の画面に「履歴書（名前を伏せる）」が無い
         DB::table('applications')->insert(['case_id' => $this->caseId, 'engineer_id' => $this->eg1, 'ses_id' => $sa->ses_id, 'status' => 'applied', 'applied_at' => now_str()]);
         $h = $this->as(self::SES1)->get("/ses/applications/{$this->caseId}/{$this->eg1}")->assertOk()->getContent();
-        $this->assertStringContainsString("/case-mails/$cm/doc/careersheet-anon", $h);
+        $this->assertStringNotContainsString("/case-mails/$cm/doc/careersheet-anon", $h); // v0.60.2 旧リンクは消した
         $this->assertStringNotContainsString('resume-anon', $h);
         $this->assertStringNotContainsString('履歴書（名前を伏せる）', $h);
         $c = $this->as(self::SES1)->get("/cases/{$this->caseId}")->assertOk()->getContent();
