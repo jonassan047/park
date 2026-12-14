@@ -965,3 +965,8 @@ table#dash-board { min-width: 0; width: 100%; }
 /* EG応募確認の［提案メールを作る］は、赤紫地で大きく（2026-12-12 TEZZO 修正2） */
 .btn.reg.big { font-size: 17px; padding: 14px 36px; }
 .btn.reg.big:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
+
+/* v0.58.0 エンジニアのタブは上下3つずつ（2026-12-14 TEZZO）。お知らせの一覧の操作行 */
+body.role-eg header nav.tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.notice-form .toolbar { display: flex; gap: 8px; margin: 0 0 8px; }
+.notice-form td:first-child { width: 48px; text-align: center; }

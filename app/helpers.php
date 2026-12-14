@@ -540,7 +540,7 @@ function list_url(string $kind): string
         'engineers' => ['admin' => '/admin/engineers', 'ses' => '/ses/engineers', 'eg' => '/eg'],
         'cases' => ['admin' => '/admin/cases', 'ses' => '/ses/cases', 'eg' => '/eg/offers'],
         'applications' => ['admin' => '/admin/applications', 'ses' => '/ses/applications', 'eg' => '/eg/applications'],
-        'contracts' => ['admin' => '/admin/contracts', 'ses' => '/ses/contracts', 'eg' => '/eg'],
+        'contracts' => ['admin' => '/admin/contracts', 'ses' => '/ses/contracts', 'eg' => '/eg/contracts'],
     ];
     return url($map[$kind][$role] ?? '/');
 }
@@ -586,6 +586,7 @@ function back_target(string $path)
     if (preg_match('#^/admin/providers/(\d+)/edit$#', $path, $m)) return '/admin/providers/'.$m[1];
     // SES
     if (preg_match('#^/ses/(engineers|cases|applications|upper|contracts|invoices|company)$#', $path)) return '/ses';
+    if ($path === '/eg/contracts') return '/eg';
     if (preg_match('#^/ses/company/(edit|users/new)$#', $path)) return '/ses/company';
     if (preg_match('#^/ses/engineers/\d+/results$#', $path)) return list_url('engineers');
     // エンジニア
@@ -613,6 +614,7 @@ function back_target(string $path)
         return $aid ? '/applications/'.$aid : null;
     }
     if (preg_match('#^/contracts/\d+$#', $path)) return list_url('contracts');
+    if (preg_match('#^/contracts/\d+/reports$#', $path)) return list_url('contracts');
     // 受信メール・連絡メール・プロバイダーへの返信・アカウント・使い方
     if (preg_match('#^/inbound/\d+$#', $path)) return $role === 'admin' ? '/admin/inbound' : '/inbound';
     if (preg_match('#^/mails/\d+$#', $path)) return '/mails';

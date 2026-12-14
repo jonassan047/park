@@ -22,6 +22,7 @@ use App\Http\Controllers\PipelineController as Pip;
 use App\Http\Controllers\PublicController as Pub;
 use App\Http\Controllers\ReplyController as Rep;
 use App\Http\Controllers\SesController as Ses;
+use App\Http\Controllers\WorkReportController as WRep;
 use App\Http\Controllers\TwoFactorController as TF;
 use Illuminate\Support\Facades\Route;
 
@@ -77,6 +78,7 @@ Route::middleware('role')->group(function () {
     Route::get('/notifications', [Acc::class, 'notifications']);
     Route::get('/notifications/{id}', [Acc::class, 'openNotification']);
     Route::post('/notifications/read-all', [Acc::class, 'readAll']);
+    Route::post('/notifications/read', [Acc::class, 'readSome']);
     Route::get('/welcome', [Acc::class, 'welcomeForm']);
     Route::post('/welcome', [Acc::class, 'welcome']);
     // 足りない項目の画面（必須項目や同意が足りない人は、ここだけを通れる）
@@ -118,6 +120,7 @@ Route::middleware('role')->group(function () {
     Route::get('/applications/{id}', [Pip::class, 'show']);
     Route::get('/interviews/{id}', [Pip::class, 'interviewShow']);
     Route::get('/contracts/{id}', [Pip::class, 'contractShow']);
+    Route::get('/contracts/{id}/reports', [WRep::class, 'index']); // 業務報告（エンジニアは書く、担当者・管理者は読む）
 });
 
 Route::middleware('role:admin,ses')->group(function () {
@@ -368,6 +371,7 @@ Route::middleware('role:eg')->group(function () {
     Route::get('/eg/offers/{case}/question', [Eg::class, 'questionForm'])->whereNumber('case');
     Route::get('/eg/offers/{case}/decline', [Eg::class, 'declineForm'])->whereNumber('case');
     Route::get('/eg/applications', [Eg::class, 'applications']);
+    Route::post('/contracts/{id}/reports', [WRep::class, 'store'])->middleware('throttle:20,1');
     Route::get('/eg/contracts', [Eg::class, 'contracts']); // 自分の契約の一覧（契約書も、ここから開く）
     // v0.44.0 面談の日程の回答（本人の分だけ）
     Route::get('/eg/interviews/{id}/answer', [Eg::class, 'answerForm']);

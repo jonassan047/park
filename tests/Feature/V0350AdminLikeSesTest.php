@@ -265,7 +265,8 @@ class V0350AdminLikeSesTest extends TestCase
         $h = $this->page('/admin/contracts');
         $this->assertStringContainsString('<th>SES企業</th>', $h);
         $this->assertStringContainsString($this->code('ses_companies', $this->a()), $this->rows($h));
-        $this->assertStringContainsString('href="'.url("/contracts/$k").'">自動更新</a>', $h);
+        $this->assertStringContainsString('href="'.url("/contracts/$k").'">開く</a>', $h); // 2026-12-14 「自動更新」はリンクにしない。契約内容・業務報告は「開く」ボタン
+        $this->assertStringContainsString('href="'.url("/contracts/$k/reports").'">開く</a>', $h);
         $this->assertStringNotContainsString('data-contract="'.$k.'"', $this->page('/admin/contracts?ses='.$this->b()));
         $this->as(self::ADMIN)->post("/contracts/$k/extend", ['months' => 3])->assertRedirect();
         $this->assertSame(1, (int) DB::table('contracts')->where('id', $k)->value('extensions'));

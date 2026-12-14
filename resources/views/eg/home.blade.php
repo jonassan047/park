@@ -16,7 +16,6 @@
 @foreach($ivs as $iv)<tr><td>{{ fmt_dt($iv->scheduled_at) }}@if(!empty($iv->stage)) {{ badge('ivStage', $iv->stage === 'pv_offered' ? 'eg_asked' : $iv->stage) }}@endif</td><td><x-code :v="$iv->case_code" />　{{ $iv->title }}</td><td>@if(in_array($iv->stage ?? null, ['pv_offered', 'eg_asked'], true))<a class="btn small" href="{{ url('/eg/interviews/'.$iv->id.'/answer') }}">日程を回答する</a> @elseif(($iv->stage ?? null) === 'eg_answered')<a class="btn ghost small" href="{{ url('/eg/interviews/'.$iv->id.'/answer') }}">回答を直す</a> @endif<a class="btn small" href="{{ url('/interviews/'.$iv->id) }}">面談対策の Q&A を見る</a></td></tr>@endforeach
 </x-table></x-card>
 @endif
-@if($needFollow)<x-card title="配属後のひとこと"><p>「{{ $contract->title }}」が始まりました。困りごとや相性など、短く教えてください。早めに気づけば手を打てます。</p><a class="btn small" href="{{ url('/contracts/'.$contract->id) }}">記入する</a></x-card>@endif
 @if($unread)<x-card title="管理者からのメッセージ"><p>未読が {{ $unread }} 件あります。</p><a class="btn small" href="{{ url('/engineers/'.$e->id.'/messages') }}">読む</a></x-card>@endif
 <div class="cols"><div>
 <x-card title="実績"><x-table :head="['契約 ID', '案件', '業務開始日', '今契約（始）', '今契約（至）', '状態', '']" :count="$results->count()" empty="まだありません。">

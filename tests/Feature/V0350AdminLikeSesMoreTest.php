@@ -249,7 +249,7 @@ class V0350AdminLikeSesMoreTest extends TestCase
         $upper = $this->page('/admin/upper');
         $this->assertStringNotContainsString('class="subtabs"', $upper);
         $this->inOrder($upper, ['進行中の上位調整', 'href="'.url('/admin/inbound').'"']);
-        $this->inOrder($this->page('/admin/contracts'), ['class="subtabs"', '>エンジニア契約状況一覧<', '>請求一覧<']);
+        $this->assertStringNotContainsString('class="subtabs"', $this->page('/admin/contracts')); // 2026-12-14 契約・業務は1画面
         foreach (['/admin/applications' => 'エンジニア応募状況一覧', '/admin/upper' => '上位調整一覧', '/admin/contracts' => 'エンジニア契約状況一覧'] as $url => $t) {
             $h = $this->page($url);
             $this->assertStringContainsString('<p>'.$t.'</p>', $h, $url);

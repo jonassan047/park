@@ -263,6 +263,20 @@ class V0440FlowTest extends TestCase
         $this->as($this->eg($eid))->get('/eg/contracts')->assertOk()->assertSee("/contracts/{$k->id}");
         $this->as($this->eg($eid))->get("/contracts/{$k->id}")->assertOk()->assertSee('a.pdf');
         $this->as(self::SES1)->get('/ses/contracts')->assertOk()->assertSee("/contracts/{$k->id}");
+        // 2026-12-14 業務報告：エンジニアが書き、契約の企業の担当者が読む（ベルに届く）。他社は読めない
+        $this->ok($this->as($this->eg($eid))->post("/contracts/{$k->id}/reports", ['kind' => 'weekly', 'period_from' => $this->day(20), 'content' => '設計書の作成', 'impression' => 'やりがいがあります']));
+        $this->assertSame(1, DB::table('work_reports')->where('contract_id', $k->id)->count());
+        $this->as(self::SES1)->get("/contracts/{$k->id}/reports")->assertOk()->assertSee('設計書の作成')->assertSee('週次');
+        $this->as($this->eg($eid))->get("/contracts/{$k->id}/reports")->assertOk()->assertSee('業務報告を書く');
+        $this->as(self::SES1)->post("/contracts/{$k->id}/reports", ['kind' => 'weekly', 'period_from' => $this->day(20), 'content' => 'x'])->assertForbidden();
+        $this->as(self::SES2)->get("/contracts/{$k->id}/reports")->assertForbidden();
+        $this->as($this->eg($eid))->post("/contracts/{$k->id}/reports", ['kind' => 'weekly', 'period_from' => $this->day(20)])->assertSessionHasErrors('content');
+        // ベル：チェックしたものだけ既読（＝消える）
+        $uid = $this->user(self::SES1)->id;
+        $nid = DB::table('app_notifications')->where('user_id', $uid)->where('title', 'like', '業務報告が届きました%')->value('id');
+        $this->assertNotNull($nid);
+        $this->as(self::SES1)->post('/notifications/read', ['ids' => [$nid]]);
+        $this->assertNull(DB::table('app_notifications')->find($nid));
         $this->as(self::SES2)->get("/contracts/{$k->id}/files/$fid")->assertForbidden();
     }
 

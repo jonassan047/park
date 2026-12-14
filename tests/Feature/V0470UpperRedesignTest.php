@@ -554,8 +554,8 @@ class V0470UpperRedesignTest extends TestCase
     public function test_empty_company_and_version_and_manuals(): void
     {
         $this->assertStringContainsString('進行中の上位調整はありません。', $this->page(self::SES3, '/ses/upper'));
-        $this->assertSame('v0.57.0', config('park.version'));
-        $this->pv()->get('/login')->assertOk()->assertSee('v0.57.0');
+        $this->assertSame('v0.58.0', config('park.version'));
+        $this->pv()->get('/login')->assertOk()->assertSee('v0.58.0');
         foreach (['ses.md' => ['どちらでも良い', '進行中の上位調整'], 'engineer.md' => ['進んでいる面談', 'どちらでも良い'], 'admin.md' => ['どちらでも良い', '進行中の上位調整']] as $f => $words) {
             $text = file_get_contents(resource_path('manuals/'.$f));
             foreach ($words as $x) $this->assertStringContainsString($x, $text, "$f に「{$x}」が無い");

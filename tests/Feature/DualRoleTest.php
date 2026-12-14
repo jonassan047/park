@@ -575,8 +575,8 @@ class DualRoleTest extends TestCase
         $this->get("/notifications/{$n->id}")->assertRedirect('/notifications');
         $this->assertNull(DB::table('app_notifications')->find($n->id)->read_at);
         $this->get("/notifications/{$s->id}")->assertRedirect('/ses');
-        $this->assertNotNull(DB::table('app_notifications')->find($s->id)->read_at);
-        // 「すべて既読」でも、もう一方あては既読にならない
+        $this->assertNull(DB::table('app_notifications')->find($s->id)); // 開いたら既読＝消える（2026-12-14）
+        // 「すべて既読」でも、もう一方あては消えない
         $this->post('/notifications/read-all');
         $this->assertNull(DB::table('app_notifications')->find($n->id)->read_at);
 
@@ -584,7 +584,7 @@ class DualRoleTest extends TestCase
         $page = $this->as(self::SES1, 'eg')->get('/notifications')->assertOk();
         $page->assertSee(notice_head($n->title)[2])->assertDontSee('SES あてのテスト'); // v0.38.6 題は案件 ID を前に出して見せる
         $this->get("/notifications/{$n->id}")->assertRedirect($n->link);
-        $this->assertNotNull(DB::table('app_notifications')->find($n->id)->read_at);
+        $this->assertNull(DB::table('app_notifications')->find($n->id));
     }
 
     public function test_ac10_bell_counts_only_acting_role(): void

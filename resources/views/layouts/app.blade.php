@@ -11,7 +11,7 @@
             ['案件', [['/admin/cases', '案件一覧']]],
             ['選考・応募', [['/admin/applications', 'エンジニア応募状況一覧']]],
             ['上位調整', [['/admin/upper', '上位調整']]], // v0.47.0 下の段をやめた。受信メールは上位調整の画面から
-            ['契約', [['/admin/contracts', 'エンジニア契約状況一覧'], ['/admin/invoices', '請求一覧']]],
+            ['契約・業務', [['/admin/contracts', 'エンジニア契約状況一覧']]],
             ['連絡・問合せ', [['/threads', '案件のやり取り'], ['/admin/messages', 'エンジニアとのやり取り'], ['/mails', '連絡メール'], ['/admin/mail', 'メール']], 'contact'],
         ],
         'ses' => [
@@ -22,7 +22,7 @@
             ['案件', [['/ses/cases', '案件一覧']]],
             ['選考・応募', [['/ses/applications', 'エンジニア応募状況一覧']]],
             ['上位調整', [['/ses/upper', '上位調整']]], // v0.47.0 下の段をやめた。届いたメールは上位調整の画面から
-            ['契約', [['/ses/contracts', 'エンジニア契約状況一覧'], ['/ses/invoices', '請求一覧']]],
+            ['契約・業務', [['/ses/contracts', 'エンジニア契約状況一覧']]],
             ['連絡・問合せ', [['/threads', '案件のやり取り'], ['/mails', '連絡メール']], 'contact'],
         ],
         'eg' => [
@@ -31,7 +31,7 @@
             ['スキルシート', [['/eg/sheet', 'スキルシート']]],
             ['案件', [['/eg/offers', '案件']]],
             ['上位調整', [['/eg/applications', '上位調整']]],
-            ['契約', [['/eg/contracts', '契約']]],
+            ['契約・業務', [['/eg/contracts', '契約・業務']]],
             ['連絡・問合せ', [['/eg/messages', '管理者とのやり取り'], ['/mails', '連絡メール']], 'contact'],
         ],
     ][$u->role ?? ''] ?? [];
@@ -69,6 +69,8 @@
     if (preg_match('#^/applications/\d+/upper$#', $path)) $current = $upperHome;
     if (str_starts_with($path, '/eg/interviews/')) $current = '/eg/applications';
     // 選択中の画面と、それを含むタブ
+    // 請求の画面は、タブが無くなったので「契約・業務」を選択中にする
+    if (in_array($u->role ?? '', ['admin', 'ses'], true) && (str_starts_with($path, '/admin/invoices') || str_starts_with($path, '/ses/invoices') || str_starts_with($path, '/invoices/'))) $current = ($u->role === 'admin' ? '/admin' : '/ses').'/contracts';
     $isOn = fn ($href) => $current === $href || (!in_array($href, $homes, true) && str_starts_with($current, $href.'/'));
     $activeTab = null;
     foreach ($nav as $i => $tab) foreach ($tab[1] as [$href]) if ($isOn($href)) { $activeTab = $i; break 2; }

@@ -23,6 +23,8 @@ class AccountController extends Controller
 
     public function notifications(Request $r)
     {
+        // 既読のお知らせは残さない（2026-12-14 TEZZO）。開いた・既読にした時点で消すが、前の分もここで片付ける
+        $this->myNotifications($r)->whereNotNull('read_at')->delete();
         $list = $this->myNotifications($r)->orderByDesc('id')->limit(200)->get();
         return view('account.notifications', compact('list'));
     }
@@ -36,14 +38,22 @@ class AccountController extends Controller
             $name = ['admin' => '管理者', 'ses' => '担当者', 'eg' => 'エンジニア'][$n->for_role] ?? $n->for_role;
             return $this->go('/notifications', "このお知らせは「{$name}」あてです。ログアウトして、{$name}として入り直すと開けます。", 'warn');
         }
-        if (!$n->read_at) DB::table('app_notifications')->where('id', $id)->update(['read_at' => now_str()]);
+        DB::table('app_notifications')->where('id', $id)->delete(); // 既読＝消す
         return redirect($n->link ?: '/notifications');
     }
 
     public function readAll(Request $r)
     {
-        $this->myNotifications($r)->whereNull('read_at')->update(['read_at' => now_str()]);
+        $this->myNotifications($r)->delete();
         return redirect('/notifications');
+    }
+
+    // チェックを付けたお知らせだけ、既読にして消す
+    public function readSome(Request $r)
+    {
+        $ids = array_values(array_filter(array_map('intval', (array) $r->input('ids', []))));
+        if ($ids) $this->myNotifications($r)->whereIn('id', $ids)->delete();
+        return $this->go('/notifications', $ids ? count($ids).' 件を既読にしました。' : '既読にするお知らせを選んでください。', $ids ? 'ok' : 'warn');
     }
 
     // ---------- ログインのときに、立場を選ぶ（兼任の人だけ）。入ったあとは変えられない ----------
