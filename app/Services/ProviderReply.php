@@ -380,8 +380,7 @@ class ProviderReply
             // 確認した版が、正式な書類でなければ（前の版の下書きに残る、PARK が書き出した版など）「確認していない」扱い
             $fid = $pm->{$k.'_file_id'};
             $f = $fid ? DB::table('engineer_files')->where('id', $fid)->where('engineer_id', $e->id)->where('kind', $k)->first() : null;
-            // v0.62.3 確認（ダウンロード）を押していなくても、［添付する］を選べば、いちばん新しい正式な書類を添付する（TEZZO 2026-12-14）
-            if (!$f || !EngineerDocs::isOfficial($f, $e)) $f = EngineerDocs::official((int) $e->id, $k)->first();
+            if (!$f || !EngineerDocs::isOfficial($f, $e)) return "{$label}を添付するには、先に［ダウンロードして確認］を押してください。";
             if (!$disk->exists($f->path)) return "{$label}が見つかりません。もう一度選んで確かめてください。";
             $total += (int) $disk->size($f->path);
             $ext = strtolower(pathinfo((string) $f->filename, PATHINFO_EXTENSION)) ?: strtolower(pathinfo((string) $f->path, PATHINFO_EXTENSION));

@@ -984,3 +984,6 @@ body.role-eg header nav.tabs { grid-template-columns: repeat(3, minmax(0, 1fr));
 .docs-pick table td:last-child input[type=radio] { margin-right: 4px; vertical-align: -2px; }
 .docs-pick table td:first-child { white-space: nowrap; }
 .docs-pick table td:last-child { width: 1%; }
+
+/* v0.62.4 ［ダウンロードして確認］は緑地に白文字 */
+.docs-pick a.dl-must { background: var(--blue-dark); border-color: var(--blue-dark); color: #fff; }

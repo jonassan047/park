@@ -56,7 +56,7 @@ $fixTone = ['requested' => 'warn', 'reported' => 'warn', 'sent' => 'ok', 'cancel
 <div class="docs-pick">
 <p class="muted">{{ $isDocs ? '本人がアップロードし直した書類を、［ダウンロードして確認］で確かめてから、添付するものを選んでください。' : '履歴書・業務経歴書を、［ダウンロードして確認］で確かめてから、書類ごとに扱いを選んでください。落ちるのは、アップロードされたファイルそのものです。不備があれば、本人にアップロードをお願いして、あとで追加のメールで送れます。' }}</p>
 <div class="tablewrap"><table>
-<thead><tr><th>書類</th><th>アップロードされた書類</th><th>扱い（必須）</th></tr></thead>
+<thead><tr><th>書類</th><th>アップロードされた書類</th><th>内容（必須）</th></tr></thead>
 <tbody>
 @foreach($docRows as $k => $row)
 @php $cur = (string) $pm->{$k.'_doc'}; @endphp
@@ -68,7 +68,7 @@ $fixTone = ['requested' => 'warn', 'reported' => 'warn', 'sent' => 'ok', 'cancel
 <div>
 <b>{{ $f->title }}</b>　<small class="muted">@if($f->filename !== $f->title){{ $f->filename }}　@endif（{{ max(1, round($f->size / 1024)) }}KB）　{{ fmt_dt($f->created_at) }}　上げた人：@if($up && $up->role === 'eg')本人@elseif($up)<x-code :v="$up->staff_code" /> {{ $up->name }}（代理）@endif</small>
 @if($isDocs && (int) $row['afterId'] === (int) $f->id) <span class="badge ok">依頼のあとに上がった最新の版</span>@endif
-<br><a class="btn ghost small" href="{{ url('/provider-mails/'.$pm->id.'/doc/'.$k.'/'.$f->id) }}">ダウンロードして確認</a>
+<br><a class="btn small dl-must" data-k="{{ $k }}" href="{{ url('/provider-mails/'.$pm->id.'/doc/'.$k.'/'.$f->id) }}">ダウンロードして確認（必須）</a>
 @if((int) $row['checked'] === (int) $f->id) <span class="badge ok">確認済み（この版を添付します）</span>@endif
 </div>
 @empty
@@ -78,7 +78,7 @@ $fixTone = ['requested' => 'warn', 'reported' => 'warn', 'sent' => 'ok', 'cancel
 @if($isDocs && $row['has'] && !$row['afterId'])<small class="muted">依頼のあとのアップロードはまだありません</small><br>@endif
 @if($row['newer'])<small class="bad-text">確認した版より新しい書類が上がっています。</small>@endif
 </td>
-<td>@foreach($choices as $v => $t)@php $off = $v === 'attach' && !$row['has']; @endphp<label class="check"><input type="radio" name="{{ $k }}_doc" value="{{ $v }}" @checked($cur === $v && !$off) @disabled($off) required> {{ $t }}</label><br>@endforeach
+@php $locked = $row['has'] && !(int) $row['checked']; @endphp<td class="doc-choice" data-k="{{ $k }}">@if($locked)<small class="muted doc-lock">先に［ダウンロードして確認］を押してください。</small>@endif<div class="doc-radios" @if($locked) hidden @endif>@foreach($choices as $v => $t)@php $off = $v === 'attach' && !$row['has']; @endphp<label class="check"><input type="radio" name="{{ $k }}_doc" value="{{ $v }}" @checked($cur === $v && !$off) @disabled($off || $locked) required> {{ $t }}</label><br>@endforeach</div>
 @if(!$row['has'] && !$isDocs)<small class="muted">不備あり（修正後に送る）を選ぶと、本人にアップロードをお願いします。</small>@endif</td>
 </tr>
 @endforeach
@@ -120,6 +120,16 @@ function parkDocsRefresh() {
   box.hidden = t === '';
   if (note) note.hidden = !f.querySelector('input[value=defect]:checked');
 }
+/* ［ダウンロードして確認］を押したら、その書類の「内容」の選択を出す（落とした版は、サーバーが「確認した版」にする） */
+document.querySelectorAll('a.dl-must').forEach(function (a) {
+  a.addEventListener('click', function () {
+    var td = document.querySelector('td.doc-choice[data-k=' + a.dataset.k + ']');
+    if (!td) return;
+    td.querySelectorAll('input[type=radio]').forEach(function (r) { r.disabled = false; });
+    var box = td.querySelector('.doc-radios'); if (box) box.hidden = false;
+    var lock = td.querySelector('.doc-lock'); if (lock) lock.hidden = true;
+  });
+});
 document.getElementById('pm-form').addEventListener('change', parkDocsRefresh);
 parkDocsRefresh();
 </script>

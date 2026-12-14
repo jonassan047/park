@@ -202,7 +202,10 @@ class V0601UploadedDocsTest extends TestCase
         $h = $this->as(self::SES1)->get("/provider-mails/$pm")->assertOk()->getContent();
         $this->assertStringContainsString('EG が未アップロード', $h);
         $this->assertMatchesRegularExpression('/name="careersheet_doc" value="attach"[^>]*disabled/', $h, '業務経歴書の「添付する」は押せない');
-        $this->assertDoesNotMatchRegularExpression('/name="resume_doc" value="attach"[^>]*disabled/', $h, '履歴書は選べる');
+        $this->assertMatchesRegularExpression('/name="resume_doc" value="attach"[^>]*disabled/', $h, '履歴書は、ダウンロードして確認するまで選べない（v0.62.4）');
+        $this->confirm($pm, 'resume', (int) EngineerDocs::official($this->eg1, 'resume')->first()->id)->assertOk();
+        $h = $this->as(self::SES1)->get("/provider-mails/$pm")->assertOk()->getContent();
+        $this->assertDoesNotMatchRegularExpression('/name="resume_doc" value="attach"[^>]*disabled/', $h, '確認したら履歴書は選べる');
         $this->assertStringContainsString('不備あり（修正後に送る）', $h);
         // サーバーも止める
         $this->confirm($pm, 'resume', (int) EngineerDocs::official($this->eg1, 'resume')->first()->id)->assertOk();
