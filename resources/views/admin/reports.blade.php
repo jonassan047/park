@@ -11,6 +11,5 @@
 </div><div>
 <x-card title="見送りの理由（選考）"><x-table :head="['理由', '件数']" :count="$reasons->count()">@foreach($reasons as $r)<tr><td>{{ $r->r ?: '未記入' }}</td><td>{{ $r->n }}</td></tr>@endforeach</x-table></x-card>
 <x-card title="エンジニアが案件を見送った理由"><x-table :head="['理由', '件数']" :count="$declines->count()">@foreach($declines as $r)<tr><td>{{ $r->r ?: '未記入' }}</td><td>{{ $r->n }}</td></tr>@endforeach</x-table></x-card>
-<x-card title="月ごとの成功報酬（税別・計算上）"><x-table :head="['月', '金額']" :count="$revenue->count()">@foreach($revenue as [$m, $v])<tr><td>{{ $m }}</td><td>{{ yen($v) }}</td></tr>@endforeach</x-table></x-card>
 </div></div>
 @endsection
