@@ -48,6 +48,7 @@ Route::post('/reset/{token}', [Pub::class, 'reset'])->middleware('throttle:20,1'
 Route::get('/forgot', [Pub::class, 'forgotForm']);
 Route::post('/forgot', [Pub::class, 'forgot'])->middleware('throttle:5,1');
 // 手元の PC の AI とのやり取り（合言葉で確かめる）
+Route::post('/inbound/push', [\App\Http\Controllers\InboundController::class, 'push'])->middleware('throttle:120,1'); // 手元の PC が Gmail から取った .eml を送り込む（合言葉 PARK_INBOUND_TOKEN）
 Route::post('/ai/worker/next', [Ai::class, 'next'])->middleware('throttle:120,1');
 Route::post('/ai/worker/{id}/result', [Ai::class, 'result'])->middleware('throttle:120,1');
 

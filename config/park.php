@@ -16,6 +16,7 @@ return [
         'password' => env('PARK_IMAP_PASSWORD'),
         'mailbox' => env('PARK_IMAP_MAILBOX', 'INBOX'),
         'reply_base' => env('PARK_REPLY_BASE'), // 空なら MAIL_FROM_ADDRESS
+        'push_token' => env('PARK_INBOUND_TOKEN', ''), // 手元の PC が .eml を送り込む口（/inbound/push）の合言葉。空なら口は閉じる
     ],
     // 案件の画面の「AI の読み直し」の欄を「（現在工事中）」のタイトル行だけにするか。2026-11-26 に工事中にし、2026-12-02 に戻した（TEZZO）。工事中にするときは true
     'case_ai_wip' => env('PARK_CASE_AI_WIP', false),

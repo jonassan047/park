@@ -141,10 +141,22 @@ class InboundController extends Controller
     // ［今すぐ取り込む］。受信の設定が無ければ、何もしない
     public function fetch(Request $r)
     {
-        if (!Inbound::enabled()) return $this->go('/admin/inbound', '受信の設定がまだです（.env）。', 'warn');
+        if (!Inbound::imapEnabled()) return $this->go('/admin/inbound', '受信の設定がまだです（.env）。', 'warn');
         // 画面からは、時間切れ（max_execution_time）にならないよう通数を減らし、待てる時間も延ばす。残りは次の取り込みで読む
         @set_time_limit(120);
         $res = MailFetch::run(null, false, MailFetch::SCREEN_LIMIT);
         return $this->go('/admin/inbound', $res['msg'], $res['ok'] ? 'ok' : 'bad');
+    }
+
+    // 手元の PC（42_ParkII のバッチ）が Gmail から取った .eml（生の文）を、1通ずつ受け取る。合言葉 PARK_INBOUND_TOKEN で確かめる。
+    // 紐付け・重複・自分宛ての扱いは、IMAP と同じ Inbound::ingest に任せる。Gmail の認証情報は公開版に置かない
+    public function push(Request $r)
+    {
+        $token = (string) config('park.inbound.push_token');
+        abort_unless($token !== '' && hash_equals($token, (string) $r->header('X-Park-Inbound-Token')), 403);
+        $raw = (string) $r->getContent();
+        if ($raw === '') return response()->json(['status' => 'empty'], 422);
+        $res = Inbound::ingest($raw, 'push');
+        return response()->json(['status' => $res['status'], 'id' => $res['id']]);
     }
 }

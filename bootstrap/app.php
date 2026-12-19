@@ -17,7 +17,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [\App\Http\Middleware\ActingRole::class]);
         $middleware->redirectGuestsTo(fn () => url('/login'));
         // 手元の PC の AI とのやり取りは、合言葉で確かめる（画面のフォームではないので CSRF は使わない）
-        $middleware->validateCsrfTokens(except: ['ai/worker/*']);
+        $middleware->validateCsrfTokens(except: ['ai/worker/*', 'inbound/push']);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         //

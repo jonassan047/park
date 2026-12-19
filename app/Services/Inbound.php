@@ -25,8 +25,20 @@ class Inbound
     // 受信が使えるか：host・user・password がそろっているとき
     public static function enabled(): bool
     {
+        return self::imapEnabled() || self::pushEnabled();
+    }
+
+    // 受信箱（IMAP）から取りに行けるか：host・user・password がそろっているとき
+    public static function imapEnabled(): bool
+    {
         $c = (array) config('park.inbound');
         return !empty($c['host']) && !empty($c['user']) && !empty($c['password']);
+    }
+
+    // 手元の PC から送り込む口（/inbound/push）が使えるか：PARK_INBOUND_TOKEN があるとき
+    public static function pushEnabled(): bool
+    {
+        return (string) config('park.inbound.push_token') !== '';
     }
 
     // 返信先の [@ の前, ドメイン]。reply_base が空なら MAIL_FROM_ADDRESS

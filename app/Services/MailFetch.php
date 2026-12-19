@@ -18,7 +18,7 @@ class MailFetch
     // 戻り：['ok' => 動いたか, 'msg' => 画面・コマンドに出す文, 'count' => 取り込んだ通数]
     public static function run(?MailSource $src = null, bool $fromStart = false, int $limit = self::LIMIT): array
     {
-        if (!Inbound::enabled()) return ['ok' => false, 'msg' => '受信の設定がありません（.env の PARK_IMAP_*）。', 'count' => 0];
+        if (!Inbound::imapEnabled()) return ['ok' => false, 'msg' => '受信の設定がありません（.env の PARK_IMAP_*）。', 'count' => 0];
         $lock = Cache::lock('park-mail-fetch', self::LOCK_SECONDS);
         if (!$lock->get()) return ['ok' => false, 'msg' => '取り込み中です。しばらくしてからもう一度お試しください。', 'count' => 0];
         try {
